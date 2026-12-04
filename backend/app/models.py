@@ -1,0 +1,458 @@
+"""SQLAlchemy models for MyFinance v29.
+
+Money values are stored in INR as floats and are always rounded to 2 decimals
+when reported. All tables use integer primary keys that are never re-used or
+rewritten by the application.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, onupdate=utcnow
+    )
+
+
+# --------------------------------------------------------------------------
+# Accounts & net worth
+# --------------------------------------------------------------------------
+ACCOUNT_KINDS = [
+    "savings",
+    "current",
+    "cash",
+    "wallet",
+    "fixed_deposit",
+    "recurring_deposit",
+    "epf",
+    "ppf",
+    "nps",
+    "other_asset",
+]
+# Account kinds that count as investments (not just cash balances).
+INVESTMENT_ACCOUNT_KINDS = {"fixed_deposit", "recurring_deposit", "epf", "ppf", "nps"}
+
+
+class Account(TimestampMixin, Base):
+    __tablename__ = "accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(30), default="savings")
+    institution: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    account_number_last4: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    current_balance: Mapped[float] = mapped_column(Float, default=0.0)
+    balance_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_emergency_fund: Mapped[bool] = mapped_column(Boolean, default=False)
+    include_in_networth: Mapped[bool] = mapped_column(Boolean, default=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AccountSnapshot(TimestampMixin, Base):
+    __tablename__ = "account_snapshots"
+    __table_args__ = (UniqueConstraint("account_id", "snapshot_date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    snapshot_date: Mapped[date] = mapped_column(Date)
+    balance: Mapped[float] = mapped_column(Float)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class NetWorthSnapshot(TimestampMixin, Base):
+    """A recorded month-end position. The trend chart only plots these rows."""
+
+    __tablename__ = "networth_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, unique=True)
+    total_assets: Mapped[float] = mapped_column(Float)
+    total_liabilities: Mapped[float] = mapped_column(Float)
+    net_worth: Mapped[float] = mapped_column(Float)
+    total_investments: Mapped[float] = mapped_column(Float, default=0.0)
+    invested_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    market_value: Mapped[float] = mapped_column(Float, default=0.0)
+    breakdown_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(30), default="manual")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Transactions
+# --------------------------------------------------------------------------
+TRANSACTION_TYPES = ["income", "expense", "investment", "loan_payment", "transfer"]
+TRANSACTION_STATUSES = ["cleared", "pending", "reversed"]
+
+
+class Category(TimestampMixin, Base):
+    __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("name", "kind"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(20))  # one of TRANSACTION_TYPES
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Transaction(TimestampMixin, Base):
+    __tablename__ = "transactions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    txn_date: Mapped[date] = mapped_column(Date, index=True)
+    description: Mapped[str] = mapped_column(String(240))
+    amount: Mapped[float] = mapped_column(Float)  # always positive; type gives direction
+    txn_type: Mapped[str] = mapped_column(String(20), index=True)
+    category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    scope: Mapped[str] = mapped_column(String(20), default="personal")  # personal|shared
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    to_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    card_id: Mapped[int | None] = mapped_column(
+        ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True
+    )
+    person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("people.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), default="cleared")
+    # True when the amount was already deducted before the income was recorded
+    # (e.g. EPF deducted from salary while net salary is recorded as income).
+    # Such rows are informational and are not deducted again from cash flow.
+    deducted_at_source: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(40), default="manual")
+    reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Investments
+# --------------------------------------------------------------------------
+ASSET_CLASSES = ["stock", "etf", "mutual_fund", "gold", "bond", "other"]
+
+
+class Holding(TimestampMixin, Base):
+    __tablename__ = "holdings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    symbol: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    asset_class: Mapped[str] = mapped_column(String(30), default="stock")
+    sub_category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    broker_or_amc: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    folio: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    units: Mapped[float | None] = mapped_column(Float, nullable=True)
+    invested_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    current_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Used when current_price/units are not tracked (e.g. a statement value).
+    current_value_manual: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class Sip(TimestampMixin, Base):
+    __tablename__ = "sips"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    holding_id: Mapped[int | None] = mapped_column(
+        ForeignKey("holdings.id", ondelete="SET NULL"), nullable=True
+    )
+    asset_class: Mapped[str] = mapped_column(String(30), default="mutual_fund")
+    amount: Mapped[float] = mapped_column(Float)
+    frequency: Mapped[str] = mapped_column(String(20), default="monthly")
+    day_of_month: Mapped[int] = mapped_column(Integer, default=1)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AllocationTarget(TimestampMixin, Base):
+    __tablename__ = "allocation_targets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bucket: Mapped[str] = mapped_column(String(40), unique=True)
+    target_pct: Mapped[float] = mapped_column(Float)
+
+
+# --------------------------------------------------------------------------
+# Loans
+# --------------------------------------------------------------------------
+class Loan(TimestampMixin, Base):
+    __tablename__ = "loans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    lender: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    loan_type: Mapped[str] = mapped_column(String(40), default="personal")
+    principal: Mapped[float] = mapped_column(Float)
+    outstanding_principal: Mapped[float] = mapped_column(Float)
+    interest_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    emi_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    emi_day: Mapped[int] = mapped_column(Integer, default=5)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    tenure_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class LoanPayment(TimestampMixin, Base):
+    __tablename__ = "loan_payments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id", ondelete="CASCADE"))
+    payment_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    amount: Mapped[float] = mapped_column(Float)
+    principal_component: Mapped[float] = mapped_column(Float, default=0.0)
+    interest_component: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(20), default="paid")  # paid|reversed
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# People & settlements
+# --------------------------------------------------------------------------
+PERSON_ENTRY_KINDS = [
+    "lent",  # I gave money -> they owe me (receivable up)
+    "borrowed",  # I received money -> I owe them (payable up)
+    "settlement_received",  # they repaid me (receivable down)
+    "settlement_paid",  # I repaid them (payable down)
+    "offset",  # receivable and payable cancelled against each other
+]
+
+
+class Person(TimestampMixin, Base):
+    __tablename__ = "people"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    relationship_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    contact: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class PersonEntry(TimestampMixin, Base):
+    __tablename__ = "person_entries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"))
+    entry_date: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(30))
+    amount: Mapped[float] = mapped_column(Float)
+    description: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class RepaymentPlan(TimestampMixin, Base):
+    __tablename__ = "repayment_plans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"))
+    direction: Mapped[str] = mapped_column(String(20), default="receive")  # receive|pay
+    instalment_amount: Mapped[float] = mapped_column(Float)
+    frequency: Mapped[str] = mapped_column(String(20), default="monthly")
+    next_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Credit cards (limits are shared per bank group)
+# --------------------------------------------------------------------------
+class CardGroup(TimestampMixin, Base):
+    """One credit limit per bank. Cards of the same bank share this limit."""
+
+    __tablename__ = "card_groups"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bank: Mapped[str] = mapped_column(String(120))
+    shared_limit: Mapped[float] = mapped_column(Float)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class CreditCard(TimestampMixin, Base):
+    __tablename__ = "credit_cards"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("card_groups.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(120))
+    last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    network: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    billing_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    due_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    outstanding: Mapped[float] = mapped_column(Float, default=0.0)
+    statement_due: Mapped[float | None] = mapped_column(Float, nullable=True)
+    outstanding_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Insurance
+# --------------------------------------------------------------------------
+POLICY_TYPES = ["term", "health", "ulip", "endowment", "lic", "vehicle", "personal_accident", "other"]
+
+
+class InsurancePolicy(TimestampMixin, Base):
+    __tablename__ = "insurance_policies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    insurer: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    policy_type: Mapped[str] = mapped_column(String(30), default="term")
+    policy_number: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    sum_assured: Mapped[float | None] = mapped_column(Float, nullable=True)
+    premium_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    premium_frequency: Mapped[str] = mapped_column(String(20), default="annual")
+    next_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    maturity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    # Only ULIP fund value is ever counted as an asset.
+    ulip_fund_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fund_value_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    nominee: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class PremiumPayment(TimestampMixin, Base):
+    __tablename__ = "premium_payments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    policy_id: Mapped[int] = mapped_column(
+        ForeignKey("insurance_policies.id", ondelete="CASCADE")
+    )
+    payment_date: Mapped[date] = mapped_column(Date)
+    amount: Mapped[float] = mapped_column(Float)
+    period_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Goals & budgets
+# --------------------------------------------------------------------------
+class Goal(TimestampMixin, Base):
+    __tablename__ = "goals"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    target_amount: Mapped[float] = mapped_column(Float)
+    current_amount: Mapped[float] = mapped_column(Float, default=0.0)
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    priority: Mapped[str] = mapped_column(String(20), default="medium")
+    linked_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class Budget(TimestampMixin, Base):
+    __tablename__ = "budgets"
+    __table_args__ = (UniqueConstraint("category", "scope"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    category: Mapped[str] = mapped_column(String(80))
+    scope: Mapped[str] = mapped_column(String(20), default="all")  # all|personal|shared
+    monthly_amount: Mapped[float] = mapped_column(Float)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Obligations
+# --------------------------------------------------------------------------
+class RecurringObligation(TimestampMixin, Base):
+    """Custom confirmed recurring obligations (rent, LIC, school fees, ...)."""
+
+    __tablename__ = "recurring_obligations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(30), default="other")
+    amount: Mapped[float] = mapped_column(Float)
+    frequency: Mapped[str] = mapped_column(String(20), default="monthly")
+    next_due_date: Mapped[date] = mapped_column(Date)
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_estimate: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ObligationMark(TimestampMixin, Base):
+    """Payment status for one generated obligation instance."""
+
+    __tablename__ = "obligation_marks"
+    __table_args__ = (UniqueConstraint("source", "source_id", "due_date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(30))
+    source_id: Mapped[int] = mapped_column(Integer)
+    due_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="paid")
+    paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Data management
+# --------------------------------------------------------------------------
+class ImportHistory(Base):
+    __tablename__ = "import_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    action: Mapped[str] = mapped_column(String(30))  # import_merge|import_replace|restore|backup
+    filename: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+    summary_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    safety_backup: Mapped[str | None] = mapped_column(String(240), nullable=True)
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+# Ordered for export/import (parents before children).
+EXPORT_ORDER = [
+    Account,
+    AccountSnapshot,
+    NetWorthSnapshot,
+    Category,
+    Person,
+    CardGroup,
+    CreditCard,
+    Transaction,
+    Holding,
+    Sip,
+    AllocationTarget,
+    Loan,
+    LoanPayment,
+    PersonEntry,
+    RepaymentPlan,
+    InsurancePolicy,
+    PremiumPayment,
+    Goal,
+    Budget,
+    RecurringObligation,
+    ObligationMark,
+    Setting,
+]

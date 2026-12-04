@@ -1,0 +1,545 @@
+"""MyFinance v29 API (local only)."""
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import analytics, auth, data_io, obligations, quality
+from . import models as m
+from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
+from .database import DB_PATH, Base, SessionLocal, engine, get_db
+
+APP_VERSION = "29.1.0"
+
+app = FastAPI(title="MyFinance API", version=APP_VERSION)
+app.middleware("http")(auth.auth_middleware)
+app.include_router(auth.router)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.environ.get(
+        "MYFINANCE_CORS", "http://localhost:3000,http://127.0.0.1:3000"
+    ).split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+    allow_credentials=True,
+)
+
+DEFAULT_CATEGORIES = {
+    "income": ["Salary", "Bonus", "Interest", "Dividend", "Rental income", "Refund", "Other income"],
+    "expense": [
+        "Groceries", "Rent", "Utilities", "Dining", "Transport", "Fuel", "Shopping", "Health",
+        "Education", "Entertainment", "Travel", "Household", "Personal care", "Gifts",
+        "Subscriptions", "Insurance premium", "Taxes", "Other expense",
+    ],
+    "investment": ["Mutual fund SIP", "ETF", "Stocks", "EPF", "PPF", "NPS", "Fixed deposit", "Gold", "Other investment"],
+    "loan_payment": ["Home loan EMI", "Car loan EMI", "Personal loan EMI", "Education loan EMI", "Other loan"],
+    "transfer": ["Account transfer", "Credit card bill payment", "Cash withdrawal"],
+}
+
+
+def init_db() -> None:
+    """Create missing tables and default categories. Never alters existing rows."""
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        if db.query(m.Category).count() == 0:
+            for kind, names in DEFAULT_CATEGORIES.items():
+                for n in names:
+                    db.add(m.Category(name=n, kind=kind))
+            db.commit()
+
+
+if os.environ.get("MYFINANCE_REQUIRE_PASSWORD") == "1" and not auth.enabled():
+    # Cloud images set this so the app never starts open to the internet.
+    raise RuntimeError("MYFINANCE_PASSWORD must be set (MYFINANCE_REQUIRE_PASSWORD=1).")
+
+init_db()
+if os.environ.get("MYFINANCE_DISABLE_AUTO_BACKUP") != "1":
+    data_io.start_auto_backup_thread()
+
+
+# ---------------------------------------------------------------------------
+# Validators
+# ---------------------------------------------------------------------------
+def v_account(d, db, obj):
+    one_of(d.get("kind"), m.ACCOUNT_KINDS, "kind")
+
+
+def v_transaction(d, db, obj):
+    require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
+    one_of(d.get("txn_type"), m.TRANSACTION_TYPES, "txn_type")
+    one_of(d.get("status"), m.TRANSACTION_STATUSES, "status")
+    one_of(d.get("scope"), ["personal", "shared"], "scope")
+    if d.get("txn_type") == "transfer":
+        require(
+            d.get("to_account_id") or d.get("card_id"),
+            "A transfer needs a destination account or card so it is not counted as income or expense",
+        )
+        require(
+            not d.get("to_account_id") or d.get("to_account_id") != d.get("account_id"),
+            "Transfer source and destination must differ",
+        )
+
+
+def v_holding(d, db, obj):
+    one_of(d.get("asset_class"), m.ASSET_CLASSES, "asset_class")
+    non_negative(d, "units", "invested_amount", "current_price", "current_value_manual")
+
+
+def v_sip(d, db, obj):
+    one_of(d.get("frequency"), ["monthly", "quarterly"], "frequency")
+    require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
+    day_of_month(d, "day_of_month")
+
+
+def v_loan(d, db, obj):
+    non_negative(d, "principal", "outstanding_principal", "interest_rate", "emi_amount")
+    day_of_month(d, "emi_day")
+    one_of(d.get("status"), ["active", "closed"], "status")
+
+
+def v_person_entry(d, db, obj):
+    one_of(d.get("kind"), m.PERSON_ENTRY_KINDS, "kind")
+    require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
+
+
+def v_card_group(d, db, obj):
+    require(d.get("shared_limit") is None or d["shared_limit"] >= 0, "shared_limit cannot be negative")
+
+
+def v_card(d, db, obj):
+    day_of_month(d, "billing_day", "due_day")
+    non_negative(d, "outstanding", "statement_due")
+    if d.get("group_id"):
+        require(db.get(m.CardGroup, d["group_id"]) is not None, "Unknown bank group")
+
+
+def v_policy(d, db, obj):
+    one_of(d.get("policy_type"), m.POLICY_TYPES, "policy_type")
+    one_of(d.get("premium_frequency"), ["monthly", "quarterly", "half_yearly", "annual", "single"], "premium_frequency")
+    one_of(d.get("status"), ["active", "lapsed", "matured", "surrendered", "paid_up"], "status")
+    non_negative(d, "sum_assured", "premium_amount", "ulip_fund_value")
+
+
+def v_goal(d, db, obj):
+    require(d.get("target_amount") is None or d["target_amount"] > 0, "target_amount must be greater than zero")
+    non_negative(d, "current_amount")
+
+
+def v_budget(d, db, obj):
+    require(d.get("monthly_amount") is None or d["monthly_amount"] >= 0, "monthly_amount cannot be negative")
+    one_of(d.get("scope"), ["all", "personal", "shared"], "scope")
+
+
+def v_recurring(d, db, obj):
+    one_of(d.get("frequency"), ["monthly", "quarterly", "half_yearly", "annual", "single"], "frequency")
+    require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
+
+
+def v_category(d, db, obj):
+    one_of(d.get("kind"), m.TRANSACTION_TYPES, "kind")
+
+
+def v_target(d, db, obj):
+    require(d.get("target_pct") is None or 0 <= d["target_pct"] <= 100, "target_pct must be 0-100")
+    one_of(d.get("bucket"), list(analytics.ALLOCATION_LABELS), "bucket")
+
+
+ROUTERS = [
+    (m.Account, "accounts", m.Account.name, v_account),
+    (m.AccountSnapshot, "account-snapshots", m.AccountSnapshot.snapshot_date.desc(), None),
+    (m.NetWorthSnapshot, "networth-snapshots", m.NetWorthSnapshot.snapshot_date.desc(), None),
+    (m.Category, "categories", m.Category.name, v_category),
+    (m.Transaction, "transactions", (m.Transaction.txn_date.desc(), m.Transaction.id.desc()), v_transaction),
+    (m.Holding, "holdings", m.Holding.name, v_holding),
+    (m.Sip, "sips", m.Sip.name, v_sip),
+    (m.AllocationTarget, "allocation-targets", m.AllocationTarget.bucket, v_target),
+    (m.Loan, "loans", m.Loan.name, v_loan),
+    (m.LoanPayment, "loan-payments", m.LoanPayment.payment_date.desc(), None),
+    (m.Person, "people", m.Person.name, None),
+    (m.PersonEntry, "person-entries", m.PersonEntry.entry_date.desc(), v_person_entry),
+    (m.RepaymentPlan, "repayment-plans", m.RepaymentPlan.id, None),
+    (m.CardGroup, "card-groups", m.CardGroup.bank, v_card_group),
+    (m.CreditCard, "credit-cards", m.CreditCard.name, v_card),
+    (m.InsurancePolicy, "insurance-policies", m.InsurancePolicy.name, v_policy),
+    (m.PremiumPayment, "premium-payments", m.PremiumPayment.payment_date.desc(), None),
+    (m.Goal, "goals", m.Goal.name, v_goal),
+    (m.Budget, "budgets", m.Budget.category, v_budget),
+    (m.RecurringObligation, "recurring-obligations", m.RecurringObligation.next_due_date, v_recurring),
+]
+
+# Custom endpoints first so that e.g. /api/loans/summary is not shadowed by /{item_id}.
+# (They are registered below on the app itself before include_router calls.)
+
+
+# ---------------------------------------------------------------------------
+# Health & meta
+# ---------------------------------------------------------------------------
+@app.get("/api/health")
+def health():
+    # Public endpoint: reveals no financial data.
+    return {"status": "ok", "version": APP_VERSION}
+
+
+@app.get("/api/meta")
+def meta():
+    return {
+        "version": APP_VERSION,
+        "account_kinds": m.ACCOUNT_KINDS,
+        "transaction_types": m.TRANSACTION_TYPES,
+        "asset_classes": m.ASSET_CLASSES,
+        "policy_types": m.POLICY_TYPES,
+        "person_entry_kinds": m.PERSON_ENTRY_KINDS,
+        "allocation_buckets": analytics.ALLOCATION_LABELS,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Analytics
+# ---------------------------------------------------------------------------
+@app.get("/api/analytics/overview")
+def a_overview(db: Session = Depends(get_db)):
+    return analytics.overview(db)
+
+
+@app.get("/api/analytics/position")
+def a_position(db: Session = Depends(get_db)):
+    return analytics.position(db)
+
+
+@app.get("/api/analytics/networth-history")
+def a_history(db: Session = Depends(get_db)):
+    return analytics.networth_history(db)
+
+
+@app.get("/api/analytics/cashflow")
+def a_cashflow(months: int = Query(12, ge=1, le=60), db: Session = Depends(get_db)):
+    return analytics.cashflow_by_month(db, months)
+
+
+@app.get("/api/analytics/month-summary")
+def a_month(month: str | None = None, db: Session = Depends(get_db)):
+    key = month or analytics.month_key(date.today())
+    try:
+        analytics.month_bounds(key)
+    except ValueError as exc:
+        raise HTTPException(400, "month must be YYYY-MM") from exc
+    return analytics.month_summary(db, key)
+
+
+@app.get("/api/analytics/investment-contributions")
+def a_contrib(months: int = Query(12, ge=1, le=60), db: Session = Depends(get_db)):
+    return analytics.investment_contributions(db, months)
+
+
+@app.get("/api/analytics/portfolio")
+def a_portfolio(db: Session = Depends(get_db)):
+    return analytics.portfolio(db)
+
+
+@app.get("/api/analytics/sips")
+def a_sips(db: Session = Depends(get_db)):
+    return analytics.sip_summary(db)
+
+
+@app.get("/api/analytics/credit")
+def a_credit(db: Session = Depends(get_db)):
+    return analytics.credit_summary(db)
+
+
+@app.get("/api/analytics/loans")
+def a_loans(db: Session = Depends(get_db)):
+    return analytics.loan_rows(db)
+
+
+@app.get("/api/analytics/people")
+def a_people(db: Session = Depends(get_db)):
+    return analytics.people_balances(db)
+
+
+@app.get("/api/analytics/budgets")
+def a_budgets(month: str | None = None, db: Session = Depends(get_db)):
+    key = month or analytics.month_key(date.today())
+    start, end = analytics.month_bounds(key)
+    txns = [t for t in analytics.counted_transactions(db, start, end) if t.txn_type == "expense"]
+    rows = []
+    for b in db.scalars(select(m.Budget).where(m.Budget.active.is_(True)).order_by(m.Budget.category)):
+        actual = sum(
+            t.amount for t in txns
+            if (t.category or "Uncategorised") == b.category and (b.scope == "all" or t.scope == b.scope)
+        )
+        rows.append({
+            "id": b.id, "category": b.category, "scope": b.scope,
+            "budget": analytics.r2(b.monthly_amount), "actual": analytics.r2(actual),
+            "remaining": analytics.r2(b.monthly_amount - actual),
+            "utilisation_pct": analytics.pct(actual, b.monthly_amount),
+        })
+    total_b = sum(r["budget"] for r in rows)
+    total_a = sum(r["actual"] for r in rows)
+    return {"month": key, "rows": rows, "totals": {
+        "budget": analytics.r2(total_b), "actual": analytics.r2(total_a),
+        "remaining": analytics.r2(total_b - total_a), "utilisation_pct": analytics.pct(total_a, total_b)}}
+
+
+@app.get("/api/analytics/allocation-review")
+def a_alloc(db: Session = Depends(get_db)):
+    pos = analytics.position(db)
+    targets = {t.bucket: t.target_pct for t in db.scalars(select(m.AllocationTarget))}
+    actual = {a["key"]: a for a in pos["allocation"]}
+    keys = list(dict.fromkeys(list(targets) + list(actual)))
+    tracked = pos["tracked_assets"] or 0
+    rows = []
+    for k in keys:
+        cur = actual.get(k, {"value": 0.0, "pct": 0.0 if tracked else None})
+        tgt = targets.get(k)
+        target_value = tracked * tgt / 100 if tgt is not None and tracked else None
+        rows.append({
+            "bucket": k, "label": analytics.ALLOCATION_LABELS.get(k, k), "value": cur["value"],
+            "actual_pct": cur["pct"], "target_pct": tgt,
+            "drift_pct": analytics.r2(cur["pct"] - tgt) if tgt is not None and cur["pct"] is not None else None,
+            "rebalance_amount": analytics.r2(target_value - cur["value"]) if target_value is not None else None,
+        })
+    return {"tracked_assets": pos["tracked_assets"], "rows": rows,
+            "targets_total": analytics.r2(sum(targets.values())) if targets else None}
+
+
+@app.get("/api/analytics/forecast")
+def a_forecast(months: int = Query(60, ge=6, le=360), annual_return_pct: float = Query(8.0, ge=-20, le=30),
+               monthly_savings: float | None = None, db: Session = Depends(get_db)):
+    """Forward projection (clearly labelled as a projection, not history)."""
+    pos = analytics.position(db)
+    cf = analytics.cashflow_by_month(db, 4)
+    complete = [r for r in cf[:-1] if r["txn_count"] > 0]
+    basis = "user_input"
+    if monthly_savings is None:
+        if not complete:
+            return {"available": False, "reason": "Record at least one full month of transactions or enter a monthly savings amount."}
+        monthly_savings = sum(r["savings"] + r["investment"] for r in complete) / len(complete)
+        basis = f"average of last {len(complete)} complete month(s): savings + investment contributions"
+    rate = (1 + annual_return_pct / 100) ** (1 / 12) - 1
+    invest = pos["total_investments"] or 0.0
+    other = (pos["net_worth"] or 0.0) - invest
+    rows = []
+    today = date.today()
+    for i in range(1, months + 1):
+        invest = invest * (1 + rate) + monthly_savings
+        if i % 3 == 0 or i == months:
+            rows.append({"month": analytics.month_key(analytics.add_months(today, i)),
+                         "projected_investments": analytics.r2(invest),
+                         "projected_net_worth": analytics.r2(invest + other)})
+    return {"available": True, "start_net_worth": pos["net_worth"], "monthly_savings": analytics.r2(monthly_savings),
+            "basis": basis, "annual_return_pct": annual_return_pct, "rows": rows}
+
+
+@app.get("/api/analytics/expense-report")
+def a_expense_report(months: int = Query(12, ge=1, le=60), db: Session = Depends(get_db)):
+    today = date.today()
+    first = analytics.add_months(analytics.month_start(today), -(months - 1))
+    cats: dict[str, dict] = {}
+    for t in analytics.counted_transactions(db, first, None):
+        if t.txn_type != "expense":
+            continue
+        c = cats.setdefault(t.category or "Uncategorised", {"category": t.category or "Uncategorised", "total": 0.0, "personal": 0.0, "shared": 0.0, "count": 0})
+        c["total"] += t.amount
+        c["shared" if t.scope == "shared" else "personal"] += t.amount
+        c["count"] += 1
+    total = sum(c["total"] for c in cats.values())
+    rows = sorted(cats.values(), key=lambda c: -c["total"])
+    for c in rows:
+        for k in ("total", "personal", "shared"):
+            c[k] = analytics.r2(c[k])
+        c["share_pct"] = analytics.pct(c["total"], total)
+        c["monthly_avg"] = analytics.r2(c["total"] / months)
+    return {"months": months, "from": first.isoformat(), "total": analytics.r2(total), "rows": rows}
+
+
+@app.get("/api/analytics/quality")
+def a_quality(db: Session = Depends(get_db)):
+    return quality.run_checks(db)
+
+
+# ---------------------------------------------------------------------------
+# Obligations
+# ---------------------------------------------------------------------------
+@app.get("/api/obligations/upcoming")
+def ob_upcoming(days: int = Query(45, ge=1, le=400), db: Session = Depends(get_db)):
+    return obligations.generate(db, days)
+
+
+@app.post("/api/obligations/mark")
+def ob_mark(source: str = Body(...), source_id: int = Body(...), due_date: date = Body(...),
+            status: str = Body("paid"), paid_on: date | None = Body(None), db: Session = Depends(get_db)):
+    one_of(status, ["paid", "unpaid"], "status")
+    if source == "loan":
+        raise HTTPException(400, "Use the Loans page to mark EMIs paid so the outstanding principal updates")
+    mk = db.scalar(select(m.ObligationMark).where(
+        m.ObligationMark.source == source, m.ObligationMark.source_id == source_id, m.ObligationMark.due_date == due_date))
+    if status == "unpaid":
+        if mk:
+            db.delete(mk)
+            db.commit()
+        return {"status": "unpaid"}
+    if not mk:
+        mk = m.ObligationMark(source=source, source_id=source_id, due_date=due_date)
+        db.add(mk)
+    mk.status = "paid"
+    mk.paid_on = paid_on or date.today()
+    db.commit()
+    return to_dict(mk)
+
+
+# ---------------------------------------------------------------------------
+# Loans: mark paid / reverse
+# ---------------------------------------------------------------------------
+@app.post("/api/loans/{loan_id}/pay")
+def loan_pay(loan_id: int, payment_date: date = Body(...), amount: float = Body(...),
+             principal_component: float = Body(...), interest_component: float = Body(0.0),
+             due_date: date | None = Body(None), record_transaction: bool = Body(True),
+             account_id: int | None = Body(None), notes: str | None = Body(None),
+             db: Session = Depends(get_db)):
+    ln = db.get(m.Loan, loan_id)
+    if not ln:
+        raise HTTPException(404, "Loan not found")
+    require(amount > 0, "amount must be greater than zero")
+    require(principal_component >= 0 and interest_component >= 0, "components cannot be negative")
+    require(abs(principal_component + interest_component - amount) < 0.01,
+            "principal + interest must equal the payment amount")
+    require(principal_component <= ln.outstanding_principal + 0.005,
+            "principal component exceeds the outstanding principal")
+    if due_date:
+        dup = db.scalar(select(m.LoanPayment).where(
+            m.LoanPayment.loan_id == loan_id, m.LoanPayment.due_date == due_date, m.LoanPayment.status == "paid"))
+        require(dup is None, f"The EMI due on {due_date.isoformat()} is already marked paid")
+    txn_id = None
+    if record_transaction:
+        t = m.Transaction(txn_date=payment_date, description=f"{ln.name} EMI", amount=amount,
+                          txn_type="loan_payment", category="Other loan" if not ln.loan_type else f"{ln.loan_type.capitalize()} loan EMI",
+                          account_id=account_id or ln.account_id, source="loan_mark_paid")
+        db.add(t)
+        db.flush()
+        txn_id = t.id
+    p = m.LoanPayment(loan_id=loan_id, payment_date=payment_date, due_date=due_date, amount=amount,
+                      principal_component=principal_component, interest_component=interest_component,
+                      transaction_id=txn_id, notes=notes)
+    ln.outstanding_principal = round(ln.outstanding_principal - principal_component, 2)
+    db.add(p)
+    db.commit()
+    return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+@app.post("/api/loan-payments/{payment_id}/reverse")
+def loan_reverse(payment_id: int, db: Session = Depends(get_db)):
+    p = db.get(m.LoanPayment, payment_id)
+    if not p:
+        raise HTTPException(404, "Payment not found")
+    require(p.status == "paid", "This payment is already reversed")
+    ln = db.get(m.Loan, p.loan_id)
+    ln.outstanding_principal = round(ln.outstanding_principal + p.principal_component, 2)
+    p.status = "reversed"
+    p.reversed_at = m.utcnow()
+    if p.transaction_id:
+        t = db.get(m.Transaction, p.transaction_id)
+        if t:
+            t.status = "reversed"
+    db.commit()
+    return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+# ---------------------------------------------------------------------------
+# Snapshots
+# ---------------------------------------------------------------------------
+@app.post("/api/snapshots/capture")
+def snap_capture(snapshot_date: date | None = Body(None, embed=True), overwrite: bool = Body(False, embed=True),
+                 notes: str | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    return analytics.capture_snapshot(db, snapshot_date or date.today(), overwrite, notes)
+
+
+@app.get("/api/accounts/{account_id}/history")
+def account_history(account_id: int, db: Session = Depends(get_db)):
+    rows = db.scalars(select(m.AccountSnapshot).where(m.AccountSnapshot.account_id == account_id)
+                      .order_by(m.AccountSnapshot.snapshot_date)).all()
+    return [to_dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Data management
+# ---------------------------------------------------------------------------
+@app.get("/api/data/export")
+def data_export(db: Session = Depends(get_db)):
+    body = json.dumps(data_io.export_all(db), default=data_io.json_default, indent=1)
+    fname = f"myfinance-export-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+    return Response(body, media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+@app.post("/api/data/import")
+def data_import(payload: dict = Body(...), mode: str = Query("merge"), dry_run: bool = Query(True),
+                confirm: str | None = Query(None), filename: str | None = Query(None),
+                db: Session = Depends(get_db)):
+    return data_io.import_payload(db, payload, mode, confirm, filename, dry_run)
+
+
+@app.get("/api/data/backups")
+def data_backups():
+    return data_io.list_backups()
+
+
+@app.post("/api/data/backups")
+def data_backup_create(db: Session = Depends(get_db)):
+    path = data_io.make_backup("manual")
+    db.add(m.ImportHistory(action="backup", filename=path.name, status="success"))
+    db.commit()
+    return {"name": path.name}
+
+
+@app.post("/api/data/restore")
+def data_restore(name: str = Body(...), confirm: str = Body(...), db: Session = Depends(get_db)):
+    result = data_io.restore_backup(db, name, confirm)
+    with SessionLocal() as s:
+        Base.metadata.create_all(engine)
+        s.add(m.ImportHistory(action="restore", filename=name, status="success", safety_backup=result["safety_backup"]))
+        s.commit()
+    return result
+
+
+@app.get("/api/data/history")
+def data_history(db: Session = Depends(get_db)):
+    rows = db.scalars(select(m.ImportHistory).order_by(m.ImportHistory.id.desc()).limit(100)).all()
+    return [to_dict(r) for r in rows]
+
+
+@app.get("/api/data/info")
+def data_info(db: Session = Depends(get_db)):
+    size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+    return {"database_path": str(DB_PATH), "database_size_bytes": size,
+            "backup_dir": str(data_io.backup_dir()), "counts": data_io.counts(db), "version": APP_VERSION}
+
+
+READ_ONLY_PATHS = {"loan-payments"}  # changed only via /pay and /reverse
+
+for model, path, order, validator in ROUTERS:
+    app.include_router(make_router(model, path, order_by=order, validator=validator, read_only=path in READ_ONLY_PATHS))
+
+
+# ---------------------------------------------------------------------------
+# Serve the built web app (frontend/out) from the same origin, if present.
+# ---------------------------------------------------------------------------
+def _web_dir():
+    from pathlib import Path
+
+    raw = os.environ.get("MYFINANCE_WEB_DIR")
+    path = Path(raw) if raw else Path(__file__).resolve().parents[2] / "frontend" / "out"
+    return path if (path / "index.html").exists() else None
+
+
+_WEB = _web_dir()
+if _WEB is not None:
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=_WEB, html=True), name="web")

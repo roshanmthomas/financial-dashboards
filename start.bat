@@ -1,0 +1,49 @@
+@echo off
+REM Kosh (MyFinance v29) - serves the web app and API on http://127.0.0.1:8000
+REM Your data stays in backend\finance.db. Nothing is reset or overwritten.
+REM
+REM   start.bat            run Kosh (first run installs and builds automatically)
+REM   start.bat rebuild    rebuild the web app first (after you update the code)
+REM   start.bat setup      install and build only, then exit
+REM   start.bat phone      also listen on your Wi-Fi network (password required)
+REM
+REM Settings such as MYFINANCE_PASSWORD are read from kosh.env next to this file.
+setlocal
+set "ROOT=%~dp0"
+set "HOST=127.0.0.1"
+set "MODE=%~1"
+if /I "%MODE%"=="phone" set "HOST=0.0.0.0"
+
+if exist "%ROOT%kosh.env" (
+  for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%ROOT%kosh.env") do set "%%a=%%b"
+)
+
+cd /d "%ROOT%frontend"
+if not exist node_modules ( call npm ci || goto :error )
+if /I "%MODE%"=="rebuild" if exist out rmdir /s /q out
+if not exist out\index.html ( call npm run build || goto :error )
+
+cd /d "%ROOT%backend"
+if not exist .venv (
+  python -m venv .venv || goto :error
+  call .venv\Scripts\activate.bat
+  pip install -r requirements.txt || goto :error
+) else (
+  call .venv\Scripts\activate.bat
+)
+if /I "%MODE%"=="setup" (
+  echo Kosh is installed and built.
+  goto :eof
+)
+if "%HOST%"=="0.0.0.0" if not defined MYFINANCE_PASSWORD (
+  echo Set a password first: run scripts\windows\setup_laptop.bat, or put MYFINANCE_PASSWORD=... in kosh.env
+  goto :error
+)
+echo [%date% %time%] Kosh starting on %HOST%:8000
+uvicorn app.main:app --host %HOST% --port 8000
+goto :eof
+
+:error
+echo Kosh could not start. See docs\LAPTOP_SETUP.md.
+if not "%KOSH_BG%"=="1" pause
+exit /b 1

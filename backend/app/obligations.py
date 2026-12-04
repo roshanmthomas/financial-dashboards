@@ -1,0 +1,161 @@
+"""Upcoming obligations generated from confirmed schedules.
+
+Instances are generated on the fly from SIPs, loans, insurance policies, credit
+cards, repayment plans and custom recurring obligations. Nothing is written
+unless the user marks an instance as paid (``obligation_marks``).
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import models as m
+from .analytics import FREQ_MONTHS, add_months, clamp_day, month_start, r2
+
+LOOKBACK_DAYS = 31
+
+
+def _monthly_dates(day: int, start: date, end: date, step: int = 1, anchor: date | None = None):
+    cur = month_start(anchor or start)
+    # Step back so that a schedule anchored in the past still lands in-window.
+    while cur > month_start(start):
+        cur = add_months(cur, -step)
+    while cur <= end:
+        d = clamp_day(cur.year, cur.month, day)
+        if start <= d <= end:
+            yield d
+        cur = add_months(cur, step)
+
+
+def _stepped_dates(first: date, freq: str, start: date, end: date):
+    step = FREQ_MONTHS.get(freq)
+    d = first
+    if not step:  # single / unknown -> one-off
+        if start <= d <= end:
+            yield d
+        return
+    n = 0
+    while d < start:
+        n += step
+        d = add_months(first, n)
+    while d <= end:
+        yield d
+        n += step
+        d = add_months(first, n)
+
+
+def generate(db: Session, days: int = 60, today: date | None = None, lookback: int = LOOKBACK_DAYS) -> list[dict]:
+    today = today or date.today()
+    start = today - timedelta(days=lookback)
+    end = today + timedelta(days=days)
+    items: list[dict] = []
+
+    def add(source, sid, due, desc, kind, amount, confirmed=True, estimated=False, note=None):
+        items.append(
+            {
+                "source": source,
+                "source_id": sid,
+                "due_date": due,
+                "description": desc,
+                "kind": kind,
+                "amount": r2(amount),
+                "confirmed": confirmed,
+                "estimated": estimated,
+                "note": note,
+            }
+        )
+
+    # SIPs
+    for s in db.scalars(select(m.Sip).where(m.Sip.active.is_(True))):
+        step = FREQ_MONTHS.get(s.frequency, 1)
+        s_start = max(start, s.start_date) if s.start_date else start
+        s_end = min(end, s.end_date) if s.end_date else end
+        if s_start > s_end:
+            continue
+        kind = "ETF SIP" if s.asset_class == "etf" else "Mutual fund SIP" if s.asset_class == "mutual_fund" else "SIP"
+        for d in _monthly_dates(s.day_of_month, s_start, s_end, step, s.start_date):
+            add("sip", s.id, d, s.name, kind, s.amount, confirmed=s.confirmed, estimated=not s.confirmed)
+
+    # Loan EMIs
+    paid = {}
+    for p in db.scalars(select(m.LoanPayment).where(m.LoanPayment.status == "paid")):
+        if p.due_date:
+            paid[(p.loan_id, p.due_date)] = p.payment_date
+    for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active")):
+        if not ln.emi_amount:
+            continue
+        for d in _monthly_dates(ln.emi_day, start, end):
+            if ln.start_date and d < ln.start_date:
+                continue
+            add("loan", ln.id, d, f"{ln.name} EMI", "Loan EMI", ln.emi_amount)
+            if (ln.id, d) in paid:
+                items[-1]["paid_on"] = paid[(ln.id, d)].isoformat()
+
+    # Insurance premiums
+    for p in db.scalars(select(m.InsurancePolicy).where(m.InsurancePolicy.status == "active")):
+        if not p.next_due_date or not p.premium_amount:
+            continue
+        kind = "LIC premium" if p.policy_type == "lic" else "Insurance premium"
+        for d in _stepped_dates(p.next_due_date, p.premium_frequency, start, end):
+            add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount)
+
+    # Credit card payments
+    for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False))):
+        if not c.due_day:
+            continue
+        amount = c.statement_due if c.statement_due is not None else c.outstanding
+        if not amount:
+            continue
+        estimated = c.statement_due is None
+        note = "Amount is current outstanding; statement due not recorded" if estimated else None
+        for d in _monthly_dates(c.due_day, max(start, today - timedelta(days=7)), end):
+            add("card", c.id, d, f"{c.name} payment", "Credit card payment", amount, estimated=estimated, note=note)
+            break  # only the next statement is known
+
+    # Repayment plans where I pay
+    for rp in db.scalars(select(m.RepaymentPlan).where(m.RepaymentPlan.active.is_(True))):
+        if rp.direction != "pay" or not rp.next_due_date:
+            continue
+        person = db.get(m.Person, rp.person_id)
+        for d in _stepped_dates(rp.next_due_date, rp.frequency, start, end):
+            add("repayment", rp.id, d, f"Repayment to {person.name if person else 'person'}", "Personal repayment", rp.instalment_amount)
+
+    # Custom recurring
+    for o in db.scalars(select(m.RecurringObligation).where(m.RecurringObligation.active.is_(True))):
+        for d in _stepped_dates(o.next_due_date, o.frequency, start, end):
+            label = "LIC premium" if o.kind == "lic" else o.kind.replace("_", " ").capitalize()
+            add("recurring", o.id, d, o.name, label, o.amount, confirmed=o.confirmed, estimated=o.is_estimate)
+
+    marks = {
+        (mk.source, mk.source_id, mk.due_date): mk
+        for mk in db.scalars(select(m.ObligationMark).where(m.ObligationMark.due_date >= start))
+    }
+    out = []
+    for it in items:
+        mk = marks.get((it["source"], it["source_id"], it["due_date"]))
+        due: date = it["due_date"]
+        if it.get("paid_on") or (mk and mk.status == "paid"):
+            status = "paid"
+            it.setdefault("paid_on", mk.paid_on.isoformat() if mk and mk.paid_on else None)
+        elif due < today:
+            status = "overdue"
+        elif due == today:
+            status = "due_today"
+        elif (due - today).days <= 7:
+            status = "due_soon"
+        else:
+            status = "upcoming"
+        # Past instances that were paid are history, not obligations.
+        if due < today and status == "paid":
+            continue
+        # SIP auto-debits in the past are not tracked as overdue.
+        if due < today and it["source"] == "sip":
+            continue
+        it["status"] = status
+        it["days_remaining"] = (due - today).days
+        it["due_date"] = due.isoformat()
+        out.append(it)
+    out.sort(key=lambda x: (x["due_date"], x["description"]))
+    return out
