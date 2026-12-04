@@ -1,0 +1,25 @@
+# Personal data: never commit
+*.db
+*.db-wal
+*.db-shm
+backend/backups/
+backups/
+demo-backups/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env.local
+*.tsbuildinfo
+
+# Packaging
+dist/
+*.zip

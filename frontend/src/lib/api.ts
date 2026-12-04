@@ -1,0 +1,116 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/** Base URL of the local FastAPI backend. Never a remote host. */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function detailMessage(body: unknown, fallback: string): string {
+  if (body && typeof body === "object" && "detail" in body) {
+    const d = (body as { detail: unknown }).detail;
+    if (typeof d === "string") return d;
+    if (Array.isArray(d) && d.length) {
+      const first = d[0] as { loc?: unknown[]; msg?: string };
+      const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : "";
+      return `${field ? `${field}: ` : ""}${first.msg ?? fallback}`;
+    }
+  }
+  return fallback;
+}
+
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...rest,
+      headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...(rest.headers || {}) },
+      body: json !== undefined ? JSON.stringify(json) : rest.body,
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, `Cannot reach the MyFinance backend at ${API_URL}. Is it running?`);
+  }
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  if (!res.ok) throw new ApiError(res.status, detailMessage(body, `Request failed (${res.status})`));
+  return body as T;
+}
+
+// --------------------------------------------------------------------------
+// Tiny request cache with de-duplication and global invalidation.
+// --------------------------------------------------------------------------
+const cache = new Map<string, unknown>();
+const inflight = new Map<string, Promise<unknown>>();
+const listeners = new Set<() => void>();
+
+function load<T>(path: string): Promise<T> {
+  const existing = inflight.get(path);
+  if (existing) return existing as Promise<T>;
+  const p = api<T>(path)
+    .then((d) => {
+      cache.set(path, d);
+      return d;
+    })
+    .finally(() => inflight.delete(path));
+  inflight.set(path, p);
+  return p;
+}
+
+/** Drop cached responses and make mounted hooks refetch. */
+export function invalidate() {
+  cache.clear();
+  listeners.forEach((l) => l());
+}
+
+export function useApi<T>(path: string | null) {
+  const [data, setData] = useState<T | undefined>(() => (path ? (cache.get(path) as T | undefined) : undefined));
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(!!path && !cache.has(path));
+  const current = useRef(path);
+  current.current = path;
+
+  const run = useCallback(() => {
+    if (!path) return;
+    if (!cache.has(path)) setLoading(true);
+    load<T>(path)
+      .then((d) => {
+        if (current.current === path) {
+          setData(d);
+          setError(null);
+        }
+      })
+      .catch((e: Error) => current.current === path && setError(e.message))
+      .finally(() => current.current === path && setLoading(false));
+  }, [path]);
+
+  useEffect(() => {
+    if (path && cache.has(path)) setData(cache.get(path) as T);
+    run();
+    listeners.add(run);
+    return () => {
+      listeners.delete(run);
+    };
+  }, [path, run]);
+
+  return { data, error, loading: loading && data === undefined, reload: run };
+}
+
+/** Run a mutation then refresh every mounted query. */
+export async function mutate<T = unknown>(path: string, method: "POST" | "PATCH" | "DELETE", json?: unknown) {
+  const res = await api<T>(path, { method, json });
+  invalidate();
+  return res;
+}
