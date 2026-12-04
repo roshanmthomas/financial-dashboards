@@ -1,3 +1,21 @@
+# Validation report · v29.1.0 (Kosh)
+
+## 29.1 additions, run 2026-12-04
+
+| Check | Result |
+|---|---|
+| pytest (now 26 tests, adds login, session token and automatic-backup tests) | **26 passed** |
+| TypeScript `tsc --noEmit` and `next build` static export | Pass |
+| Page × width sweep (16 pages × 1920/1440/1366/1024/768/390) served by FastAPI | 96 of 96 clean: no horizontal overflow, clipping or page errors |
+| Browser interaction checks (Playwright), including phone bottom nav, "More" drawer, Quick add saving a ₹345 expense with `source=quick_add`, phone card layout, `/?add=1` shortcut | **19 of 19 passed** |
+| Docker image build (both stages) | Pass (in this sandbox a local CA had to be added to a test copy of the Dockerfile; the committed Dockerfile is unchanged) |
+| Container without `MYFINANCE_PASSWORD` | Refuses to start, as intended |
+| Container with a password: wrong password → 401; API without login → 401; login → 200 | Pass |
+| Data persistence: added a transaction, restarted the container, transaction still present; login cookie still valid; automatic backup written to `/data/backups` | Pass |
+| Phone login flow (iPhone 13 emulation): protected page redirects to `/login/`, then back to the page after sign-in | Pass |
+
+Not tested here: a real Render deploy (needs your Render account) and a real phone. Both use the same image and pages verified above.
+
 # Validation report · v29.0.0
 
 Run on 2026-12-04 in a Linux build environment (Python 3.13, Node 22, Chromium via Playwright). Every result below comes from a test that was actually executed. Run `scripts\validate_windows.bat` to repeat the backend, database and build checks on your own Windows machine.

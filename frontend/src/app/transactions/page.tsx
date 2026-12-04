@@ -1,9 +1,9 @@
 "use client";
-import { Plus, Receipt } from "lucide-react";
+import { Plus, Receipt, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CashFlowChart, HBarChart, SavingsRateChart, StackedBarChart, WaterfallChart } from "@/components/charts";
 import { DataTable, type Column } from "@/components/DataTable";
-import { signedAmount, TYPE_LABEL, useNameMap } from "@/components/domain";
+import { signedAmount, TxnCard, TYPE_LABEL, useNameMap } from "@/components/domain";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import {
@@ -20,6 +20,7 @@ import {
   type DateRange,
 } from "@/components/ui";
 import { useApi } from "@/lib/api";
+import { useIsPhone } from "@/lib/useMedia";
 import { fmtDate, fmtMonth, inr, monthKey, pct, shiftMonth } from "@/lib/format";
 import { TXN_TYPES } from "@/lib/resources";
 import type { CashflowMonth, MonthSummary, Row } from "@/lib/types";
@@ -63,6 +64,9 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   const [scope, setScope] = useState("");
   const [account, setAccount] = useState("");
   const [range, setRange] = useState<DateRange>({ from: "", to: "" });
+  const phone = useIsPhone();
+  const [showFilters, setShowFilters] = useState(false);
+  const activeFilters = [type, category, scope, account, range.from, range.to].filter(Boolean).length;
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("q");
@@ -141,6 +145,13 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
       <section className="card section">
         <FilterBar>
           <SearchInput value={q} onChange={setQ} placeholder="Search description, reference…" />
+          {phone && (
+            <button className="btn sm" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+              <SlidersHorizontal size={14} /> Filters{activeFilters ? ` (${activeFilters})` : ""}
+            </button>
+          )}
+          {(!phone || showFilters) && (
+          <>
           <select className="select" value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
             <option value="">All types</option>
             {TXN_TYPES.map((t) => (
@@ -169,12 +180,21 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
             ))}
           </select>
           <DateRangePicker value={range} onChange={setRange} />
+          </>
+          )}
         </FilterBar>
         <DataTable
           columns={cols}
           rows={rows}
           loading={loading}
           initialSort={{ key: "txn_date", dir: "desc" }}
+          card={(t) => (
+            <TxnCard
+              t={t}
+              account={t.account_id ? accounts.get(Number(t.account_id)) : undefined}
+              actions={<RowActions onEdit={() => ed.edit(t)} onDelete={() => ed.remove(t)} />}
+            />
+          )}
           empty={
             <EmptyState
               icon={Receipt}

@@ -11,14 +11,16 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, data_io, obligations, quality
+from . import analytics, auth, data_io, obligations, quality
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.0.0"
+APP_VERSION = "29.1.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
+app.middleware("http")(auth.auth_middleware)
+app.include_router(auth.router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.environ.get(
@@ -26,6 +28,7 @@ app.add_middleware(
     ).split(","),
     allow_methods=["*"],
     allow_headers=["*"],
+    allow_credentials=True,
 )
 
 DEFAULT_CATEGORIES = {
@@ -52,7 +55,13 @@ def init_db() -> None:
             db.commit()
 
 
+if os.environ.get("MYFINANCE_REQUIRE_PASSWORD") == "1" and not auth.enabled():
+    # Cloud images set this so the app never starts open to the internet.
+    raise RuntimeError("MYFINANCE_PASSWORD must be set (MYFINANCE_REQUIRE_PASSWORD=1).")
+
 init_db()
+if os.environ.get("MYFINANCE_DISABLE_AUTO_BACKUP") != "1":
+    data_io.start_auto_backup_thread()
 
 
 # ---------------------------------------------------------------------------
@@ -173,8 +182,9 @@ ROUTERS = [
 # Health & meta
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
-def health(db: Session = Depends(get_db)):
-    return {"status": "ok", "version": APP_VERSION, "database": DB_PATH.name, "counts": data_io.counts(db)}
+def health():
+    # Public endpoint: reveals no financial data.
+    return {"status": "ok", "version": APP_VERSION}
 
 
 @app.get("/api/meta")
@@ -515,3 +525,21 @@ READ_ONLY_PATHS = {"loan-payments"}  # changed only via /pay and /reverse
 
 for model, path, order, validator in ROUTERS:
     app.include_router(make_router(model, path, order_by=order, validator=validator, read_only=path in READ_ONLY_PATHS))
+
+
+# ---------------------------------------------------------------------------
+# Serve the built web app (frontend/out) from the same origin, if present.
+# ---------------------------------------------------------------------------
+def _web_dir():
+    from pathlib import Path
+
+    raw = os.environ.get("MYFINANCE_WEB_DIR")
+    path = Path(raw) if raw else Path(__file__).resolve().parents[2] / "frontend" / "out"
+    return path if (path / "index.html").exists() else None
+
+
+_WEB = _web_dir()
+if _WEB is not None:
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=_WEB, html=True), name="web")

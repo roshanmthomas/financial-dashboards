@@ -12,16 +12,16 @@ import {
   PiggyBank,
   Plus,
   Percent,
-  Scale,
   TrendingUp,
   Wallet,
 } from "lucide-react";
 import { useState } from "react";
 import { CashFlowChart, DonutChart, NetWorthChart, PortfolioPerformanceChart } from "@/components/charts";
 import { ObligationList, RecentTransactions } from "@/components/domain";
-import { ConfirmationDialog, ResourceForm } from "@/components/forms";
+import { openQuickAdd } from "@/components/AppShell";
+import { ConfirmationDialog } from "@/components/forms";
 import { toast } from "@/components/Toast";
-import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, StatLine } from "@/components/ui";
+import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, Sparkline, StatLine, TrendIndicator } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, isNum, pct, pctSigned, todayISO } from "@/lib/format";
 import type { CashflowMonth, HistoryPoint, Obligation, Overview, Portfolio, Row } from "@/lib/types";
@@ -34,7 +34,6 @@ export default function OverviewPage() {
   const pf = useApi<Portfolio>("/api/analytics/portfolio");
   const obs = useApi<Obligation[]>("/api/obligations/upcoming?days=45");
   const txns = useApi<Row[]>("/api/transactions");
-  const [adding, setAdding] = useState(false);
   const [snap, setSnap] = useState(false);
 
   const k = ov.data?.kpis;
@@ -56,7 +55,7 @@ export default function OverviewPage() {
             <button className="btn" onClick={() => setSnap(true)}>
               <Camera size={15} /> Capture snapshot
             </button>
-            <button className="btn primary" onClick={() => setAdding(true)}>
+            <button className="btn primary" onClick={openQuickAdd}>
               <Plus size={15} /> Add transaction
             </button>
           </>
@@ -64,20 +63,59 @@ export default function OverviewPage() {
       />
       {ov.error && <ErrorState message={ov.error} onRetry={ov.reload} />}
 
-      {/* A. Primary KPIs */}
-      <div className="grid g-6">
-        <KPICard title="Total Net Worth" icon={Scale} value={k?.net_worth.value} comparison={k?.net_worth.comparison} spark={k?.net_worth.spark} loading={loading} note={k?.net_worth.comparison ? prevNote : "Assets − liabilities"} />
-        <KPICard title="Total Investments" icon={TrendingUp} tone="teal" value={k?.total_investments.value} comparison={k?.total_investments.comparison} spark={k?.total_investments.spark} loading={loading} note={k?.total_investments.comparison ? prevNote : "Holdings, ULIPs, EPF/PPF/NPS, deposits"} />
-        <KPICard title="Total Assets" icon={Wallet} value={k?.total_assets.value} comparison={k?.total_assets.comparison} spark={k?.total_assets.spark} loading={loading} note={k?.total_assets.comparison ? prevNote : "Incl. receivables"} />
-        <KPICard title="Total Liabilities" icon={Landmark} tone="gold" value={k?.total_liabilities.value} comparison={k?.total_liabilities.comparison} lowerIsBetter spark={k?.total_liabilities.spark} loading={loading} note={k?.total_liabilities.comparison ? prevNote : "Loans, cards, payables"} />
-        <KPICard title="Monthly Income" icon={ArrowDownCircle} tone="teal" value={k?.monthly_income.value} comparison={k?.monthly_income.comparison} spark={k?.monthly_income.spark} loading={loading} note={k?.monthly_income.comparison ? `${mtd} vs last month` : mtd} />
-        <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} vs last month` : mtd} />
+      {/* A. Hero: net worth with assets, liabilities and investments */}
+      <section className="hero">
+        <div className="hero-main">
+          <div className="hero-label">Total Net Worth</div>
+          {loading ? (
+            <div className="skeleton" style={{ height: 44, width: 260, opacity: 0.25 }} />
+          ) : (
+            <div className="hero-value num" title={inr(k?.net_worth.value, { decimals: true })}>{inr(k?.net_worth.value)}</div>
+          )}
+          <div className="hero-sub">
+            {k?.net_worth.comparison ? <TrendIndicator comparison={k.net_worth.comparison} showAmount /> : null}
+            <span>{k?.net_worth.comparison ? prevNote : "Capture a month-end snapshot to start tracking change"}</span>
+          </div>
+          {p && p.total_assets > 0 && (
+            <div className="hero-bar" aria-label="Liabilities as a share of assets">
+              <div style={{ width: `${Math.min(100, (p.total_liabilities / p.total_assets) * 100)}%` }} />
+            </div>
+          )}
+          {p && p.total_assets > 0 && (
+            <div className="hero-bar-legend">
+              <span>Debt is {pct((p.total_liabilities / p.total_assets) * 100, 0)} of assets</span>
+              {k?.net_worth.spark && <Sparkline points={k.net_worth.spark} color="#d9b979" width={120} height={30} />}
+            </div>
+          )}
+        </div>
+        <div className="hero-stats">
+          {([
+            ["Total Assets", k?.total_assets, false, Wallet],
+            ["Total Liabilities", k?.total_liabilities, true, Landmark],
+            ["Total Investments", k?.total_investments, false, TrendingUp],
+          ] as const).map(([label, kpi, lower, Icon]) => (
+            <div className="hero-stat" key={label}>
+              <div className="hero-stat-top">
+                <Icon size={15} aria-hidden />
+                <span>{label}</span>
+              </div>
+              <div className="hero-stat-value num">{loading ? "…" : inr(kpi?.value)}</div>
+              {kpi?.comparison ? <TrendIndicator comparison={kpi.comparison} lowerIsBetter={lower} /> : <span className="hero-stat-note">No earlier snapshot</span>}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Monthly flow KPIs */}
+      <div className="grid g-4 section">
+        <KPICard title="Monthly Income" icon={ArrowDownCircle} tone="teal" accent="teal" value={k?.monthly_income.value} comparison={k?.monthly_income.comparison} spark={k?.monthly_income.spark} loading={loading} note={k?.monthly_income.comparison ? `${mtd} vs last month` : mtd} />
+        <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" accent="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} vs last month` : mtd} />
+        <KPICard title="Monthly Savings" icon={PiggyBank} tone="navy" accent="navy" value={s?.monthly_savings} loading={loading} note={isNum(s?.last_month_savings) ? `Last month ${inr(s!.last_month_savings)}` : "Income − spend − investing − EMIs"} />
+        <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Last month ${pct(s!.last_month_savings_rate)}` : "Share of income kept"} />
       </div>
 
       {/* B. Secondary KPIs */}
-      <div className="grid g-6 section">
-        <MiniKPI icon={PiggyBank} label="Monthly savings" value={<CurrencyDisplay value={s?.monthly_savings} colored />} sub={isNum(s?.last_month_savings) ? `Last month ${inr(s!.last_month_savings)}` : "Income − spend − investing − EMIs"} />
-        <MiniKPI icon={Percent} label="Savings rate" value={pct(s?.savings_rate)} sub={isNum(s?.last_month_savings_rate) ? `Last month ${pct(s!.last_month_savings_rate)}` : "Share of income kept"} />
+      <div className="grid g-4 section">
         <MiniKPI icon={CalendarClock} label="Monthly SIP commitments" value={s?.sip_commitments != null ? inr(s.sip_commitments) : "—"} sub={s?.sip_count ? `${s.sip_count} active SIP${s.sip_count > 1 ? "s" : ""}` : "No active SIPs"} />
         <MiniKPI icon={HandCoins} label="Total receivables" value={inr(s?.receivables)} sub="Owed to you, net of settlements" />
         <MiniKPI icon={Banknote} label="Outstanding loans" value={inr(s?.loan_outstanding)} sub="Principal outstanding" />
@@ -162,7 +200,6 @@ export default function OverviewPage() {
         <RecentTransactions rows={txns.data?.slice(0, 8)} loading={txns.loading} />
       </section>
 
-      {adding && <ResourceForm resource="transactions" onClose={() => setAdding(false)} />}
       {snap && (
         <ConfirmationDialog
           title="Capture net-worth snapshot"

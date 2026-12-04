@@ -1,5 +1,27 @@
 # Changelog
 
+## 29.1.0 · 2026-12-04 · Kosh: phone, cloud and premium refresh
+
+### Name
+* New name **Kosh · Private Wealth** (Hindi/Sanskrit for treasury) with a new app icon. Internal names, the database and storage keys are unchanged, so existing data keeps working.
+
+### Phone first
+* Bottom navigation (Home, Activity, **+**, Bills, More) under 860px, respecting the iPhone safe area.
+* **Quick add** sheet: expense, income, investment or transfer in a few taps, with a large amount pad, category chips sorted by your own usage, remembered last account, "Save & add another".
+* Transactions, recent activity and obligations show as cards on phones; filters fold away behind a button.
+* Installable web app (manifest, icons, Android shortcut to Quick add). The service worker caches only the app shell, never `/api/` data.
+
+### Look
+* Overview hero: net worth on a deep navy-to-teal gradient with gold accents, debt-to-assets bar, assets, liabilities and investments.
+* Coloured accent bars on the monthly KPIs, softer background glow, card hover lift.
+
+### Deployment and data safety
+* FastAPI now serves the built web app, so phone and desktop use one address. `start.bat` replaces the two start scripts.
+* Optional password login (`MYFINANCE_PASSWORD`): signed HttpOnly session cookie, 30-day sessions, login rate limiting. The Docker image refuses to start without a password.
+* Automatic backup every 24 hours, keeping 30.
+* `Dockerfile`, `.dockerignore` and `render.yaml` (persistent disk at `/data`). Guide in `docs/DEPLOY.md`.
+* `/api/health` no longer reveals the database path.
+
 ## 29.0.0 · 2026-12-04
 
 First release of the v29 premium dashboard, built fresh to the v29 specification (the repository did not contain v28 source code).

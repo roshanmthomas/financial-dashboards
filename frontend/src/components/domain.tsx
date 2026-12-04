@@ -131,6 +131,31 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       rows={items}
       loading={loading}
       rowKey={(o) => `${o.source}-${o.source_id}-${o.due_date}`}
+      card={(o) => (
+        <div className="txn-card">
+          <div className="ob-date">
+            <span>{fmtDate(o.due_date, true).split(" ")[1]}</span>
+            <strong>{fmtDate(o.due_date, true).split(" ")[0]}</strong>
+          </div>
+          <div className="txn-main">
+            <div className="cell-main txn-title">{o.description}</div>
+            <div className="cell-sub">
+              {o.kind} · <span className={o.status === "overdue" ? "neg" : ""}>{daysLabel(o)}</span>
+              {o.estimated ? " · estimated" : ""}
+            </div>
+          </div>
+          <div className="txn-amt" style={{ textAlign: "right" }}>
+            <div className="num" style={{ fontWeight: 600 }}>{inr(o.amount)}</div>
+            {o.source !== "loan" ? (
+              <button className="link-btn small" onClick={() => toggleObligationPaid(o).catch((e) => toast(e.message, "error"))}>
+                {o.status === "paid" ? "Undo" : "Mark paid"}
+              </button>
+            ) : (
+              <Link href="/loans" className="small">Loans</Link>
+            )}
+          </div>
+        </div>
+      )}
       empty={<EmptyState icon={CalendarClock} title="Nothing scheduled in this window" description="Only confirmed schedules from SIPs, loans, insurance, cards and recurring obligations are shown." />}
     />
   );
@@ -153,6 +178,30 @@ export function signedAmount(t: Row) {
   return <span className="num">−{inr(a, { decimals: true })}</span>;
 }
 
+const TYPE_TONE: Record<string, string> = { income: "in", expense: "out", investment: "inv", loan_payment: "loan", transfer: "xfer" };
+
+/** Phone card for a transaction row. */
+export function TxnCard({ t, account, actions }: { t: Row; account?: string; actions?: React.ReactNode }) {
+  const type = String(t.txn_type);
+  return (
+    <div className="txn-card">
+      <span className={`txn-dot ${TYPE_TONE[type] ?? ""}`} aria-hidden>
+        {String(t.category ?? TYPE_LABEL[type] ?? "?").charAt(0)}
+      </span>
+      <div className="txn-main">
+        <div className="cell-main txn-title">{String(t.description)}</div>
+        <div className="cell-sub">
+          {fmtDate(String(t.txn_date), true)} · {t.category ? String(t.category) : TYPE_LABEL[type]}
+          {account ? ` · ${account}` : ""}
+          {t.status !== "cleared" ? ` · ${String(t.status)}` : ""}
+        </div>
+      </div>
+      <div className="txn-amt">{signedAmount(t)}</div>
+      {actions}
+    </div>
+  );
+}
+
 export function RecentTransactions({ rows, loading }: { rows?: Row[]; loading?: boolean }) {
   const accounts = useNameMap("/api/accounts");
   const cols: Column<Row>[] = [
@@ -170,6 +219,7 @@ export function RecentTransactions({ rows, loading }: { rows?: Row[]; loading?: 
       rows={rows}
       loading={loading}
       pageSize={8}
+      card={(t) => <TxnCard t={t} account={t.account_id ? accounts.get(Number(t.account_id)) : undefined} />}
       empty={<EmptyState icon={Receipt} title="No transactions yet" description="Record income, expenses, investments and transfers on the Transactions page." action={<Link className="btn sm" href="/transactions">Add a transaction</Link>} />}
     />
   );

@@ -107,11 +107,14 @@ export function KPICard({
   note,
   loading,
   valueText,
+  accent,
 }: {
   title: string;
   value: Maybe;
   icon: LucideIcon;
-  tone?: "navy" | "teal" | "gold" | "neg";
+  tone?: "navy" | "teal" | "gold" | "neg" | "plum";
+  /** Coloured top edge for the card. */
+  accent?: "navy" | "teal" | "gold" | "plum";
   comparison?: Comparison;
   lowerIsBetter?: boolean;
   spark?: number[] | null;
@@ -120,7 +123,7 @@ export function KPICard({
   valueText?: string;
 }) {
   return (
-    <div className="card kpi">
+    <div className={`card kpi ${accent ? `accent-${accent}` : ""}`}>
       <div className="kpi-top">
         <span className="kpi-label">{title}</span>
         <span className={`kpi-icon ${tone === "navy" ? "" : tone}`}>

@@ -1,0 +1,22 @@
+# Render Blueprint: one web service with a persistent disk for the database.
+# Your data lives on the disk at /data and survives every redeploy.
+services:
+  - type: web
+    name: kosh
+    runtime: docker
+    plan: starter            # persistent disks need a paid instance
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: kosh-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: MYFINANCE_PASSWORD
+        sync: false          # Render asks you for this when you deploy
+      - key: MYFINANCE_SECRET
+        generateValue: true
+      - key: MYFINANCE_DB
+        value: /data/finance.db
+      - key: MYFINANCE_BACKUP_DIR
+        value: /data/backups

@@ -1,8 +1,17 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** Base URL of the local FastAPI backend. Never a remote host. */
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+/**
+ * Base URL of the MyFinance backend. Empty = same origin (production, where the
+ * backend serves this app). Set NEXT_PUBLIC_API_URL only for `npm run dev`.
+ */
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+
+function goToLogin() {
+  if (typeof window === "undefined" || window.location.pathname.startsWith("/login")) return;
+  const next = encodeURIComponent(window.location.pathname + window.location.search);
+  window.location.href = `/login/?next=${next}`;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -34,9 +43,10 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
       headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...(rest.headers || {}) },
       body: json !== undefined ? JSON.stringify(json) : rest.body,
       cache: "no-store",
+      credentials: "include",
     });
   } catch {
-    throw new ApiError(0, `Cannot reach the MyFinance backend at ${API_URL}. Is it running?`);
+    throw new ApiError(0, `Cannot reach the MyFinance server${API_URL ? ` at ${API_URL}` : ""}. Check your connection.`);
   }
   const text = await res.text();
   let body: unknown = null;
@@ -45,6 +55,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   } catch {
     body = text;
   }
+  if (res.status === 401 && !path.startsWith("/api/auth/")) goToLogin();
   if (!res.ok) throw new ApiError(res.status, detailMessage(body, `Request failed (${res.status})`));
   return body as T;
 }

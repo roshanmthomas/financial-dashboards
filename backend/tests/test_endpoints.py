@@ -27,7 +27,7 @@ ENDPOINTS = [
 
 def test_all_endpoints_respond(client):
     seed(client)
-    for ep in ENDPOINTS:
+    for ep in ENDPOINTS + ["/api/auth/status"]:
         r = client.get(ep)
         assert r.status_code == 200, (ep, r.text)
 

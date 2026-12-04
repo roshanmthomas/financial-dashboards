@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/out
+**/.venv
+**/__pycache__
+**/*.db
+**/*.db-*
+**/backups
+**/.env*
+*.zip
+.git

@@ -234,3 +234,43 @@ def json_default(o):
     if isinstance(o, (date, datetime)):
         return o.isoformat()
     raise TypeError(str(type(o)))
+
+
+# ---------------------------------------------------------------------------
+# Automatic backups
+# ---------------------------------------------------------------------------
+def maybe_auto_backup(hours: float = 24.0, keep: int = 30) -> str | None:
+    """Back up when the newest auto backup is older than `hours`. Keeps `keep` auto backups."""
+    if not DB_PATH.exists():
+        return None
+    autos = sorted(backup_dir().glob("finance-*-auto.db"))
+    newest = autos[-1].stat().st_mtime if autos else 0
+    made = None
+    if datetime.now().timestamp() - newest >= hours * 3600:
+        made = make_backup("auto").name
+        autos = sorted(backup_dir().glob("finance-*-auto.db"))
+    for old in autos[:-keep] if len(autos) > keep else []:
+        old.unlink(missing_ok=True)
+    return made
+
+
+def start_auto_backup_thread() -> None:
+    import os
+    import threading
+
+    hours = float(os.environ.get("MYFINANCE_AUTO_BACKUP_HOURS", "24"))
+    if hours <= 0:
+        return
+    keep = int(os.environ.get("MYFINANCE_AUTO_BACKUP_KEEP", "30"))
+
+    def loop():
+        stop = threading.Event()
+        while not stop.wait(1.0 if loop.first else 3600):
+            loop.first = False
+            try:
+                maybe_auto_backup(hours, keep)
+            except Exception as exc:  # never crash the app because of a backup
+                print(f"[myfinance] auto backup failed: {exc}")
+
+    loop.first = True  # type: ignore[attr-defined]
+    threading.Thread(target=loop, name="myfinance-auto-backup", daemon=True).start()

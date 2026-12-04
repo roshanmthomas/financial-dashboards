@@ -1,6 +1,7 @@
 "use client";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { useIsPhone } from "@/lib/useMedia";
 import { EmptyState, LoadingState } from "./ui";
 
 export type Column<T> = {
@@ -25,6 +26,7 @@ export function DataTable<T extends { id?: number | string }>({
   footer,
   rowKey,
   dense,
+  card,
 }: {
   columns: Column<T>[];
   rows: T[] | undefined;
@@ -35,7 +37,10 @@ export function DataTable<T extends { id?: number | string }>({
   footer?: ReactNode;
   rowKey?: (row: T, i: number) => string | number;
   dense?: boolean;
+  /** Phone layout: render each row as a card instead of a table row. */
+  card?: (row: T) => ReactNode;
 }) {
+  const phone = useIsPhone();
   const [sort, setSort] = useState(initialSort);
   const [page, setPage] = useState(0);
 
@@ -68,6 +73,38 @@ export function DataTable<T extends { id?: number | string }>({
     setPage(0);
     setSort((s) => (s && s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
   };
+
+  const pager =
+    pages > 1 ? (
+      <div className="pager">
+        <span>
+          {safePage * pageSize + 1}–{Math.min(sorted.length, (safePage + 1) * pageSize)} of {sorted.length}
+        </span>
+        <div className="flex">
+          <button className="btn sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
+            Previous
+          </button>
+          <button className="btn sm" disabled={safePage >= pages - 1} onClick={() => setPage(safePage + 1)}>
+            Next
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+  if (phone && card) {
+    return (
+      <>
+        <div className="dt-cards">
+          {visible.map((row, i) => (
+            <div className="dt-card" key={rowKey ? rowKey(row, i) : row.id ?? i}>
+              {card(row)}
+            </div>
+          ))}
+        </div>
+        {pager}
+      </>
+    );
+  }
 
   return (
     <>
@@ -107,21 +144,7 @@ export function DataTable<T extends { id?: number | string }>({
           {footer && <tfoot>{footer}</tfoot>}
         </table>
       </div>
-      {pages > 1 && (
-        <div className="pager">
-          <span>
-            {safePage * pageSize + 1}–{Math.min(sorted.length, (safePage + 1) * pageSize)} of {sorted.length}
-          </span>
-          <div className="flex">
-            <button className="btn sm" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
-              Previous
-            </button>
-            <button className="btn sm" disabled={safePage >= pages - 1} onClick={() => setPage(safePage + 1)}>
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+      {pager}
     </>
   );
 }

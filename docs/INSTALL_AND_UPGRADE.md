@@ -14,7 +14,7 @@ Extract `MyFinance_v29_Premium_Dashboard.zip` to e.g. `C:\MyFinance_v29`. Do **n
 
 ## 3. Start with an empty database (recommended first run)
 
-Run `start_backend.bat` and `start_frontend.bat`, open <http://localhost:3000>, and check the app works. A new empty `backend\finance.db` is created in the v29 folder.
+Run `start.bat`, open <http://127.0.0.1:8000>, and check the app works. A new empty `backend\finance.db` is created in the v29 folder.
 
 ## 4. Bringing existing data across
 

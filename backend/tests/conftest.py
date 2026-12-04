@@ -7,6 +7,8 @@ import pytest
 _TMP = Path(tempfile.mkdtemp(prefix="myfinance-test-"))
 os.environ["MYFINANCE_DB"] = str(_TMP / "test.db")
 os.environ["MYFINANCE_BACKUP_DIR"] = str(_TMP / "backups")
+os.environ["MYFINANCE_DISABLE_AUTO_BACKUP"] = "1"
+os.environ.pop("MYFINANCE_PASSWORD", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 

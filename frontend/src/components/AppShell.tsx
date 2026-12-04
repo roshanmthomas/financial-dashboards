@@ -1,13 +1,20 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, ChevronsLeft, ChevronsRight, Menu, Search, Settings } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useApi } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
 import { fmtDate, inr } from "@/lib/format";
+import { BRAND } from "@/lib/brand";
 import { ALL_PAGES, NAV, pageFor } from "@/lib/nav";
 import type { Obligation } from "@/lib/types";
+import { QuickAdd } from "./QuickAdd";
 import { Toaster } from "./Toast";
+
+/** Open the quick-add sheet from anywhere. */
+export function openQuickAdd() {
+  window.dispatchEvent(new Event("myfinance:quickadd"));
+}
 
 const LS_SIDEBAR = "myfinance.v29.sidebarCollapsed";
 
@@ -33,11 +40,11 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
     <aside className="sidebar" aria-label="Main navigation">
       <div className="sidebar-brand">
         <div className="brand-mark" aria-hidden>
-          M
+          {BRAND.mark}
         </div>
         <div className="brand-text">
-          <div className="brand-name">MyFinance</div>
-          <div className="brand-sub">Private Wealth · v29</div>
+          <div className="brand-name">{BRAND.name}</div>
+          <div className="brand-sub">{BRAND.tagline}</div>
         </div>
       </div>
       <nav className="sidebar-nav">
@@ -167,6 +174,48 @@ function Notifications() {
   );
 }
 
+function SignOut() {
+  const { data } = useApi<{ auth_enabled: boolean }>("/api/auth/status");
+  if (!data?.auth_enabled) return null;
+  return (
+    <button
+      className="icon-btn hide-mobile"
+      aria-label="Sign out"
+      title="Sign out"
+      onClick={async () => {
+        await api("/api/auth/logout", { method: "POST" }).catch(() => null);
+        window.location.href = "/login/";
+      }}
+    >
+      <LogOut size={16} />
+    </button>
+  );
+}
+
+function BottomNav({ onMore, onAdd }: { onMore: () => void; onAdd: () => void }) {
+  const active = pageFor(usePathname()).href;
+  const item = (href: string, label: string, Icon: typeof Plus) => (
+    <Link href={href} className={`bn-item ${active === href ? "on" : ""}`} aria-current={active === href ? "page" : undefined}>
+      <Icon size={20} />
+      <span>{label}</span>
+    </Link>
+  );
+  return (
+    <nav className="bottom-nav" aria-label="Quick navigation">
+      {item("/", "Home", LayoutDashboard)}
+      {item("/transactions", "Activity", ArrowLeftRight)}
+      <button className="bn-add" onClick={onAdd} aria-label="Quick add transaction">
+        <Plus size={26} />
+      </button>
+      {item("/obligations", "Bills", CalendarClock)}
+      <button className="bn-item" onClick={onMore} aria-label="All pages">
+        <Menu size={20} />
+        <span>More</span>
+      </button>
+    </nav>
+  );
+}
+
 export function AppHeader({ onMenu }: { onMenu: () => void }) {
   const pathname = usePathname();
   const page = pageFor(pathname);
@@ -186,10 +235,14 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
       <div className="header-tools">
         <span className="header-date" suppressHydrationWarning>{today}</span>
         <GlobalSearch />
+        <button className="btn primary sm header-add" onClick={openQuickAdd}>
+          <Plus size={15} /> Quick add
+        </button>
         <Notifications />
-        <Link href="/data" className="icon-btn" aria-label="Data and settings" title="Data & settings">
+        <Link href="/data" className="icon-btn hide-mobile" aria-label="Data and settings" title="Data & settings">
           <Settings size={17} />
         </Link>
+        <SignOut />
       </div>
     </header>
   );
@@ -198,7 +251,18 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const pathname = usePathname();
+  useEffect(() => {
+    const open = () => setAdding(true);
+    window.addEventListener("myfinance:quickadd", open);
+    // Home-screen shortcut: /?add=1 opens Quick add straight away.
+    if (new URLSearchParams(window.location.search).get("add") === "1") {
+      setAdding(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    return () => window.removeEventListener("myfinance:quickadd", open);
+  }, []);
   useEffect(() => {
     if (readLS(LS_SIDEBAR) === "1") setCollapsed(true);
   }, []);
@@ -208,6 +272,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       writeLS(LS_SIDEBAR, c ? "0" : "1");
       return !c;
     });
+  if (pathname.startsWith("/login")) {
+    return (
+      <>
+        {children}
+        <Toaster />
+      </>
+    );
+  }
   return (
     <div className={`app ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}>
       <AppSidebar collapsed={collapsed} onToggle={toggle} onNavigate={() => setMobileOpen(false)} />
@@ -216,6 +288,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AppHeader onMenu={() => setMobileOpen(true)} />
         <main className="content">{children}</main>
       </div>
+      <BottomNav onMore={() => setMobileOpen(true)} onAdd={() => setAdding(true)} />
+      {adding && <QuickAdd onClose={() => setAdding(false)} />}
       <Toaster />
     </div>
   );

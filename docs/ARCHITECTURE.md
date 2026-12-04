@@ -57,11 +57,19 @@ The schema is created with `create_all`, which only adds missing tables. There i
 
 Interactive API docs: <http://127.0.0.1:8000/docs>.
 
+## Serving, login and backups (29.1)
+
+* When `frontend/out/index.html` exists (or `MYFINANCE_WEB_DIR` points at a build), FastAPI mounts it at `/` after all `/api` routes. The frontend calls the API on the same origin.
+* `app/auth.py`: when `MYFINANCE_PASSWORD` is set, a middleware returns 401 for every `/api` route except health and the auth endpoints unless the `myfinance_session` cookie carries a valid HMAC-signed, unexpired token. The web app sends 401s to `/login/`.
+* `data_io.start_auto_backup_thread()`: a daemon thread that writes `finance-<time>-auto.db` when the newest automatic backup is older than `MYFINANCE_AUTO_BACKUP_HOURS`, and prunes automatic backups beyond `MYFINANCE_AUTO_BACKUP_KEEP`. Manual and safety backups are never pruned.
+* PWA: `public/manifest.webmanifest`, `public/sw.js` (network-first app shell, bypasses `/api/`).
+
 ## Browser localStorage keys
 
 | Key | Purpose |
 |---|---|
 | `myfinance.v29.sidebarCollapsed` | `"1"` when the sidebar is collapsed |
+| `myfinance.v29.quickAddAccount` | Account id last used in Quick add |
 
 No financial data is kept in the browser. Every read and write is wrapped so the app works when storage is unavailable.
 
