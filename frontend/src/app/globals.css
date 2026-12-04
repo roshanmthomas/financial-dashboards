@@ -1672,3 +1672,15 @@ table.dt {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Keep table headers inside rounded card corners */
+.card > .table-wrap:first-child {
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.card > .table-wrap:last-child,
+.card > .table-wrap:only-child {
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.card > .table-wrap:only-child {
+  border-radius: var(--radius-lg);
+}
