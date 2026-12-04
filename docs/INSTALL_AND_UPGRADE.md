@@ -25,7 +25,7 @@ v29 was built fresh from the v29 specification because the v28 source was not av
   ```powershell
   copy D:\Backups\finance-before-v29.db C:\MyFinance_v29\backend\finance-from-v28.db
   set MYFINANCE_DB=C:\MyFinance_v29\backend\finance-from-v28.db
-  start_backend.bat
+  start.bat
   ```
   v29 adds any missing tables but does not alter existing tables or rows. If existing tables have different columns the API will report errors; in that case use the JSON route instead.
 

@@ -21,6 +21,7 @@
 * Automatic backup every 24 hours, keeping 30.
 * `Dockerfile`, `.dockerignore` and `render.yaml` (persistent disk at `/data`). Guide in `docs/DEPLOY.md`.
 * `/api/health` no longer reveals the database path.
+* Laptop mode: `scripts/windows/setup_laptop.bat` (password in `kosh.env`, hidden auto-start at Windows sign-in, optional no-sleep, Tailscale HTTPS for the phone) and `stop_kosh.bat`. `start.bat` gains `setup` and `rebuild`. Guide: `docs/LAPTOP_SETUP.md`.
 
 ## 29.0.0 · 2026-12-04
 

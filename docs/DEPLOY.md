@@ -47,6 +47,8 @@ Keep one on your PC every month.
 
 ## 2. On your own PC (Windows)
 
+**Recommended:** follow [LAPTOP_SETUP.md](LAPTOP_SETUP.md). It sets up auto-start and phone access from anywhere through Tailscale in one script. The manual steps are below.
+
 Requirements: Python 3.11+ and Node.js 20+.
 
 ```bat

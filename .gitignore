@@ -23,3 +23,7 @@ frontend/.env.local
 # Packaging
 dist/
 *.zip
+
+# Local settings and logs (contain your password)
+kosh.env
+logs/

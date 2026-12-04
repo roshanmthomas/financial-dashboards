@@ -23,11 +23,14 @@ your computer. *Kosh* (कोश) means treasury.
 
 ## Run it
 
+### Windows laptop + phone anywhere (recommended)
+
+Follow [docs/LAPTOP_SETUP.md](docs/LAPTOP_SETUP.md): run `scripts\windows\setup_laptop.bat` once. Kosh then starts with Windows, and your phone reaches it over mobile data through Tailscale.
+
 ### Windows: double-click `start.bat`
 
 The first run installs everything and builds the web app, then serves Kosh at
-<http://127.0.0.1:8000>. Your data is `backend\finance.db`. To use it from your
-phone on the same Wi-Fi, set `MYFINANCE_PASSWORD` and run `start.bat phone`.
+<http://127.0.0.1:8000>. Your data is `backend\finance.db`. 
 
 ### macOS / Linux
 
