@@ -6,6 +6,7 @@ import { todayISO } from "@/lib/format";
 import { RESOURCES, type Field, type Option } from "@/lib/resources";
 import type { Row } from "@/lib/types";
 import { toast } from "./Toast";
+import { useClosing } from "@/lib/motion";
 
 /* ------------------------------------------------------------------ Modal */
 export function Modal({
@@ -21,8 +22,9 @@ export function Modal({
   footer?: ReactNode;
   size?: "sm";
 }) {
+  const { closing, close } = useClosing(onClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -30,13 +32,13 @@ export function Modal({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, [close]);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`modal-backdrop ${closing ? "closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className={`modal ${size ?? ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">
+          <button className="btn ghost icon sm" onClick={close} aria-label="Close">
             <X size={16} />
           </button>
         </div>

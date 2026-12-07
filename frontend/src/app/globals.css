@@ -2144,3 +2144,176 @@ body {
 .bill-item .input {
   max-width: 140px;
 }
+
+/* ==========================================================================
+   v29.3 · motion
+   Short, quiet movement: pages and cards rise in, numbers count up (see
+   lib/motion.tsx), charts draw, controls respond to press, dialogs and the
+   phone sheet slide in and out. Everything collapses to "no motion" for
+   prefers-reduced-motion (last block of this file).
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes draw-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes donut-in { from { opacity: 0; transform: rotate(-70deg) scale(0.86); } to { opacity: 1; transform: none; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes modal-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(10px) scale(0.985); } }
+@keyframes sheet-rise { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheet-drop { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px); } }
+@keyframes icon-pop { 0% { transform: scale(0.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes sheen { from { transform: translateX(-120%) skewX(-18deg); } to { transform: translateX(260%) skewX(-18deg); } }
+
+/* ---- page entrance: header, then each section, then cards in a short stagger.
+   "backwards" fill only, so nothing keeps a transform after it lands (hover
+   lifts and fixed dialogs keep working). */
+.page-anim > :not(.modal-backdrop):not(.sheet-backdrop) {
+  animation: rise-in 0.42s var(--ease-out) backwards;
+}
+.page-anim > .grid { animation-name: fade-in; }
+.page-anim > :nth-child(2) { animation-delay: 50ms; }
+.page-anim > :nth-child(3) { animation-delay: 100ms; }
+.page-anim > :nth-child(4) { animation-delay: 150ms; }
+.page-anim > :nth-child(5) { animation-delay: 200ms; }
+.page-anim > :nth-child(6) { animation-delay: 240ms; }
+.page-anim > :nth-child(n + 7) { animation-delay: 280ms; }
+.page-anim .grid > * {
+  animation: rise-in 0.46s var(--ease-out) backwards;
+}
+.page-anim .grid > :nth-child(2) { animation-delay: 45ms; }
+.page-anim .grid > :nth-child(3) { animation-delay: 90ms; }
+.page-anim .grid > :nth-child(4) { animation-delay: 135ms; }
+.page-anim .grid > :nth-child(5) { animation-delay: 180ms; }
+.page-anim .grid > :nth-child(6) { animation-delay: 220ms; }
+.page-anim .grid > :nth-child(n + 7) { animation-delay: 260ms; }
+.page-anim .hero-stat { animation: rise-in 0.5s var(--ease-out) backwards; }
+.page-anim .hero-stat:nth-child(1) { animation-delay: 120ms; }
+.page-anim .hero-stat:nth-child(2) { animation-delay: 180ms; }
+.page-anim .hero-stat:nth-child(3) { animation-delay: 240ms; }
+/* Table rows fade in as data arrives or filters change. */
+.dt tbody tr { animation: fade-in 0.3s ease-out backwards; }
+.dt tbody tr:nth-child(2) { animation-delay: 20ms; }
+.dt tbody tr:nth-child(3) { animation-delay: 40ms; }
+.dt tbody tr:nth-child(4) { animation-delay: 60ms; }
+.dt tbody tr:nth-child(5) { animation-delay: 80ms; }
+.dt tbody tr:nth-child(n + 6) { animation-delay: 100ms; }
+.dt td { transition: background-color 0.15s ease; }
+.header-title { animation: fade-in 0.3s ease-out; }
+.empty-icon { animation: icon-pop 0.5s var(--ease-out) backwards 0.1s; }
+.login-card { animation: rise-in 0.5s var(--ease-out) backwards; }
+
+/* ---- hero: a single soft light sweep when the home page opens */
+.hero::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 35%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: sheen 1.6s var(--ease-out) 0.35s 1 backwards;
+}
+.hero-stat { transition: background-color 0.2s ease, transform 0.2s var(--ease-out); }
+.hero-stat:hover { transform: translateY(-2px); background-color: rgba(255, 255, 255, 0.09); }
+
+/* ---- bars, sparklines and the donut draw themselves */
+.progress > div,
+.hero-bar > div {
+  transform-origin: left center;
+  animation: grow-x 0.9s var(--ease-out) backwards 0.15s;
+  transition: width 0.6s var(--ease-out);
+}
+.spark-path {
+  stroke-dasharray: 1;
+  animation: draw-line 1.1s var(--ease-out) backwards 0.2s;
+}
+.donut-wrap .chart-box svg {
+  animation: donut-in 0.8s var(--ease-out) backwards 0.1s;
+  transform-origin: center;
+}
+.donut-center { animation: fade-in 0.5s ease-out backwards 0.45s; }
+.alloc-row { transition: background-color 0.15s ease; }
+
+/* ---- hover and press */
+.card { transition: box-shadow 0.22s var(--ease-out), transform 0.22s var(--ease-out); }
+.card.kpi:hover,
+.card.mini-kpi:hover,
+.card.account-card:hover { transform: translateY(-2px); }
+.kpi-icon { transition: transform 0.25s var(--ease-spring); }
+.card.kpi:hover .kpi-icon { transform: scale(1.08) rotate(-4deg); }
+.btn {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+.btn:active:not(:disabled),
+.icon-btn:active,
+.chip:active,
+.seg button:active,
+.tabs button:active { transform: scale(0.96); }
+.icon-btn { transition: background-color 0.15s ease, transform 0.12s ease; }
+.seg button,
+.tabs button,
+.chip,
+.kind-tab { transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease; }
+.nav-link { transition: background-color 0.15s ease, color 0.15s ease; }
+.nav-link svg { transition: transform 0.2s var(--ease-out); }
+.nav-link:hover svg { transform: translateX(2px); }
+.nav-link.active::before { animation: grow-y 0.3s var(--ease-out); }
+.popover { animation: pop-in 0.16s var(--ease-out); transform-origin: top right; }
+.icon-btn .dot { animation: icon-pop 0.4s var(--ease-out) backwards 0.3s; }
+
+/* ---- dialogs */
+.modal-backdrop { animation: fade-in 0.18s ease-out; }
+.modal { animation: modal-in 0.28s var(--ease-out); }
+.modal-backdrop.closing { animation: fade-out 0.17s ease-in forwards; }
+.modal-backdrop.closing .modal { animation: modal-out 0.17s ease-in forwards; }
+.sheet-backdrop { animation: fade-in 0.2s ease-out; }
+.sheet-backdrop.closing { animation: fade-out 0.17s ease-in forwards; }
+.sheet-backdrop.closing .sheet { animation: modal-out 0.17s ease-in forwards; }
+.toast { animation: toast-in 0.32s var(--ease-spring); }
+.toast.leaving { animation: toast-out 0.2s ease-in forwards; }
+@media (max-width: 860px) {
+  .app.mobile-open .scrim { animation: fade-in 0.2s ease-out; }
+  .sidebar { transition: width 0.18s ease, transform 0.28s var(--ease-out); }
+}
+
+/* ---- phones: sheets slide up from the bottom, bottom nav responds to touch */
+@media (max-width: 640px) {
+  .sheet { animation: sheet-rise 0.34s var(--ease-out); }
+  .sheet-backdrop.closing .sheet { animation: sheet-drop 0.17s ease-in forwards; }
+  .sheet-grip,
+  .sheet-head { touch-action: none; }
+  .sheet-grip { width: 44px; height: 5px; margin-bottom: 10px; }
+  .modal { animation: sheet-rise 0.32s var(--ease-out); }
+  .modal-backdrop.closing .modal { animation: sheet-drop 0.17s ease-in forwards; }
+  .bn-item svg { transition: transform 0.15s ease; }
+  .bn-item:active svg { transform: scale(0.86); }
+  .bn-item.on svg { animation: icon-pop 0.38s var(--ease-out); }
+  .bn-add { transition: transform 0.15s var(--ease-spring), box-shadow 0.15s ease; }
+  .bn-add:active { transform: scale(0.9); box-shadow: 0 6px 14px rgba(40, 124, 117, 0.35); }
+  .bn-add svg { transition: transform 0.3s var(--ease-spring); }
+  .bn-add:active svg { transform: rotate(90deg); }
+}
+
+/* ---- reduced motion: keep every end state, drop the movement */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Inbox,
 import type { ReactNode } from "react";
 import { inr, inrCompact, inrSigned, isNum, pctSigned, type Maybe } from "@/lib/format";
 import type { Comparison } from "@/lib/types";
+import { CountUp } from "@/lib/motion";
 
 /* ------------------------------------------------------------- PageHeader */
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
@@ -90,7 +91,7 @@ export function Sparkline({ points, color = "var(--teal)", width = 92, height = 
   const d = points.map((p, i) => `${i === 0 ? "M" : "L"}${(i * step).toFixed(1)},${(height - 3 - ((p - min) / span) * (height - 6)).toFixed(1)}`).join(" ");
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden style={{ flexShrink: 0 }}>
-      <path d={d} fill="none" stroke={color} strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round" />
+      <path className="spark-path" pathLength={1} d={d} fill="none" stroke={color} strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
@@ -134,7 +135,7 @@ export function KPICard({
         <div className="skeleton" style={{ height: 28, width: "70%" }} />
       ) : (
         <div className="kpi-value num" title={isNum(value) ? inr(value, { decimals: true }) : undefined}>
-          {valueText ?? inr(value)}
+          <CountUp>{valueText ?? inr(value)}</CountUp>
         </div>
       )}
       <div className="kpi-foot">
@@ -157,7 +158,9 @@ export function MiniKPI({ label, value, sub, icon: Icon }: { label: string; valu
         {Icon && <Icon size={13} aria-hidden />}
         {label}
       </div>
-      <div className="value num">{value}</div>
+      <div className="value num">
+        <CountUp>{value}</CountUp>
+      </div>
       {sub && <div className="sub">{sub}</div>}
     </div>
   );

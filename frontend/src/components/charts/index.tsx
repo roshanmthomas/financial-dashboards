@@ -33,6 +33,8 @@ export const SERIES = ["#2b4d66", "#2a8a80", "#b8893f", "#6d5aa8", "#7a9a35", "#
 export const OTHER = "#9aa7ad";
 const GRID = "#eeede8";
 const AXIS = { fontSize: 11.5, fill: "#7d898e" };
+/** One drawing rhythm for every chart. Recharts' default "auto" already skips animation when the OS asks for reduced motion. */
+const DRAW = { animationDuration: 850, animationEasing: "ease-out" as const };
 
 /* ---------------------------------------------------------------- tooltip */
 type TPayload = { name?: string; value?: number | string; color?: string; dataKey?: string | number; payload?: Record<string, unknown> };
@@ -127,9 +129,9 @@ export function NetWorthChart({ history, loading, height = 300 }: { history?: Hi
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />
           <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
           <Tooltip content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} />} />
-          <Line type="monotone" dataKey="total_assets" name="Total assets" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-          <Line type="monotone" dataKey="total_liabilities" name="Total liabilities" stroke={SERIES[2]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-          <Line type="monotone" dataKey="net_worth" name="Net worth" stroke={SERIES[0]} strokeWidth={2.6} dot={{ r: 3.5 }} activeDot={{ r: 5.5 }} />
+          <Line {...DRAW} type="monotone" dataKey="total_assets" name="Total assets" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+          <Line {...DRAW} type="monotone" dataKey="total_liabilities" name="Total liabilities" stroke={SERIES[2]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+          <Line {...DRAW} type="monotone" dataKey="net_worth" name="Net worth" stroke={SERIES[0]} strokeWidth={2.6} dot={{ r: 3.5 }} activeDot={{ r: 5.5 }} />
         </LineChart>
       </Frame>
       {!empty && !loading && (
@@ -251,7 +253,7 @@ export function CashFlowChart({ months, loading, height = 300 }: { months?: Cash
           <ReferenceLine y={0} stroke="#cfcdc5" />
           <Tooltip cursor={{ fill: "rgba(23,43,58,0.04)" }} content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} />} />
           {CF_SERIES.map((s) => (
-            <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[3, 3, 0, 0]} maxBarSize={18} />
+            <Bar {...DRAW} key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[3, 3, 0, 0]} maxBarSize={18} />
           ))}
         </BarChart>
       </Frame>
@@ -275,7 +277,7 @@ export function SavingsRateChart({ months, loading, height = 240 }: { months?: C
         <YAxis tickFormatter={(v) => `${v}%`} tick={AXIS} tickLine={false} axisLine={false} width={44} />
         <ReferenceLine y={0} stroke="#cfcdc5" />
         <Tooltip content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} valueFormatter={(v) => pct(v)} />} />
-        <Line type="monotone" dataKey="rate" name="Savings rate" stroke={SERIES[1]} strokeWidth={2.2} dot={{ r: 3 }} connectNulls={false} />
+        <Line {...DRAW} type="monotone" dataKey="rate" name="Savings rate" stroke={SERIES[1]} strokeWidth={2.2} dot={{ r: 3 }} connectNulls={false} />
       </LineChart>
     </Frame>
   );
@@ -316,8 +318,8 @@ export function PortfolioPerformanceChart({
                 />
               }
             />
-            <Area type="monotone" dataKey="market_value" name="Market value" stroke={SERIES[1]} fill="url(#mv)" strokeWidth={2.2} />
-            <Area type="monotone" dataKey="invested_amount" name="Invested" stroke={SERIES[0]} strokeDasharray="5 4" fill="none" strokeWidth={2} />
+            <Area {...DRAW} type="monotone" dataKey="market_value" name="Market value" stroke={SERIES[1]} fill="url(#mv)" strokeWidth={2.2} />
+            <Area {...DRAW} type="monotone" dataKey="invested_amount" name="Invested" stroke={SERIES[0]} strokeDasharray="5 4" fill="none" strokeWidth={2} />
           </AreaChart>
         </Frame>
         <Legend items={[{ label: "Market value", color: SERIES[1] }, { label: "Invested", color: SERIES[0], dashed: true }]} />
@@ -339,8 +341,8 @@ export function PortfolioPerformanceChart({
             cursor={{ fill: "rgba(23,43,58,0.04)" }}
             content={<ChartTooltip total={{ label: "Unrealised gain", value: (p) => Number(p.current_value) - Number(p.invested) }} />}
           />
-          <Bar dataKey="invested" name="Invested" fill={SERIES[0]} radius={[3, 3, 0, 0]} maxBarSize={34} />
-          <Bar dataKey="current_value" name="Current value" fill={SERIES[1]} radius={[3, 3, 0, 0]} maxBarSize={34} />
+          <Bar {...DRAW} dataKey="invested" name="Invested" fill={SERIES[0]} radius={[3, 3, 0, 0]} maxBarSize={34} />
+          <Bar {...DRAW} dataKey="current_value" name="Current value" fill={SERIES[1]} radius={[3, 3, 0, 0]} maxBarSize={34} />
         </BarChart>
       </Frame>
       {!empty && !loading && (
@@ -381,7 +383,7 @@ export function HBarChart({
         <XAxis type="number" tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} />
         <YAxis type="category" dataKey="label" tick={{ ...AXIS, fill: "#56656c" }} tickLine={false} axisLine={false} width={118} />
         <Tooltip cursor={{ fill: "rgba(23,43,58,0.04)" }} content={<ChartTooltip />} />
-        <Bar dataKey="value" name={name} fill={color} radius={[0, 4, 4, 0]} maxBarSize={18} />
+        <Bar {...DRAW} dataKey="value" name={name} fill={color} radius={[0, 4, 4, 0]} maxBarSize={18} />
       </BarChart>
     </Frame>
   );
@@ -418,7 +420,7 @@ export function StackedBarChart({
             content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} total={{ label: "Total", value: (p) => series.reduce((s, k) => s + Number(p[k] ?? 0), 0) }} />}
           />
           {series.map((s, i) => (
-            <Bar key={s} dataKey={s} name={s} stackId="a" fill={colors[i]} stroke="#fff" strokeWidth={1} maxBarSize={30} />
+            <Bar {...DRAW} key={s} dataKey={s} name={s} stackId="a" fill={colors[i]} stroke="#fff" strokeWidth={1} maxBarSize={30} />
           ))}
         </BarChart>
       </Frame>
@@ -467,7 +469,7 @@ export function WaterfallChart({ month, loading, height = 260 }: { month?: Cashf
             ) : null
           }
         />
-        <Bar dataKey="range" radius={[3, 3, 3, 3]} maxBarSize={46}>
+        <Bar {...DRAW} dataKey="range" radius={[3, 3, 3, 3]} maxBarSize={46}>
           {data.map((d) => (
             <Cell key={d.label} fill={fill(d.kind)} />
           ))}
@@ -505,7 +507,7 @@ export function SimpleLineChart({
         <XAxis dataKey={xKey} tickFormatter={xFormatter} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />
         <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
         <Tooltip content={<ChartTooltip labelFormatter={xFormatter} />} />
-        <Line type="monotone" dataKey={yKey} name={name} stroke={SERIES[0]} strokeWidth={2.2} dot={{ r: 3 }} />
+        <Line {...DRAW} type="monotone" dataKey={yKey} name={name} stroke={SERIES[0]} strokeWidth={2.2} dot={{ r: 3 }} />
       </LineChart>
     </Frame>
   );
