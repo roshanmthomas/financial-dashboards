@@ -146,6 +146,30 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         for d in _stepped_dates(rp.next_due_date, rp.frequency, start, end):
             add("repayment", rp.id, d, f"Repayment to {person.name if person else 'person'}", "Personal repayment", rp.instalment_amount)
 
+    # Post Office RDs paid directly (RDs paid through a person go into netting below)
+    from . import netting
+    from . import rd as rdmod
+
+    for r in db.scalars(select(m.RecurringDeposit).where(m.RecurringDeposit.status == "active")):
+        if r.paid_via_person_id:
+            continue
+        for d in rdmod.instalment_dates(r)[: r.plan_close_months or r.tenure_months]:
+            if start <= d <= end:
+                add("rd", r.id, d, r.name, "Post Office RD", r.monthly_amount)
+
+    # Monthly netting with people: only the cash left to pay after netting
+    cur = month_start(start)
+    while cur <= end:
+        for pl in netting.all_plans(db, f"{cur.year:04d}-{cur.month:02d}")["people"]:
+            if pl["settled"] or pl["cash_i_pay"] <= 0.005:
+                continue
+            due = max(date.fromisoformat(x["due_date"]) for x in pl["i_owe"])
+            if start <= due <= end:
+                add("netting", pl["person_id"], due, f"Pay {pl['person_name']} (after netting)", "Monthly netting",
+                    pl["cash_i_pay"], note=f"You owe {pl['i_owe_total']:,.0f}, they owe {pl['they_owe_total']:,.0f}, "
+                    f"{pl['old_balance_offset']:,.0f} off their older balance")
+        cur = add_months(cur, 1)
+
     # Custom recurring
     for o in db.scalars(select(m.RecurringObligation).where(m.RecurringObligation.active.is_(True))):
         for d in _stepped_dates(o.next_due_date, o.frequency, start, end):

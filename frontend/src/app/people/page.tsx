@@ -2,6 +2,7 @@
 import { ArrowDownLeft, ArrowUpRight, HandCoins, Plus, Scale, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
+import { NettingPanel } from "@/components/NettingPanel";
 import { useNameMap } from "@/components/domain";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
@@ -32,7 +33,7 @@ export default function PeoplePage() {
   const pEd = useResourceEditor("people");
   const eEd = useResourceEditor("person-entries", (e) => `${KIND_LABEL[String(e.kind)]} ${inr(Number(e.amount))}`);
   const rEd = useResourceEditor("repayment-plans", () => "Repayment plan");
-  const [tab, setTab] = useState<"balances" | "ledger" | "plans">("balances");
+  const [tab, setTab] = useState<"balances" | "netting" | "ledger" | "plans">("balances");
   const [person, setPerson] = useState("");
 
   const recv = (bal.data ?? []).reduce((s, p) => s + p.receivable, 0);
@@ -81,6 +82,7 @@ export default function PeoplePage() {
         <Tabs
           tabs={[
             { value: "balances", label: "Person-wise balances" },
+            { value: "netting", label: "Monthly netting" },
             { value: "ledger", label: "Ledger" },
             { value: "plans", label: "Repayment plans" },
           ]}
@@ -196,6 +198,7 @@ export default function PeoplePage() {
             />
           </section>
         )}
+        {tab === "netting" && <NettingPanel />}
         {tab === "plans" && (
           <ChartCard title="Repayment plans" subtitle="Plans where you pay appear in Upcoming Obligations" action={<button className="btn sm" onClick={() => rEd.create()}><Plus size={13} /> Add plan</button>}>
             <DataTable

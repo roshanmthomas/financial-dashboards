@@ -277,6 +277,67 @@ export const RESOURCES: Record<string, Resource> = {
       },
     ],
   },
+  "person-commitments": {
+    path: "person-commitments",
+    singular: "monthly item",
+    sections: [
+      {
+        title: "Monthly item with a person",
+        fields: [
+          { name: "person_id", label: "Person", type: "select", lookup: "people", required: true },
+          { name: "name", label: "What is it", type: "text", required: true, hint: "e.g. Chit, Rent, Old loan instalment" },
+          {
+            name: "direction",
+            label: "Who pays",
+            type: "select",
+            options: [
+              { value: "they_owe", label: "They owe me this every month" },
+              { value: "i_owe", label: "I owe them this every month" },
+            ],
+            default: "they_owe",
+          },
+          { name: "category", label: "Type", type: "select", options: [{ value: "chit", label: "Chit" }, { value: "rd", label: "RD" }, { value: "loan", label: "Loan" }, { value: "rent", label: "Rent" }, { value: "other", label: "Other" }], default: "other" },
+          { name: "amount", label: "Amount a month (₹)", type: "money", required: true },
+          { name: "day_of_month", label: "Day of month", type: "day", default: 2 },
+          { name: "start_date", label: "From", type: "date" },
+          { name: "end_date", label: "Until", type: "date" },
+          { name: "active", label: "Active", type: "checkbox", default: true },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "recurring-deposits": {
+    path: "recurring-deposits",
+    singular: "RD",
+    sections: [
+      {
+        title: "Recurring deposit",
+        fields: [
+          { name: "name", label: "Name", type: "text", required: true, hint: "e.g. PO RD ₹500 #1" },
+          { name: "account_number", label: "Account number", type: "text" },
+          { name: "institution", label: "Where", type: "text", default: "India Post" },
+          { name: "monthly_amount", label: "Monthly amount (₹)", type: "money", required: true },
+          { name: "day_of_month", label: "Paid on day", type: "day", default: 2 },
+          { name: "paid_via_person_id", label: "Paid through (person)", type: "select", lookup: "people", hint: "Instalments then go into monthly netting with them." },
+        ],
+      },
+      {
+        title: "Progress",
+        fields: [
+          { name: "months_paid", label: "Instalments paid", type: "number", required: true, default: 0 },
+          { name: "months_paid_as_of", label: "Count as of", type: "date", default: "today" },
+          { name: "start_date", label: "Start date (if known)", type: "date", hint: "Leave empty and Kosh works it out from the count." },
+          { name: "plan_close_months", label: "Close after (months)", type: "number", default: 36, hint: "36 = close at 3 years. Empty = run the full 5 years." },
+          { name: "tenure_months", label: "Full tenure (months)", type: "number", default: 60 },
+          { name: "interest_rate", label: "RD rate (% a year)", type: "percent", default: 6.7 },
+          { name: "early_close_rate", label: "Rate if closed early (%)", type: "percent", default: 4 },
+          { name: "status", label: "Status", type: "select", options: o("active", "closed"), default: "active" },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
   "repayment-plans": {
     path: "repayment-plans",
     singular: "repayment plan",

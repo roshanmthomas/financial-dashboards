@@ -424,6 +424,10 @@ def position(db: Session) -> dict:
         if p.ulip_fund_value:
             buckets["ulips"] += p.ulip_fund_value
 
+    from .rd import networth_value
+
+    buckets["deposits"] += networth_value(db)  # Post Office RDs: deposits paid so far
+
     people = people_balances(db)
     receivables = sum(p["receivable"] for p in people)
     payables = sum(p["payable"] for p in people)

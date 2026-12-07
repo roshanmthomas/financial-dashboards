@@ -312,6 +312,78 @@ class RepaymentPlan(TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+COMMITMENT_CATEGORIES = ["rd", "chit", "loan", "rent", "other"]
+
+
+class PersonCommitment(TimestampMixin, Base):
+    """A monthly amount between the user and one person, used for netting.
+
+    direction "i_owe": the user owes the person each month (e.g. a chit paid
+    through them). "they_owe": the person owes the user each month. Post Office
+    RDs paid through a person and EMIs of loans taken for a person are picked up
+    automatically and need no commitment row.
+    """
+
+    __tablename__ = "person_commitments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(160))
+    category: Mapped[str] = mapped_column(String(20), default="other")
+    direction: Mapped[str] = mapped_column(String(10), default="they_owe")  # i_owe|they_owe
+    amount: Mapped[float] = mapped_column(Float)
+    day_of_month: Mapped[int] = mapped_column(Integer, default=2)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class NettingSettlement(TimestampMixin, Base):
+    """One person's month settled by netting; lists the ledger rows it wrote."""
+
+    __tablename__ = "netting_settlements"
+    __table_args__ = (UniqueConstraint("person_id", "month"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"))
+    month: Mapped[str] = mapped_column(String(7))  # YYYY-MM
+    settled_on: Mapped[date] = mapped_column(Date)
+    i_owe: Mapped[float] = mapped_column(Float, default=0.0)
+    they_owe: Mapped[float] = mapped_column(Float, default=0.0)
+    old_balance_offset: Mapped[float] = mapped_column(Float, default=0.0)
+    cash: Mapped[float] = mapped_column(Float, default=0.0)  # + I paid them, - they paid me
+    entry_ids: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
+# Post Office recurring deposits
+# --------------------------------------------------------------------------
+class RecurringDeposit(TimestampMixin, Base):
+    """A Post Office (or bank) RD account. The user gives the monthly amount and
+    how many instalments are paid; dates and values are worked out from that."""
+
+    __tablename__ = "recurring_deposits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    account_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    institution: Mapped[str] = mapped_column(String(120), default="India Post")
+    holder: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    monthly_amount: Mapped[float] = mapped_column(Float)
+    day_of_month: Mapped[int] = mapped_column(Integer, default=2)
+    months_paid: Mapped[int] = mapped_column(Integer, default=0)
+    months_paid_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # empty = worked out
+    tenure_months: Mapped[int] = mapped_column(Integer, default=60)
+    plan_close_months: Mapped[int | None] = mapped_column(Integer, nullable=True)  # e.g. 36
+    interest_rate: Mapped[float] = mapped_column(Float, default=6.7)  # % a year, quarterly compounding
+    early_close_rate: Mapped[float] = mapped_column(Float, default=4.0)  # POSB savings rate
+    paid_via_person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("people.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active|closed
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 # --------------------------------------------------------------------------
 # Credit cards (limits are shared per bank group)
 # --------------------------------------------------------------------------
@@ -479,6 +551,9 @@ EXPORT_ORDER = [
     LoanPayment,
     PersonEntry,
     RepaymentPlan,
+    PersonCommitment,
+    NettingSettlement,
+    RecurringDeposit,
     InsurancePolicy,
     PremiumPayment,
     Goal,

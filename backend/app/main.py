@@ -117,6 +117,25 @@ def v_sip(d, db, obj):
     day_of_month(d, "day_of_month")
 
 
+def v_commitment(d, db, obj):
+    one_of(d.get("direction"), ["i_owe", "they_owe"], "direction")
+    one_of(d.get("category"), m.COMMITMENT_CATEGORIES, "category")
+    require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
+    day_of_month(d, "day_of_month")
+
+
+def v_rd(d, db, obj):
+    require(d.get("monthly_amount") is None or d["monthly_amount"] > 0, "monthly amount must be greater than zero")
+    day_of_month(d, "day_of_month")
+    require(d.get("tenure_months") is None or 1 <= d["tenure_months"] <= 120, "tenure must be 1-120 months")
+    require(d.get("plan_close_months") is None or 1 <= d["plan_close_months"] <= (d.get("tenure_months") or 60),
+            "planned closing month must be within the tenure")
+    require((d.get("months_paid") or 0) >= 0, "months paid cannot be negative")
+    require(d.get("start_date") or not d.get("months_paid") or d.get("months_paid_as_of"),
+            "Give a start date, or the months paid and the date that count is as of")
+    one_of(d.get("status"), ["active", "closed"], "status")
+
+
 def v_loan(d, db, obj):
     non_negative(d, "principal", "outstanding_principal", "interest_rate", "emi_amount", "friend_share")
     day_of_month(d, "emi_day")
@@ -194,6 +213,8 @@ ROUTERS = [
     (m.Person, "people", m.Person.name, None),
     (m.PersonEntry, "person-entries", m.PersonEntry.entry_date.desc(), v_person_entry),
     (m.RepaymentPlan, "repayment-plans", m.RepaymentPlan.id, None),
+    (m.PersonCommitment, "person-commitments", m.PersonCommitment.name, v_commitment),
+    (m.RecurringDeposit, "recurring-deposits", m.RecurringDeposit.name, v_rd),
     (m.CardGroup, "card-groups", m.CardGroup.bank, v_card_group),
     (m.CreditCard, "credit-cards", m.CreditCard.name, v_card),
     (m.InsurancePolicy, "insurance-policies", m.InsurancePolicy.name, v_policy),
@@ -627,6 +648,54 @@ def loan_reverse(payment_id: int, db: Session = Depends(get_db)):
             t.status = "reversed"
     db.commit()
     return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+# ---------------------------------------------------------------------------
+# Post Office RDs and monthly netting with people
+# ---------------------------------------------------------------------------
+@app.get("/api/analytics/rds")
+def a_rds(db: Session = Depends(get_db)):
+    from . import rd
+
+    return rd.summary(db)
+
+
+@app.get("/api/netting")
+def netting_month(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"), db: Session = Depends(get_db)):
+    from . import netting
+
+    return netting.all_plans(db, month)
+
+
+@app.post("/api/netting/{person_id}/settle")
+def netting_settle(person_id: int, month: str | None = Body(None, embed=True),
+                   settled_on: date | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    from . import netting
+
+    p = db.get(m.Person, person_id)
+    if not p:
+        raise HTTPException(404, "Person not found")
+    try:
+        st = netting.settle(db, p, month, settled_on or date.today())
+        db.commit()
+    except (ValueError, HTTPException) as exc:
+        db.rollback()
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(422, str(exc)) from exc
+    return to_dict(st)
+
+
+@app.post("/api/netting/settlements/{settlement_id}/undo")
+def netting_undo(settlement_id: int, db: Session = Depends(get_db)):
+    from . import netting
+
+    st = db.get(m.NettingSettlement, settlement_id)
+    if not st:
+        raise HTTPException(404, "Settlement not found")
+    netting.undo(db, st)
+    db.commit()
+    return {"status": "undone"}
 
 
 # ---------------------------------------------------------------------------
