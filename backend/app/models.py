@@ -101,6 +101,10 @@ class NetWorthSnapshot(TimestampMixin, Base):
 # --------------------------------------------------------------------------
 TRANSACTION_TYPES = ["income", "expense", "investment", "loan_payment", "transfer"]
 TRANSACTION_STATUSES = ["cleared", "pending", "reversed"]
+# personal | shared | for_person (v29.9: paid on someone else's behalf; counts as
+# money lent to transaction.person_id, never as the user's own spending).
+TRANSACTION_SCOPES = ["personal", "shared", "for_person"]
+PAYMENT_METHODS = ["upi", "card", "cash", "netbanking", "auto_debit", "cheque", "other"]
 
 
 class Category(TimestampMixin, Base):
@@ -148,6 +152,9 @@ class Transaction(TimestampMixin, Base):
     # stay untracked so balances the user typed in are never moved by history.
     ledger_tracked: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     ledger_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.9: who was paid and how (UPI, card, cash...). Both optional.
+    payee: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    payment_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 # --------------------------------------------------------------------------
@@ -305,6 +312,15 @@ class PersonEntry(TimestampMixin, Base):
         ForeignKey("loans.id", ondelete="CASCADE"), nullable=True
     )
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # v29.9: the bank account the money went out of / came into. When set, a
+    # linked transfer (transaction_id) moves that account's balance; it stays
+    # out of income and spending because lending is not spending.
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class RepaymentPlan(TimestampMixin, Base):
@@ -543,6 +559,38 @@ class ObligationMark(TimestampMixin, Base):
 
 
 # --------------------------------------------------------------------------
+# v29.9: auto-categorisation rules and capital gains (tax view)
+# --------------------------------------------------------------------------
+class CategoryRule(TimestampMixin, Base):
+    """When a description or payee contains ``pattern`` (case ignored), use ``category``."""
+
+    __tablename__ = "category_rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pattern: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(80))
+    txn_type: Mapped[str] = mapped_column(String(20), default="expense")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+CG_ASSET_TYPES = ["equity", "equity_mf", "debt_mf", "gold", "property", "other"]
+
+
+class CapitalGain(TimestampMixin, Base):
+    """A sale the user recorded: shares, mutual fund units, gold..."""
+
+    __tablename__ = "capital_gains"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    asset_type: Mapped[str] = mapped_column(String(20), default="equity")
+    buy_date: Mapped[date] = mapped_column(Date)
+    sell_date: Mapped[date] = mapped_column(Date)
+    cost: Mapped[float] = mapped_column(Float)
+    sale_value: Mapped[float] = mapped_column(Float)
+    expenses: Mapped[float] = mapped_column(Float, default=0.0)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# --------------------------------------------------------------------------
 # Data management
 # --------------------------------------------------------------------------
 class ImportHistory(Base):
@@ -588,5 +636,7 @@ EXPORT_ORDER = [
     Budget,
     RecurringObligation,
     ObligationMark,
+    CategoryRule,
+    CapitalGain,
     Setting,
 ]

@@ -1,5 +1,20 @@
 # Changelog
 
+## 29.9.0 · 2026-12-07 · Every rupee: where money went, month-end close, leaks, tax
+
+- **Where Money Went** (new page): one picture per month from income (and money back from people) to every use: spends by category, SIPs, EMIs split into interest and principal, money lent, insurance, and an "Unexplained" band for money the bank balances say left but no row explains. Needs / wants / savings split against 50/30/20, and "Safe to spend until salary".
+- **Month-end Close** (new page): per bank account, opening + money in − money out vs the actual closing balance. The gap is shown, and can be booked as "Untracked spending" (moves no balance). Close checklist (salary, balances, gaps, categories, overdue, snapshot). Salary settings (usual take-home and salary day; the real amount is still added each month).
+- **Card and bank statement import** (CSV): columns found by name, Dr/Cr handled, card bill payments skipped, duplicates skipped, categories from shop names (Swiggy, Zepto, Uber, Netflix, BESCOM…) and your own rules. Imported rows never move balances.
+- **Friend money moves bank balances**: People entries (lent, borrowed, repaid) can name a bank account; friends' EMI repayments (People, Loans and the card-bill dialog) ask which account the money came into. A repayment is still not income.
+- **Paid for someone else**: an expense with scope "for_person" counts as money lent to that person, not your spending. Quick add can split a spend with a friend.
+- **Leaks & True Cost** (new page): repeat charges, fees and penalties, category spikes vs the 3-month average, small spends, overdue items, lapsed policies; EMI interest vs principal; insurance cover vs ULIP premiums.
+- **Tax** (new page): tax year 2026-27 under the Income-tax Act, 2025 (new section numbers with the old ones in brackets). New vs old regime, deductions found in Kosh (EPF, PPF, ELSS, premiums, home loan), capital gains you record (equity LTCG 12.5% above ₹1.25 lakh, STCG 20%), TDS and advance-tax dates.
+- **Quick add**: payee with suggested category, UPI / Card / Cash / Bank, pick the card for card spends, split with a friend, one-tap Salary, "Add a Cash wallet".
+- **Search** across transactions (by shop, note or ₹ amount), accounts, cards, people, loans, policies and holdings; Ctrl+K or "/" to focus.
+- **One month for every page**: Where Money Went, Close, Leaks, Budgets, Reports and Transactions follow the same month picker.
+- Overview: new row with Safe to spend, how much of the month is explained, and leaks to fix. Credit Cards: what each card was used for.
+- New columns (transactions.payee, payment_method; person_entries.account_id, transaction_id) and tables (category_rules, capital_gains) are added at start-up after a pre-upgrade backup. Existing rows and balances are not changed.
+
 ## 29.8.0 · 2026-12-07 · Tabs and switches that move
 
 * One highlight now glides to the active item instead of jumping: page tabs (olive-to-teal underline with a soft wash), every segmented switch (Cards / Table, 6M / 12M, 30/60/90 days, forecast horizon), the Quick add kinds (Expense / Income / Invest / Transfer), the sidebar's active page (with its brass bar) and the phone bottom nav (a brass bar above the active item). Built with `useActiveIndicator` + `SlideIndicator` in `lib/motion.tsx`; it follows resizes and the sidebar collapse.

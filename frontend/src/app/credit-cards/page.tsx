@@ -2,6 +2,7 @@
 import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
 import { useMemo } from "react";
 import { DonutChart } from "@/components/charts";
+import { CardSpend } from "@/components/CardSpend";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
@@ -136,6 +137,9 @@ export default function CreditCardsPage() {
           </ChartCard>
         </div>
       )}
+      <div className="section">
+        <CardSpend />
+      </div>
       {groupsList.length > 0 && (
         <div className="flex between section" style={{ marginBottom: 4 }}>
           <span className="muted small">Each bank&apos;s cards share one limit</span>

@@ -1,4 +1,5 @@
 "use client";
+import { useGlobalMonth } from "@/lib/month";
 import { AlertTriangle, CheckCircle2, Coins, Info, Landmark, Percent, Printer, ScrollText, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { Insight } from "@/components/Insight";
 import { StatTile } from "@/components/visuals";
@@ -46,7 +47,7 @@ export default function ReportsPage() {
 }
 
 function MonthlyReport() {
-  const [month, setMonth] = useState(shiftMonth(monthKey(), -1));
+  const [month, setMonth] = useGlobalMonth();
   const { data: m, loading } = useApi<MonthSummary>(`/api/analytics/month-summary?month=${month}`);
   const prev = useApi<MonthSummary>(`/api/analytics/month-summary?month=${shiftMonth(month, -1)}`).data;
   const delta = (a?: number, b?: number) => (a != null && b != null && prev && prev.txn_count > 0 ? a - b : null);

@@ -1,0 +1,197 @@
+"""v29.9: money flow, month-end close, friend money, leaks, safe to spend, tax, statement import.
+
+Demo figures only; these run on a temporary database.
+"""
+from datetime import date, timedelta
+
+from app import tax
+from app.analytics import month_key
+
+
+def post(client, path, body, code=(200, 201)):
+    r = client.post(f"/api/{path}", json=body)
+    assert r.status_code in code, r.text
+    return r.json()
+
+
+def _bank(client, balance=50000.0, as_of=None):
+    return post(client, "accounts", {"name": "Demo bank", "kind": "savings", "current_balance": balance,
+                                     "balance_as_of": (as_of or date.today() - timedelta(days=1)).isoformat()})
+
+
+def test_friend_repayment_into_bank_moves_balance_not_cash_flow(client):
+    bank = _bank(client)
+    p = post(client, "people", {"name": "Demo friend"})
+    before = client.get("/api/analytics/month-summary").json()
+    e = post(client, "person-entries", {"person_id": p["id"], "entry_date": date.today().isoformat(),
+                                        "kind": "settlement_received", "amount": 2000, "account_id": bank["id"]})
+    assert e["transaction_id"]
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 52000
+    after = client.get("/api/analytics/month-summary").json()
+    assert after["income"] == before["income"]  # a repayment is not income
+    lent = post(client, "person-entries", {"person_id": p["id"], "entry_date": date.today().isoformat(),
+                                           "kind": "lent", "amount": 500, "account_id": bank["id"]})
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 51500
+    # Editing the amount re-applies; deleting undoes.
+    client.patch(f"/api/person-entries/{lent['id']}", json={"amount": 700})
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 51300
+    client.delete(f"/api/person-entries/{lent['id']}")
+    client.delete(f"/api/person-entries/{e['id']}")
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 50000
+    flow = client.get("/api/money/flow").json()
+    assert flow["total_in"] == 0
+
+
+def test_spend_for_a_friend_is_lent_not_my_spending(client):
+    bank = _bank(client)
+    p = post(client, "people", {"name": "Demo friend"})
+    post(client, "transactions", {"txn_date": date.today().isoformat(), "description": "Movie tickets for friend",
+                                  "amount": 600, "txn_type": "expense", "category": "Entertainment",
+                                  "scope": "for_person", "person_id": p["id"], "account_id": bank["id"]})
+    month = client.get("/api/analytics/month-summary").json()
+    assert month["expenses"] == 0
+    people = {x["id"]: x for x in client.get("/api/analytics/people").json()}
+    assert people[p["id"]]["receivable"] == 600
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 49400
+    flow = client.get("/api/money/flow").json()
+    assert any(u["key"] == "ppl:paid_for" and u["amount"] == 600 for u in flow["uses"])
+    r = client.post("/api/transactions", json={"txn_date": date.today().isoformat(), "description": "x", "amount": 1,
+                                               "txn_type": "expense", "scope": "for_person"})
+    assert r.status_code == 422
+
+
+def test_month_end_close_finds_and_books_the_gap(client):
+    today = date.today()
+    first = today.replace(day=1)
+    bank = _bank(client, 40000, as_of=first - timedelta(days=1))
+    key = month_key(today)
+    rec = client.get(f"/api/money/close?month={key}").json()
+    assert rec["accounts"][0]["status"] == "missing"
+    post(client, "transactions", {"txn_date": first.isoformat(), "description": "Salary", "amount": 100000,
+                                  "txn_type": "income", "category": "Salary", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": first.isoformat(), "description": "Rent", "amount": 20000,
+                                  "txn_type": "expense", "category": "Rent", "account_id": bank["id"]})
+    # Opening 40,000 + 1,00,000 - 20,000 = 1,20,000 expected; the bank says 1,10,000.
+    rec = post(client, "money/close/balances", {"month": key, "balances": [
+        {"account_id": bank["id"], "opening": 40000, "closing": 110000}]})
+    row = rec["accounts"][0]
+    assert row["expected"] == 120000 and row["gap"] == 10000 and row["status"] == "untracked_out"
+    assert rec["untracked_out"] == 10000
+    flow = client.get(f"/api/money/flow?month={key}").json()
+    assert any(u["key"] == "gap:out" and u["amount"] == 10000 for u in flow["uses"])
+    bal = client.get(f"/api/accounts/{bank['id']}").json()["current_balance"]
+    post(client, "money/close/book-gap", {"month": key, "account_id": bank["id"]})
+    rec = client.get(f"/api/money/close?month={key}").json()
+    assert rec["accounts"][0]["status"] == "ok"
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == bal  # booked row moves nothing
+    checks = {c["id"]: c for c in rec["checklist"]}
+    assert checks["salary"]["done"] and checks["gaps"]["done"]
+
+
+def test_flow_and_buckets_add_up(client):
+    bank = _bank(client)
+    d = date.today().isoformat()
+    for desc, amt, typ, cat in [("Salary", 100000, "income", "Salary"), ("Rent", 25000, "expense", "Rent"),
+                                ("Swiggy", 3000, "expense", "Dining"), ("SIP", 10000, "investment", "Mutual fund SIP")]:
+        post(client, "transactions", {"txn_date": d, "description": desc, "amount": amt, "txn_type": typ,
+                                      "category": cat, "account_id": bank["id"]})
+    flow = client.get("/api/money/flow").json()
+    assert flow["total_in"] == 100000
+    assert flow["kept"] == 62000
+    assert sum(u["amount"] for u in flow["uses"]) == 100000
+    b = {x["bucket"]: x for x in client.get("/api/money/buckets").json()["buckets"]}
+    assert b["needs"]["amount"] == 25000 and b["wants"]["amount"] == 3000 and b["savings"]["amount"] == 10000
+
+
+def test_leaks_find_repeat_charges_and_fees(client):
+    bank = _bank(client)
+    today = date.today()
+    for i in range(3):
+        d = (today.replace(day=1) - timedelta(days=28 * i)).replace(day=5)
+        post(client, "transactions", {"txn_date": d.isoformat(), "description": "NETFLIX.COM", "amount": 649,
+                                      "txn_type": "expense", "category": "Subscriptions", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": today.isoformat(), "description": "Late payment fee", "amount": 1200,
+                                  "txn_type": "expense", "category": "Bank charges & interest", "account_id": bank["id"]})
+    out = client.get("/api/money/leaks").json()
+    kinds = {i["kind"]: i for i in out["items"]}
+    assert kinds["subscriptions"]["rows"][0]["monthly"] == 649
+    assert kinds["fees"]["amount"] == 1200
+    assert "true_cost" in out
+
+
+def test_safe_to_spend(client):
+    _bank(client, 30000, as_of=date.today())
+    client.put("/api/settings/salary", json={"salary_day": 28, "usual_amount": 131000})
+    s = client.get("/api/money/safe-to-spend").json()
+    assert s["spendable"] == 30000 and s["safe"] == 30000 - s["due_total"]
+    assert s["next_salary"].endswith("-28") or int(s["next_salary"][-2:]) <= 28
+    assert client.put("/api/settings/salary", json={"salary_day": 40}).status_code == 422
+
+
+def test_tax_regimes():
+    assert tax.slab_tax(1725000, tax.NEW_SLABS) == 145000
+    assert tax.slab_tax(1200000, tax.NEW_SLABS) == 60000
+    assert tax.slab_tax(1000000, tax.OLD_SLABS) == 112500
+
+
+def test_tax_view_uses_profile_and_kosh_rows(client):
+    r = client.get("/api/tax").json()
+    assert r["ready"] is False and r["missing"]
+    client.put("/api/settings/tax_profile", json={"gross_salary": 1800000, "tds_paid": 100000})
+    r = client.get("/api/tax").json()
+    assert r["new"]["taxable_income"] == 1725000
+    assert r["new"]["total_tax"] == 150800  # 1,45,000 + 4% cess
+    assert r["old"]["standard_deduction"] == 50000
+    assert r["remaining"] == r[r["chosen"]]["total_tax"] - 100000
+    assert client.put("/api/settings/tax_profile", json={"nope": 1}).status_code == 422
+    # Rebate: up to ₹12 lakh taxable, no tax in the new regime.
+    client.put("/api/settings/tax_profile", json={"gross_salary": 1275000})
+    assert client.get("/api/tax").json()["new"]["total_tax"] == 0
+
+
+def test_capital_gains(client):
+    client.put("/api/settings/tax_profile", json={"gross_salary": 1000000})
+    start, _, _ = tax.tax_year(date.today())
+    sell = start + timedelta(days=10)
+    post(client, "capital-gains", {"name": "Demo fund", "asset_type": "equity_mf", "buy_date": "2020-01-01",
+                                   "sell_date": sell.isoformat(), "cost": 100000, "sale_value": 325000})
+    cg = client.get("/api/tax").json()["capital_gains"]
+    assert cg["ltcg_equity"] == 225000 and cg["special_tax"] == 12500  # (2.25L - 1.25L) x 12.5%
+
+
+CARD_CSV = """Statement for card XX1234
+Name,Demo
+Date,Transaction Details,Amount (INR),Type
+01/11/2026,SWIGGY BANGALORE,450.00,Dr
+02/11/2026,NETFLIX.COM,649.00,Dr
+03/11/2026,PAYMENT RECEIVED - THANK YOU,5000.00,Cr
+04/11/2026,AMAZON REFUND,300.00,Cr
+05/11/2026,SOME SHOP,1200.00,Dr
+"""
+
+
+def test_statement_import(client):
+    g = post(client, "card-groups", {"bank": "Demo bank", "shared_limit": 100000})
+    c = post(client, "credit-cards", {"name": "Demo card", "group_id": g["id"], "outstanding": 2000})
+    dry = post(client, "import/statement", {"text": CARD_CSV, "card_id": c["id"], "dry_run": True})
+    assert dry["found"] == 5 and dry["added"] == 4 and dry["skipped"] == 1
+    cats = {r["description"]: r["category"] for r in dry["rows"]}
+    assert cats["SWIGGY BANGALORE"] == "Dining" and cats["NETFLIX.COM"] == "Subscriptions"
+    assert cats["SOME SHOP"] is None and cats["AMAZON REFUND"] == "Refund"
+    post(client, "import/statement", {"text": CARD_CSV, "card_id": c["id"], "dry_run": False})
+    assert client.get(f"/api/credit-cards/{c['id']}").json()["outstanding"] == 2000  # statement already had them
+    again = post(client, "import/statement", {"text": CARD_CSV, "card_id": c["id"], "dry_run": True})
+    assert again["added"] == 0
+    spend = client.get("/api/money/card-spend?month=2026-11").json()
+    assert spend["cards"][0]["total"] == 2299
+    post(client, "category-rules", {"pattern": "some shop", "category": "Household", "txn_type": "expense"})
+    assert client.get("/api/categorise?text=SOME SHOP 123").json()["category"] == "Household"
+
+
+def test_search(client):
+    bank = _bank(client)
+    post(client, "transactions", {"txn_date": date.today().isoformat(), "description": "Zepto groceries",
+                                  "amount": 812, "txn_type": "expense", "account_id": bank["id"]})
+    res = client.get("/api/search?q=zepto").json()
+    assert res and res[0]["type"] == "transaction"
+    assert any(r["type"] == "account" for r in client.get("/api/search?q=demo").json())

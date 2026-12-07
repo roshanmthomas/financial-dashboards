@@ -142,7 +142,7 @@ export function useApi<T>(path: string | null) {
 }
 
 /** Run a mutation then refresh every mounted query. */
-export async function mutate<T = unknown>(path: string, method: "POST" | "PATCH" | "DELETE", json?: unknown) {
+export async function mutate<T = unknown>(path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", json?: unknown) {
   const res = await api<T>(path, { method, json });
   invalidate();
   return res;

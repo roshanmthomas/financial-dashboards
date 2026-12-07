@@ -190,6 +190,13 @@ def people_balances(db: Session) -> list[dict]:
         agg[e.person_id][e.kind] += e.amount
         if e.person_id not in last or e.entry_date > last[e.person_id]:
             last[e.person_id] = e.entry_date
+    # v29.9: spends paid for someone (scope for_person) are money lent to them.
+    for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.scope == "for_person", m.Transaction.person_id.is_not(None),
+            m.Transaction.status != "reversed")):
+        agg[t.person_id]["lent"] += t.amount
+        if t.person_id not in last or t.txn_date > last[t.person_id]:
+            last[t.person_id] = t.txn_date
     out = []
     for p in people:
         a = agg[p.id]
@@ -499,6 +506,8 @@ def counted_transactions(db: Session, start: date | None = None, end: date | Non
         m.Transaction.status != "reversed",
         m.Transaction.deducted_at_source.is_(False),
         m.Transaction.txn_type != "transfer",
+        # Paid on someone else's behalf: money lent, not the user's spending.
+        m.Transaction.scope != "for_person",
     )
     if start:
         stmt = stmt.where(m.Transaction.txn_date >= start)

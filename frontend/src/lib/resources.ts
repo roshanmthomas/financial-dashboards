@@ -1,6 +1,15 @@
 /** Field definitions used by the generic entry/edit forms. */
 export type Option = { value: string; label: string };
-export type Lookup = "accounts" | "people" | "card-groups" | "holdings" | "insurance-policies" | "loans";
+export type Lookup = "accounts" | "people" | "card-groups" | "holdings" | "insurance-policies" | "loans" | "credit-cards";
+export const PAYMENT_METHODS: Option[] = [
+  { value: "upi", label: "UPI" },
+  { value: "card", label: "Credit card" },
+  { value: "cash", label: "Cash" },
+  { value: "netbanking", label: "Net banking / NEFT" },
+  { value: "auto_debit", label: "Auto-debit" },
+  { value: "cheque", label: "Cheque" },
+  { value: "other", label: "Other" },
+];
 
 export type Field = {
   name: string;
@@ -108,10 +117,14 @@ export const RESOURCES: Record<string, Resource> = {
             options: [
               { value: "personal", label: "Personal" },
               { value: "shared", label: "Shared / household" },
+              { value: "for_person", label: "Paid for someone else (they owe me)" },
             ],
             default: "personal",
             showIf: (v) => v.txn_type === "expense",
+            hint: "“Paid for someone else” is counted as money lent to the person below, not as your spending.",
           },
+          { name: "payee", label: "Paid to / received from", type: "text", hint: "Shop, app or person. Used to spot repeat charges." },
+          { name: "payment_method", label: "Paid by", type: "select", options: PAYMENT_METHODS },
           { name: "status", label: "Status", type: "select", options: o("cleared", "pending", "reversed"), default: "cleared" },
         ],
       },
@@ -127,6 +140,7 @@ export const RESOURCES: Record<string, Resource> = {
             showIf: (v) => v.txn_type === "transfer",
             hint: "Transfers are excluded from income and expenses.",
           },
+          { name: "card_id", label: "Credit card", type: "select", lookup: "credit-cards", hint: "For a spend on a card, pick the card and leave the account empty." },
           { name: "person_id", label: "Person (optional)", type: "select", lookup: "people" },
           {
             name: "deducted_at_source",
@@ -271,6 +285,14 @@ export const RESOURCES: Record<string, Resource> = {
             ],
           },
           { name: "amount", label: "Amount (₹)", type: "money", required: true },
+          {
+            name: "account_id",
+            label: "Bank account",
+            type: "select",
+            lookup: "accounts",
+            showIf: (v) => v.kind !== "offset",
+            hint: "Where the money came in or went out. Its balance moves; it is not counted as income or spending.",
+          },
           { name: "description", label: "Description", type: "text", wide: true },
           { name: "notes", label: "Notes", type: "textarea", wide: true },
         ],
@@ -563,6 +585,54 @@ export const RESOURCES: Record<string, Resource> = {
             ],
           },
           { name: "target_pct", label: "Target %", type: "percent", required: true },
+        ],
+      },
+    ],
+  },
+  "capital-gains": {
+    path: "capital-gains",
+    singular: "sale",
+    sections: [
+      {
+        title: "Sale",
+        fields: [
+          { name: "name", label: "What you sold", type: "text", required: true, wide: true, hint: "e.g. Parag Parikh Flexi Cap units, Infosys shares" },
+          {
+            name: "asset_type",
+            label: "Type",
+            type: "select",
+            required: true,
+            default: "equity_mf",
+            options: [
+              { value: "equity", label: "Listed shares / equity ETF" },
+              { value: "equity_mf", label: "Equity mutual fund" },
+              { value: "debt_mf", label: "Debt mutual fund (bought after Mar 2023)" },
+              { value: "gold", label: "Gold / gold ETF / SGB" },
+              { value: "property", label: "Property" },
+              { value: "other", label: "Other" },
+            ],
+          },
+          { name: "buy_date", label: "Bought on", type: "date", required: true },
+          { name: "sell_date", label: "Sold on", type: "date", required: true, default: "today" },
+          { name: "cost", label: "Purchase cost (₹)", type: "money", required: true },
+          { name: "sale_value", label: "Sale value (₹)", type: "money", required: true },
+          { name: "expenses", label: "Brokerage & charges (₹)", type: "money", default: 0 },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "category-rules": {
+    path: "category-rules",
+    singular: "rule",
+    sections: [
+      {
+        title: "Auto-category rule",
+        fields: [
+          { name: "pattern", label: "When the description contains", type: "text", required: true, hint: "Not case sensitive, e.g. “bescom” or “gym”" },
+          { name: "txn_type", label: "Type", type: "select", options: TXN_TYPES, default: "expense", required: true },
+          { name: "category", label: "Use category", type: "select", category: { kindField: "txn_type" }, required: true },
+          { name: "active", label: "Active", type: "checkbox", default: true },
         ],
       },
     ],

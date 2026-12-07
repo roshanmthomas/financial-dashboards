@@ -265,3 +265,47 @@ def pay_card_bill(db: Session, card: m.CreditCard, due: date, paid_on: date, amo
         left = round(card.statement_due - amount, 2)
         card.statement_due = left if left > 0.005 else None
     return mk
+
+
+# ---------------------------------------------------------------------------
+# v29.9: people entries that name a bank account move its balance
+# ---------------------------------------------------------------------------
+_OUT_KINDS = {"lent": "Money lent", "settlement_paid": "Repaid to person"}
+_IN_KINDS = {"borrowed": "Money borrowed", "settlement_received": "Repayment received"}
+
+
+def link_person_entry(db: Session, e: m.PersonEntry) -> None:
+    """Record the bank side of a people entry as a transfer (not income, not spending)."""
+    if not e.account_id or e.transaction_id or e.kind not in {**_OUT_KINDS, **_IN_KINDS}:
+        return
+    person = db.get(m.Person, e.person_id)
+    who = person.name if person else "person"
+    out = e.kind in _OUT_KINDS
+    label = (_OUT_KINDS if out else _IN_KINDS)[e.kind]
+    t = ledger.record(db, m.Transaction(
+        txn_date=e.entry_date, description=f"{label}: {who}", amount=round(e.amount, 2), txn_type="transfer",
+        category=label, person_id=e.person_id, source="person_entry",
+        account_id=e.account_id if out else None, to_account_id=None if out else e.account_id))
+    e.transaction_id = t.id
+
+
+def unlink_person_entry(db: Session, e: m.PersonEntry) -> None:
+    if not e.transaction_id:
+        return
+    t = db.get(m.Transaction, e.transaction_id)
+    if t is not None:
+        ledger.unapply(db, t)
+        db.delete(t)
+    e.transaction_id = None
+
+
+def person_entry_before_update(db: Session, e: m.PersonEntry, data: dict) -> None:
+    unlink_person_entry(db, e)
+
+
+def person_entry_before_commit(db: Session, e: m.PersonEntry, created: bool) -> None:
+    link_person_entry(db, e)
+
+
+def person_entry_before_delete(db: Session, e: m.PersonEntry) -> None:
+    unlink_person_entry(db, e)

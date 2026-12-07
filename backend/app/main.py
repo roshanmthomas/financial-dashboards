@@ -11,12 +11,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, auth, data_io, ledger, obligations, quality, sync
+from . import analytics, auth, data_io, ledger, money, obligations, quality, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.8.0"
+APP_VERSION = "29.9.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -32,11 +32,12 @@ app.add_middleware(
 )
 
 DEFAULT_CATEGORIES = {
-    "income": ["Salary", "Bonus", "Interest", "Dividend", "Rental income", "Refund", "Other income"],
+    "income": ["Salary", "Bonus", "Interest", "Dividend", "Rental income", "Refund", "Untracked money in", "Other income"],
     "expense": [
         "Groceries", "Rent", "Utilities", "Dining", "Transport", "Fuel", "Shopping", "Health",
         "Education", "Entertainment", "Travel", "Household", "Personal care", "Gifts",
-        "Subscriptions", "Insurance premium", "Taxes", "Other expense",
+        "Subscriptions", "Insurance premium", "Taxes", "Bank charges & interest", "Family support",
+        "Untracked spending", "Other expense",
     ],
     "investment": ["Mutual fund SIP", "ETF", "Stocks", "EPF", "PPF", "NPS", "Fixed deposit", "Gold", "Other investment"],
     "loan_payment": ["Home loan EMI", "Car loan EMI", "Personal loan EMI", "Education loan EMI", "Other loan"],
@@ -68,6 +69,19 @@ def init_db() -> None:
                 for n in names:
                     db.add(m.Category(name=n, kind=kind))
             db.commit()
+        # v29.9 categories: add only the names that are missing.
+        have = {(c.name, c.kind) for c in db.scalars(select(m.Category))}
+        for kind, names in NEW_CATEGORIES.items():
+            for n in names:
+                if (n, kind) not in have:
+                    db.add(m.Category(name=n, kind=kind))
+        db.commit()
+
+
+NEW_CATEGORIES = {
+    "expense": ["Bank charges & interest", "Family support", "Untracked spending"],
+    "income": ["Untracked money in"],
+}
 
 
 if os.environ.get("MYFINANCE_REQUIRE_PASSWORD") == "1" and not auth.enabled():
@@ -90,7 +104,12 @@ def v_transaction(d, db, obj):
     require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
     one_of(d.get("txn_type"), m.TRANSACTION_TYPES, "txn_type")
     one_of(d.get("status"), m.TRANSACTION_STATUSES, "status")
-    one_of(d.get("scope"), ["personal", "shared"], "scope")
+    one_of(d.get("scope"), m.TRANSACTION_SCOPES, "scope")
+    one_of(d.get("payment_method"), m.PAYMENT_METHODS, "payment_method")
+    if d.get("scope") == "for_person":
+        require(d.get("person_id") or (obj and obj.person_id), "Pick the person this was paid for")
+        require((d.get("txn_type") or (obj and obj.txn_type)) == "expense",
+                "Only a spend can be paid on someone else's behalf")
     if d.get("txn_type") == "transfer":
         require(
             d.get("to_account_id") or d.get("card_id"),
@@ -154,6 +173,8 @@ def v_loan(d, db, obj):
 
 def v_person_entry(d, db, obj):
     one_of(d.get("kind"), m.PERSON_ENTRY_KINDS, "kind")
+    if d.get("account_id"):
+        require(db.get(m.Account, d["account_id"]) is not None, "Unknown bank account")
     require(d.get("amount") is None or d["amount"] > 0, "amount must be greater than zero")
 
 
@@ -194,6 +215,18 @@ def v_category(d, db, obj):
     one_of(d.get("kind"), m.TRANSACTION_TYPES, "kind")
 
 
+def v_rule(d, db, obj):
+    require(len((d.get("pattern") or "").strip()) >= 2, "pattern needs at least 2 characters")
+    one_of(d.get("txn_type"), m.TRANSACTION_TYPES, "txn_type")
+
+
+def v_gain(d, db, obj):
+    one_of(d.get("asset_type"), m.CG_ASSET_TYPES, "asset_type")
+    non_negative(d, "cost", "sale_value", "expenses")
+    require(not (d.get("buy_date") and d.get("sell_date")) or d["sell_date"] >= d["buy_date"],
+            "sell date must be on or after the buy date")
+
+
 def v_target(d, db, obj):
     require(d.get("target_pct") is None or 0 <= d["target_pct"] <= 100, "target_pct must be 0-100")
     one_of(d.get("bucket"), list(analytics.ALLOCATION_LABELS), "bucket")
@@ -222,6 +255,8 @@ ROUTERS = [
     (m.Goal, "goals", m.Goal.name, v_goal),
     (m.Budget, "budgets", m.Budget.category, v_budget),
     (m.RecurringObligation, "recurring-obligations", m.RecurringObligation.next_due_date, v_recurring),
+    (m.CategoryRule, "category-rules", m.CategoryRule.pattern, v_rule),
+    (m.CapitalGain, "capital-gains", m.CapitalGain.sell_date.desc(), v_gain),
 ]
 
 # Custom endpoints first so that e.g. /api/loans/summary is not shadowed by /{item_id}.
@@ -552,7 +587,8 @@ def loan_pay(loan_id: int, payment_date: date = Body(...), amount: float = Body(
     return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
 
 
-def _record_friend_payment(db: Session, ln: m.Loan, due: date | None, paid_on: date, amount: float | None) -> m.PersonEntry:
+def _record_friend_payment(db: Session, ln: m.Loan, due: date | None, paid_on: date, amount: float | None,
+                           account_id: int | None = None) -> m.PersonEntry:
     from .loan_schedule import friend_rows, friend_share
 
     require(ln.for_person_id is not None, "This loan is not linked to a person")
@@ -571,18 +607,24 @@ def _record_friend_payment(db: Session, ln: m.Loan, due: date | None, paid_on: d
     e = m.PersonEntry(person_id=ln.for_person_id, entry_date=paid_on, kind="settlement_received",
                       amount=round(amt, 2), loan_id=ln.id, due_date=due,
                       description=f"{ln.name}: EMI due {due.strftime('%d %b %Y')}")
+    if account_id:
+        require(db.get(m.Account, account_id) is not None, "Unknown bank account")
+        e.account_id = account_id
     db.add(e)
+    db.flush()
+    sync.link_person_entry(db, e)  # the money lands in that bank account
     return e
 
 
 @app.post("/api/loans/{loan_id}/friend-paid")
 def loan_friend_paid(loan_id: int, due_date: date | None = Body(None), paid_on: date | None = Body(None),
-                     amount: float | None = Body(None), db: Session = Depends(get_db)):
+                     amount: float | None = Body(None), account_id: int | None = Body(None),
+                     db: Session = Depends(get_db)):
     """The person this loan was taken for repaid one EMI (oldest pending by default)."""
     ln = db.get(m.Loan, loan_id)
     if not ln:
         raise HTTPException(404, "Loan not found")
-    e = _record_friend_payment(db, ln, due_date, paid_on or date.today(), amount)
+    e = _record_friend_payment(db, ln, due_date, paid_on or date.today(), amount, account_id)
     db.commit()
     return to_dict(e)
 
@@ -642,7 +684,7 @@ def card_bill_items(card_id: int, due_date: date = Query(...), db: Session = Dep
 def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | None = Body(None),
                    friend_loan_ids: list[int] = Body([]), emi_payments: list[dict] = Body([]),
                    amount: float | None = Body(None), from_account_id: int | None = Body(None),
-                   db: Session = Depends(get_db)):
+                   friend_account_id: int | None = Body(None), db: Session = Depends(get_db)):
     """Mark a card bill paid, plus (optionally) the EMIs on it and friends' repayments. All or nothing."""
     card = db.get(m.CreditCard, card_id)
     if not card:
@@ -656,7 +698,8 @@ def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | Non
         for lid in friend_loan_ids:
             it = items.get(lid)
             require(it is not None and it["friend_due_date"], f"Nothing pending from a friend for loan {lid} on this bill")
-            _record_friend_payment(db, db.get(m.Loan, lid), date.fromisoformat(it["friend_due_date"]), paid_on, None)
+            _record_friend_payment(db, db.get(m.Loan, lid), date.fromisoformat(it["friend_due_date"]), paid_on, None,
+                                   friend_account_id)
             friends_done.append(lid)
         for ep in emi_payments:
             lid = int(ep.get("loan_id", 0))
@@ -913,6 +956,141 @@ def data_info(db: Session = Depends(get_db)):
             "backup_dir": str(data_io.backup_dir()), "counts": data_io.counts(db), "version": APP_VERSION}
 
 
+# ---------------------------------------------------------------------------
+# v29.9: where every rupee went
+# ---------------------------------------------------------------------------
+MONTH = Query(None, pattern=r"^\d{4}-\d{2}$")
+
+
+@app.get("/api/money/flow")
+def money_flow(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return money.month_flow(db, month)
+
+
+@app.get("/api/money/close")
+def money_close(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return {**money.reconcile(db, month), "checklist": money.close_checklist(db, month)}
+
+
+@app.post("/api/money/close/balances")
+def money_close_balances(month: str = Body(..., pattern=r"^\d{4}-\d{2}$"), balances: list[dict] = Body(...),
+                         db: Session = Depends(get_db)):
+    money.save_balances(db, month, balances)
+    db.commit()
+    return {**money.reconcile(db, month), "checklist": money.close_checklist(db, month)}
+
+
+@app.post("/api/money/close/book-gap")
+def money_book_gap(month: str = Body(..., pattern=r"^\d{4}-\d{2}$"), account_id: int = Body(...),
+                   db: Session = Depends(get_db)):
+    t = money.book_gap(db, month, account_id)
+    require(t is not None, "Nothing to book: this account has no gap")
+    db.commit()
+    return to_dict(t)
+
+
+@app.get("/api/money/leaks")
+def money_leaks(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return {**money.leaks(db, month), "true_cost": money.true_cost(db)}
+
+
+@app.get("/api/money/safe-to-spend")
+def money_safe(db: Session = Depends(get_db)):
+    return money.safe_to_spend(db)
+
+
+@app.get("/api/money/buckets")
+def money_buckets(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return money.spend_buckets(db, month)
+
+
+@app.get("/api/money/card-spend")
+def money_card_spend(month: str | None = MONTH, db: Session = Depends(get_db)):
+    """Each card's spends this month by category (from card transactions)."""
+    key = month or analytics.month_key(date.today())
+    start, end = analytics.month_bounds(key)
+    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
+    out: dict[int, dict] = {}
+    for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.card_id.is_not(None), m.Transaction.txn_type == "expense",
+            m.Transaction.status != "reversed", m.Transaction.txn_date >= start, m.Transaction.txn_date <= end)):
+        c = cards.get(t.card_id)
+        if c is None:
+            continue
+        row = out.setdefault(c.id, {"card_id": c.id, "card": c.name, "total": 0.0, "count": 0, "categories": {}})
+        row["total"] += t.amount
+        row["count"] += 1
+        cat = t.category or "Uncategorised"
+        row["categories"][cat] = row["categories"].get(cat, 0.0) + t.amount
+    res = []
+    for r in sorted(out.values(), key=lambda r: -r["total"]):
+        r["total"] = analytics.r2(r["total"])
+        r["categories"] = [{"category": k, "amount": analytics.r2(v)}
+                           for k, v in sorted(r["categories"].items(), key=lambda kv: -kv[1])]
+        res.append(r)
+    return {"month": key, "cards": res}
+
+
+@app.post("/api/import/statement")
+def import_statement(text: str = Body(...), card_id: int | None = Body(None), account_id: int | None = Body(None),
+                     dry_run: bool = Body(True), db: Session = Depends(get_db)):
+    require(bool(card_id) != bool(account_id), "Pick one card or one bank account")
+    if card_id:
+        require(db.get(m.CreditCard, card_id) is not None, "Unknown card")
+    if account_id:
+        require(db.get(m.Account, account_id) is not None, "Unknown account")
+    require(len(text) < 2_000_000, "The file is too large")
+    return statements.import_statement(db, text, card_id, account_id, dry_run)
+
+
+@app.get("/api/categorise")
+def categorise(text: str = Query(..., min_length=2), txn_type: str | None = None, db: Session = Depends(get_db)):
+    cat, typ = statements.categorise(db, text, txn_type)
+    return {"category": cat, "txn_type": typ}
+
+
+@app.get("/api/search")
+def search(q: str = Query(..., min_length=1), db: Session = Depends(get_db)):
+    return money.search(db, q)
+
+
+@app.get("/api/tax")
+def tax_get(year: int | None = Query(None, ge=2020, le=2100), db: Session = Depends(get_db)):
+    return tax.tax_view(db, year_start=year)
+
+
+SETTING_KEYS = {"tax_profile", "salary", "spend_buckets"}
+
+
+@app.get("/api/settings/{key}")
+def setting_get(key: str, db: Session = Depends(get_db)):
+    require(key in SETTING_KEYS, "Unknown setting")
+    return money.get_setting(db, key, {}) or {}
+
+
+@app.put("/api/settings/{key}")
+def setting_put(key: str, value: dict = Body(...), db: Session = Depends(get_db)):
+    require(key in SETTING_KEYS, "Unknown setting")
+    if key == "tax_profile":
+        bad = [k for k in value if k not in tax.PROFILE_FIELDS]
+        require(not bad, f"Unknown fields: {', '.join(bad)}")
+        one_of(value.get("regime") or None, ["new", "old"], "regime")
+        for k, v in value.items():
+            if k not in {"regime", "parents_senior"} and v not in (None, ""):
+                require(isinstance(v, (int, float)) and v >= 0, f"{k} must be a positive number")
+    if key == "salary":
+        day = value.get("salary_day")
+        require(day in (None, "") or (isinstance(day, int) and 1 <= day <= 31), "salary_day must be 1-31")
+        amt = value.get("usual_amount")
+        require(amt in (None, "") or (isinstance(amt, (int, float)) and amt > 0), "usual_amount must be positive")
+    if key == "spend_buckets":
+        require(isinstance(value.get("needs", []), list) and isinstance(value.get("wants", []), list),
+                "needs and wants must be lists of category names")
+    money.put_setting(db, key, value)
+    db.commit()
+    return value
+
+
 READ_ONLY_PATHS = {"loan-payments"}  # changed only via /pay and /reverse
 
 # Hooks that keep linked figures in step with an edit (same commit).
@@ -922,6 +1100,9 @@ HOOKS = {
     "accounts": dict(before_update=sync.account_before_update),
     "credit-cards": dict(before_update=sync.card_before_update),
     "premium-payments": dict(before_commit=sync.premium_before_commit, before_delete=sync.premium_before_delete),
+    "person-entries": dict(before_update=sync.person_entry_before_update,
+                           before_commit=sync.person_entry_before_commit,
+                           before_delete=sync.person_entry_before_delete),
 }
 
 for model, path, order, validator in ROUTERS:

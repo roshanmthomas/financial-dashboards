@@ -22,6 +22,7 @@ import { ObligationList, RecentTransactions } from "@/components/domain";
 import { openQuickAdd } from "@/components/AppShell";
 import { ConfirmationDialog } from "@/components/forms";
 import { toast } from "@/components/Toast";
+import { EveryRupeeRow } from "@/components/EveryRupee";
 import { Insight } from "@/components/Insight";
 import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, Sparkline, StatLine, TrendIndicator } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
@@ -164,6 +165,9 @@ export default function OverviewPage() {
         <KPICard title="Monthly Savings" icon={PiggyBank} tone="navy" accent="navy" value={s?.monthly_savings} loading={loading} note={isNum(s?.last_month_savings) ? `Last month ${inr(s!.last_month_savings)}` : "Income − spend − investing − EMIs"} />
         <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Last month ${pct(s!.last_month_savings_rate)}` : "Share of income kept"} />
       </div>
+
+      {/* v29.9: every rupee */}
+      <EveryRupeeRow />
 
       {/* B. Secondary KPIs */}
       <div className="grid g-5 section">

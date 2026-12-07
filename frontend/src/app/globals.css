@@ -2891,3 +2891,49 @@ details[open] > :not(summary) { animation: swap-in 0.26s var(--ease-out) backwar
 .dt-card:nth-child(2) { animation-delay: 30ms; }
 .dt-card:nth-child(3) { animation-delay: 60ms; }
 .dt-card:nth-child(n + 4) { animation-delay: 90ms; }
+
+/* ==========================================================================
+   v29.9 · every rupee: money flow, month-end close, leaks, tax, quick add
+   ========================================================================== */
+.big-num { font-size: 30px; line-height: 1.1; margin: 4px 0 6px; color: var(--navy); }
+.big-num.neg { color: var(--negative); }
+.safe-math { min-width: 260px; flex: 0 1 360px; font-size: 13.5px; }
+.safe-math > .flex { padding: 4px 0; gap: 16px; }
+.safe-math .total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 7px; font-weight: 700; }
+.due-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; color: var(--muted, #6b7a72); }
+.chip.static { cursor: default; font-size: 12px; }
+.chip.static.neg { border-color: var(--negative); color: var(--negative); }
+.sankey-box { margin-bottom: 12px; }
+.sankey-box svg { overflow: visible; }
+.bucket-list { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.bucket-row { display: flex; align-items: center; gap: 10px; }
+.bucket-row .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
+.close-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.close-list li { display: flex; gap: 10px; align-items: flex-start; }
+.close-list li.done .cell-main { color: var(--muted, #6b7a72); }
+.close-list svg { flex: none; margin-top: 1px; }
+.recon .num-input { width: 120px; text-align: right; padding: 6px 8px; height: 32px; }
+.recon td { vertical-align: middle; }
+.leak-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.card.leak { padding: 16px 18px; border-left: 3px solid var(--tone); }
+.leak-head { display: flex; gap: 12px; align-items: flex-start; }
+.leak-head .st-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--tone-soft); color: var(--tone); flex: none; }
+.leak-head h3 { margin: 0 0 3px; font-size: 15px; }
+.leak-head p { margin: 0; color: var(--muted, #6b7a72); font-size: 13px; line-height: 1.45; }
+.leak-rows { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.leak-rows li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; font-size: 13px; border-top: 1px dashed var(--border); padding-top: 6px; }
+.leak-rows li .cell-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ded-list { display: flex; flex-direction: column; gap: 14px; }
+.ded-row .meter { margin-top: 6px; }
+.qa-extra { display: flex; flex-wrap: wrap; gap: 6px; }
+.qa-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.qa-hint { font-size: 12px; color: var(--muted, #6b7a72); }
+.search-group { padding: 6px 12px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted, #6b7a72); }
+@media (max-width: 640px) {
+  .big-num { font-size: 26px; }
+  .safe-math { flex-basis: 100%; }
+  .leak-list { grid-template-columns: 1fr; }
+  .recon .num-input { width: 96px; }
+  .month-picker strong { min-width: 96px !important; }
+}
+.recon th.num, .recon td.num { text-align: right; white-space: nowrap; }

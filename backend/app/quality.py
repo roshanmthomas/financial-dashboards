@@ -28,7 +28,8 @@ def run_checks(db: Session, today: date | None = None) -> list[dict]:
             "These rows are grouped as 'Uncategorised' in expense and contribution charts.", uncategorised)
     bad_transfers = db.scalar(
         select(func.count()).select_from(m.Transaction).where(
-            m.Transaction.txn_type == "transfer", m.Transaction.to_account_id.is_(None), m.Transaction.card_id.is_(None)
+            m.Transaction.txn_type == "transfer", m.Transaction.to_account_id.is_(None), m.Transaction.card_id.is_(None),
+            m.Transaction.person_id.is_(None),
         )
     )
     if bad_transfers:
