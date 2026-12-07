@@ -1,14 +1,18 @@
 "use client";
-import { Plus, TrendingUp } from "lucide-react";
+import { CalendarClock, Coins, Percent, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, PortfolioPerformanceChart } from "@/components/charts";
 import { DataTable, type Column } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { SipTable } from "@/components/SipTable";
-import { ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader, SectionTitle, StatusBadge, Tabs } from "@/components/ui";
+import { Insight, joinList } from "@/components/Insight";
+import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatusBadge, Tabs } from "@/components/ui";
+import { Agenda, DivergingBars, SegmentBar, StatTile } from "@/components/visuals";
+import { SERIES } from "@/components/charts";
 import { useApi } from "@/lib/api";
-import { fmtDate, inr, number, pct, pctSigned, titleCase } from "@/lib/format";
+import { fmtDate, inr, inrSigned, number, pct, pctSigned, titleCase } from "@/lib/format";
+import { ASSET_CLASSES } from "@/lib/resources";
 import type { HistoryPoint, HoldingRow, Portfolio, Row, SipScheduleRow, SipSummary } from "@/lib/types";
 
 const CLASS_TABS = [
@@ -18,6 +22,11 @@ const CLASS_TABS = [
   { value: "mutual_fund", label: "Mutual funds" },
   { value: "other", label: "Gold, bonds & other" },
 ];
+
+/** Plural, reader-friendly class names ("ETFs", not "Etf"). */
+const CLASS_PLURAL: Record<string, string> = { stock: "Stocks", etf: "ETFs", mutual_fund: "Mutual funds", gold: "Gold", bond: "Bonds", other: "Other" };
+const classLabel = (c: string) => CLASS_PLURAL[c] ?? ASSET_CLASSES.find((a) => a.value === c)?.label ?? titleCase(c);
+const CLASS_COLOR: Record<string, string> = { mutual_fund: SERIES[0], stock: SERIES[1], etf: SERIES[2], gold: SERIES[3], bond: SERIES[4], other: SERIES[5] };
 
 export default function InvestmentsPage() {
   const pf = useApi<Portfolio>("/api/analytics/portfolio");
@@ -44,6 +53,32 @@ export default function InvestmentsPage() {
     return { inv, cur, gain: cur - inv, ret: inv > 0 ? ((cur - inv) / inv) * 100 : null };
   }, [rows]);
 
+  /** The story: overall return, which class drove it, best and weakest holding. */
+  const story = useMemo(() => {
+    const tot = pf.data?.totals;
+    const hs = pf.data?.holdings ?? [];
+    if (!tot || !tot.count) return null;
+    const up = tot.gain >= 0;
+    const classes = [...(pf.data?.by_class ?? [])].sort((a, b) => (up ? b.gain - a.gain : a.gain - b.gain));
+    const driver = classes[0];
+    const driverShare = driver && Math.abs(tot.gain) > 0.5 ? (driver.gain / tot.gain) * 100 : null;
+    const priced = hs.filter((h) => h.return_pct != null && !h.valued_at_cost);
+    const best = [...priced].sort((a, b) => (b.return_pct ?? 0) - (a.return_pct ?? 0))[0];
+    const worst = [...priced].sort((a, b) => (a.return_pct ?? 0) - (b.return_pct ?? 0))[0];
+    const losers = priced.filter((h) => h.gain < -0.5);
+    const top = [...hs].sort((a, b) => (b.weight_pct ?? 0) - (a.weight_pct ?? 0))[0];
+    return { tot, up, driver, driverShare, best, worst, losers, top };
+  }, [pf.data]);
+
+  const movers = useMemo(
+    () =>
+      [...(pf.data?.holdings ?? [])]
+        .sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain))
+        .slice(0, 8)
+        .sort((a, b) => b.gain - a.gain),
+    [pf.data],
+  );
+
   const cols: Column<HoldingRow>[] = [
     {
       key: "name",
@@ -55,7 +90,7 @@ export default function InvestmentsPage() {
         </div>
       ),
     },
-    { key: "asset_class", header: "Class", render: (h) => <StatusBadge label={titleCase(h.asset_class)} tone="navy" /> },
+    { key: "asset_class", header: "Class", render: (h) => <StatusBadge label={ASSET_CLASSES.find((a) => a.value === h.asset_class)?.label ?? titleCase(h.asset_class)} tone="navy" /> },
     { key: "units", header: "Units", align: "right", render: (h) => number(h.units) },
     { key: "current_price", header: "Price / NAV", align: "right", render: (h) =>
         h.current_price == null ? "—" : h.currency && h.currency !== "INR" ? (
@@ -110,27 +145,107 @@ export default function InvestmentsPage() {
           </>
         }
       />
+      <Insight
+        loading={pf.loading && !pf.data}
+        tone={story?.up === false ? "neg" : "teal"}
+        icon={story?.up === false ? TrendingDown : TrendingUp}
+        headline={
+          story ? (
+            <>
+              Your portfolio is <b className={story.up ? "pos" : "neg"}>{story.up ? "up" : "down"} {pct(Math.abs(story.tot.return_pct ?? 0))}</b> ({inrSigned(story.tot.gain)}) on what you put in
+              {story.driver && story.driverShare != null && story.driverShare >= 40 && pf.data!.by_class.length > 1 ? (
+                <>, and <b>{classLabel(story.driver.asset_class).toLowerCase()}</b> drove {story.driverShare >= 99.5 ? "all" : `${pct(Math.min(story.driverShare, 100), 0)}`} of {story.up ? "that gain" : "the fall"}.</>
+              ) : (
+                "."
+              )}
+              {story.losers.length > 0 && story.up && <> {joinList(story.losers.slice(0, 2).map((h) => h.name))} {story.losers.length === 1 ? "is" : "are"} still below cost.</>}
+            </>
+          ) : null
+        }
+        facts={[
+          story?.best && { label: "Best performer", value: `${story.best.name} ${pctSigned(story.best.return_pct)}`, tone: (story.best.return_pct ?? 0) >= 0 ? "pos" : "neg" },
+          story?.worst && story.worst.id !== story.best?.id && { label: "Weakest", value: `${story.worst.name} ${pctSigned(story.worst.return_pct)}`, tone: (story.worst.return_pct ?? 0) >= 0 ? undefined : "neg" },
+          story?.top && { label: "Largest holding", value: `${story.top.name} · ${pct(story.top.weight_pct, 0)}` },
+          !!sips.data?.monthly_total && { label: "Adding every month", value: inr(sips.data.monthly_total) },
+        ]}
+      />
       <div className="grid g-5">
-        <MiniKPI label="Invested amount" value={inr(t?.invested)} />
-        <MiniKPI label="Current value" value={inr(t?.current_value)} />
-        <MiniKPI label="Unrealised gain / loss" value={<CurrencyDisplay value={t?.gain} signed colored />} />
-        <MiniKPI label="Return" value={<span className={t?.return_pct == null ? "" : t.return_pct >= 0 ? "pos" : "neg"}>{pctSigned(t?.return_pct)}</span>} sub="On invested amount" />
-        <MiniKPI label="Monthly SIPs" value={inr(sips.data?.monthly_total)} sub={`${sips.data?.count ?? 0} running${sips.data?.paused_count ? ` · ${sips.data.paused_count} paused` : ""}`} />
+        <StatTile icon={Wallet} tone="ink" label="Current value" value={inr(t?.current_value)} sub={t?.count ? `${t.count} holdings` : "No holdings yet"} />
+        <StatTile icon={Coins} tone="slate" label="You invested" value={inr(t?.invested)} sub="Total cost of current holdings" />
+        <StatTile
+          icon={(t?.gain ?? 0) >= 0 ? TrendingUp : TrendingDown}
+          tone={(t?.gain ?? 0) >= 0 ? "teal" : "neg"}
+          label="Gain / loss so far"
+          value={<CurrencyDisplay value={t?.gain} signed colored />}
+          sub="Not booked until you sell"
+        />
+        <StatTile
+          icon={Percent}
+          tone={t?.return_pct == null || t.return_pct >= 0 ? "olive" : "neg"}
+          label="Return"
+          value={<span className={t?.return_pct == null ? "" : t.return_pct >= 0 ? "pos" : "neg"}>{pctSigned(t?.return_pct)}</span>}
+          sub="Gain ÷ amount invested"
+        />
+        <StatTile
+          icon={CalendarClock}
+          tone="ochre"
+          label="Monthly SIPs"
+          value={inr(sips.data?.monthly_total)}
+          sub={`${sips.data?.count ?? 0} running${sips.data?.paused_count ? ` · ${sips.data.paused_count} paused` : ""}`}
+        />
       </div>
+      {!!t?.valued_at_cost_count && (
+        <p className="muted small" style={{ margin: "10px 2px 0" }}>
+          {t.valued_at_cost_count} holding{t.valued_at_cost_count > 1 ? "s have" : " has"} no current price and {t.valued_at_cost_count > 1 ? "are" : "is"} counted at cost, so the return may be understated.
+        </p>
+      )}
 
       <div className="grid g-main section">
-        <ChartCard title="Portfolio Performance" subtitle="Invested vs market value">
+        <ChartCard title="Portfolio Performance" subtitle="What you invested (dashed) against what it is worth now">
           <PortfolioPerformanceChart history={hist.data} byClass={pf.data?.by_class} loading={pf.loading} />
         </ChartCard>
-        <ChartCard title="Asset Allocation" subtitle="Holdings by asset class (current value)">
+        <ChartCard title="Where your money sits" subtitle="Current value by asset class">
           <DonutChart
             loading={pf.loading}
-            data={(pf.data?.by_class ?? []).map((c) => ({ key: c.asset_class, label: titleCase(c.asset_class), value: c.current_value }))}
+            data={(pf.data?.by_class ?? []).map((c) => ({ key: c.asset_class, label: classLabel(c.asset_class), value: c.current_value }))}
+            colorFor={(key) => CLASS_COLOR[key] ?? SERIES[5]}
             centerLabel="Portfolio"
             emptyTitle="No holdings yet"
           />
         </ChartCard>
       </div>
+
+      {movers.length > 0 && (
+        <div className="grid g-main section">
+          <ChartCard title="What moved your portfolio" subtitle="Gain or loss in rupees, biggest movers first" footer={<>Bars to the right made money; bars to the left are below what you paid.</>}>
+            <DivergingBars
+              posLabel="Gain"
+              negLabel="Loss"
+              zeroLabel="Flat"
+              rows={movers.map((h) => ({ key: h.id, label: h.name, sub: `${classLabel(h.asset_class)} · ${pctSigned(h.return_pct)}`, value: h.gain }))}
+            />
+          </ChartCard>
+          <ChartCard title="Return by asset class" subtitle="Gain as a share of what you invested in each class">
+            <div className="stat-list">
+              {(pf.data?.by_class ?? []).map((c) => (
+                <div key={c.asset_class} style={{ padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+                  <div className="flex" style={{ justifyContent: "space-between", gap: 10 }}>
+                    <span><span className="legend-dot" style={{ background: CLASS_COLOR[c.asset_class] ?? SERIES[5] }} /> {classLabel(c.asset_class)}<span className="muted small"> · {c.count}</span></span>
+                    <strong className={`num ${c.return_pct == null ? "" : c.return_pct >= 0 ? "pos" : "neg"}`}>{pctSigned(c.return_pct)}</strong>
+                  </div>
+                  <div className="muted small">{inr(c.invested)} → {inr(c.current_value)}</div>
+                </div>
+              ))}
+            </div>
+            {pf.data && pf.data.totals.gain > 0 && (
+              <div className="mt-2">
+                <div className="small muted" style={{ marginBottom: 6 }}>Share of total gain</div>
+                <SegmentBar parts={pf.data.by_class.filter((c) => c.gain > 0).map((c) => ({ label: classLabel(c.asset_class), value: c.gain, color: CLASS_COLOR[c.asset_class] ?? SERIES[5] }))} />
+              </div>
+            )}
+          </ChartCard>
+        </div>
+      )}
 
       <section className="card section">
         <div style={{ padding: "6px 16px 0" }}>
@@ -157,13 +272,23 @@ export default function InvestmentsPage() {
       <section className="card">
         <SipTable rows={sipRows.data} loading={sipRows.loading} onEdit={(r) => sEd.edit(r)} onDelete={(r) => sEd.remove(r)} />
       </section>
-      <div className="section">
+      <div className="grid g-main section">
         <ChartCard title="SIP Allocation" subtitle="Monthly-equivalent amounts of running SIPs (paused ones left out)">
           <DonutChart
             loading={sips.loading}
             data={(sips.data?.sips ?? []).filter((s) => s.status !== "paused").map((s) => ({ key: String(s.id), label: s.name, value: s.monthly_equivalent }))}
             centerLabel="Per month"
             emptyTitle="No active SIPs"
+          />
+        </ChartCard>
+        <ChartCard title="Next SIP debits" subtitle="Keep this much in the bank on these dates">
+          <Agenda
+            items={(sipRows.data ?? [])
+              .filter((r) => r.next_due && r.status !== "paused" && r.status !== "stopped")
+              .sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)))
+              .slice(0, 6)
+              .map((r) => ({ key: String(r.id), date: String(r.next_due), title: r.name, sub: `${classLabel(r.asset_class)} · day ${r.day_of_month}${r.confirmed ? "" : " · unconfirmed"}`, amount: r.amount }))}
+            empty={<EmptyState title="No SIP debits coming up" compact />}
           />
         </ChartCard>
       </div>

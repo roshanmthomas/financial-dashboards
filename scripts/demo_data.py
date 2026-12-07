@@ -88,6 +88,8 @@ def main() -> int:
     post("insurance-policies", {"name": "Demo ULIP", "insurer": "Demo Life", "policy_type": "ulip", "sum_assured": 1200000, "premium_amount": 60000, "premium_frequency": "annual", "next_due_date": iso(today + timedelta(days=130)), "ulip_fund_value": 238000, "fund_value_as_of": iso(today)})
     post("insurance-policies", {"name": "LIC Endowment", "insurer": "LIC", "policy_type": "lic", "sum_assured": 500000, "premium_amount": 6200, "premium_frequency": "quarterly", "next_due_date": iso(today + timedelta(days=18))})
     post("insurance-policies", {"name": "Demo Growth ULIP", "insurer": "Demo Life", "policy_type": "ulip", "status": "lapsed", "sum_assured": 600000, "premium_amount": 4000, "premium_frequency": "monthly", "ulip_fund_value": 96000, "fund_value_as_of": iso(today)})
+    post("recurring-deposits", {"name": "Demo RD · Savings", "monthly_amount": 5000, "day_of_month": 5, "months_paid": 22, "months_paid_as_of": iso(today), "tenure_months": 60})
+    post("recurring-deposits", {"name": "Demo RD · Short plan", "monthly_amount": 2000, "day_of_month": 15, "months_paid": 30, "months_paid_as_of": iso(today), "tenure_months": 60, "plan_close_months": 36})
 
     p1 = post("people", {"name": "Friend A", "relationship_label": "Friend"})
     p2 = post("people", {"name": "Cousin B", "relationship_label": "Family"})

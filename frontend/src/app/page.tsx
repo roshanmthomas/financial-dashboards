@@ -22,6 +22,7 @@ import { ObligationList, RecentTransactions } from "@/components/domain";
 import { openQuickAdd } from "@/components/AppShell";
 import { ConfirmationDialog } from "@/components/forms";
 import { toast } from "@/components/Toast";
+import { Insight } from "@/components/Insight";
 import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, Sparkline, StatLine, TrendIndicator } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, isNum, pct, pctSigned, todayISO } from "@/lib/format";
@@ -49,6 +50,39 @@ export default function OverviewPage() {
   const retirementParts = (p?.allocation ?? []).filter((a) => ["epf", "ppf", "nps"].includes(a.key) && a.value > 0);
   const retirement = { parts: retirementParts, total: retirementParts.reduce((t, a) => t + a.value, 0) };
 
+  /** The story: how net worth moved, how much of income was kept, what dominates and what is due. */
+  const overdue = upcoming.filter((o) => o.status === "overdue");
+  const biggest = [...(p?.allocation ?? [])].sort((a, b) => b.value - a.value)[0];
+  const nwChange = k?.net_worth.comparison;
+  const rate = s?.savings_rate;
+  const lastRate = s?.last_month_savings_rate;
+  const headline = !k ? null : (
+    <>
+      {nwChange ? (
+        <>
+          Your net worth {nwChange.change >= 0 ? "grew" : "fell"} by <b className={nwChange.change >= 0 ? "pos" : "neg"}>{inr(Math.abs(nwChange.change))}</b>
+          {nwChange.change_pct != null && <> ({pct(Math.abs(nwChange.change_pct))})</>} since your {fmtDate(ov.data!.previous_snapshot_date, true)} snapshot
+        </>
+      ) : (
+        <>Your net worth stands at <b>{inr(k.net_worth.value)}</b></>
+      )}
+      {isNum(rate) && (k.monthly_income.value ?? 0) > 0 ? (
+        <>
+          , and you have kept <b>{pct(rate, 0)}</b> of this month&apos;s income so far
+          {isNum(lastRate) ? <> (last month {pct(lastRate, 0)})</> : null}.
+        </>
+      ) : (
+        "."
+      )}
+      {overdue.length > 0 && (
+        <>
+          {" "}
+          <span className="neg">{overdue.length === 1 ? "One payment is" : `${overdue.length} payments are`} overdue.</span>
+        </>
+      )}
+    </>
+  );
+
   return (
     <>
       <PageHeader
@@ -66,6 +100,17 @@ export default function OverviewPage() {
         }
       />
       {ov.error && <ErrorState message={ov.error} onRetry={ov.reload} />}
+      <Insight
+        loading={loading && !ov.data}
+        headline={headline}
+        tone={overdue.length ? "warn" : nwChange && nwChange.change < 0 ? "neg" : "teal"}
+        facts={[
+          biggest && p && p.tracked_assets > 0 && { label: "Biggest asset", value: `${biggest.label} · ${pct((biggest.value / p.tracked_assets) * 100, 0)}` },
+          p && p.total_assets > 0 && { label: "Debt vs assets", value: pct((p.total_liabilities / p.total_assets) * 100, 0), tone: p.total_liabilities / p.total_assets > 0.5 ? "warn" : undefined },
+          upcoming.length > 0 && { label: "Due in 45 days", value: inr(upcoming.reduce((a, o) => a + o.amount, 0)), tone: overdue.length ? "neg" : undefined },
+          isNum(pf.data?.totals.return_pct) && { label: "Portfolio return", value: pctSigned(pf.data!.totals.return_pct), tone: pf.data!.totals.return_pct! >= 0 ? "pos" : "neg" },
+        ]}
+      />
 
       {/* A. Hero: net worth with assets, liabilities and investments */}
       <section className="hero">

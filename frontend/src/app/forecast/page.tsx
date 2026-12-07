@@ -1,8 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
+import { CalendarPlus, Percent, Telescope, Wallet } from "lucide-react";
+import { Insight } from "@/components/Insight";
+import { StatTile } from "@/components/visuals";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AXIS, ChartTooltip, GRID, INK, Legend, SERIES } from "@/components/charts";
-import { Alert, ChartCard, EmptyState, LoadingState, MiniKPI, PageHeader, Segmented } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtMonth, inr, inrCompact } from "@/lib/format";
 
@@ -49,11 +52,36 @@ export default function ForecastPage() {
         <div className="card section"><EmptyState title="Not enough data to project" description={data.reason} /></div>
       ) : data ? (
         <>
+          {last && (() => {
+            const months = years * 12; // rows are quarterly, so count months from the horizon
+            const added = data.monthly_savings * months;
+            const growth = last.projected_net_worth - data.start_net_worth - added;
+            const endYear = last.month.slice(0, 4);
+            return (
+              <div className="section">
+                <Insight
+                  icon={Telescope}
+                  eyebrow="If your assumptions hold"
+                  headline={
+                    <>
+                      Adding <b>{inr(data.monthly_savings)}</b> a month at <b>{data.annual_return_pct}%</b> a year could take your net worth from {inr(data.start_net_worth)} to <b>{inr(last.projected_net_worth)}</b> by {endYear}
+                      {growth > 0 ? <>, with <b className="pos">{inr(growth)}</b> of that coming from growth rather than new money.</> : "."}
+                    </>
+                  }
+                  facts={[
+                    { label: "New money you add", value: inr(added) },
+                    { label: "Growth on investments", value: inr(growth), tone: growth >= 0 ? "pos" : "neg" },
+                    { label: "Illustration only", value: "not a guarantee" },
+                  ]}
+                />
+              </div>
+            );
+          })()}
           <div className="grid g-4 section">
-            <MiniKPI label="Net worth today" value={inr(data.start_net_worth)} />
-            <MiniKPI label="Monthly addition" value={inr(data.monthly_savings)} sub={data.basis === "user_input" ? "Your input" : "Recent average"} />
-            <MiniKPI label={`Projected in ${years}Y`} value={inr(last?.projected_net_worth)} sub="Illustrative" />
-            <MiniKPI label="Assumed return" value={`${data.annual_return_pct}% p.a.`} sub="Applied to investments only" />
+            <StatTile icon={Wallet} tone="ink" label="Net worth today" value={inr(data.start_net_worth)} />
+            <StatTile icon={CalendarPlus} tone="teal" label="Monthly addition" value={inr(data.monthly_savings)} sub={data.basis === "user_input" ? "Your input" : "Your recent average"} />
+            <StatTile icon={Telescope} tone="olive" label={`Projected in ${years} year${years > 1 ? "s" : ""}`} value={inr(last?.projected_net_worth)} sub="Illustrative" />
+            <StatTile icon={Percent} tone="ochre" label="Assumed return" value={`${data.annual_return_pct}% a year`} sub="Applied to investments only" />
           </div>
           <div className="section">
             <ChartCard title="Projected net worth" subtitle={`Projection · basis: ${data.basis}`}>

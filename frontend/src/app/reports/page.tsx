@@ -1,9 +1,11 @@
 "use client";
-import { AlertTriangle, CheckCircle2, Info, Printer, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Coins, Info, Landmark, Percent, Printer, ScrollText, TrendingUp, Wallet, XCircle } from "lucide-react";
+import { Insight } from "@/components/Insight";
+import { StatTile } from "@/components/visuals";
 import { useState } from "react";
-import { HBarChart, SERIES } from "@/components/charts";
+import { HBarChart, NetWorthChart, SERIES, WaterfallChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
-import { ChartCard, CurrencyDisplay, EmptyState, LoadingState, MiniKPI, PageHeader, Segmented, StatLine, Tabs } from "@/components/ui";
+import { ChartCard, CurrencyDisplay, EmptyState, LoadingState, PageHeader, Segmented, StatLine, Tabs } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, monthKey, pct, pctSigned, shiftMonth, titleCase } from "@/lib/format";
 import type { HistoryPoint, LoanRow, MonthSummary, Portfolio, Position, QualityCheck } from "@/lib/types";
@@ -59,7 +61,38 @@ function MonthlyReport() {
         <div className="card"><EmptyState title="No transactions in this month" /></div>
       ) : (
         <>
-          <div className="grid g-3">
+          {(() => {
+            const top = [...m.categories].sort((a, b) => b.amount - a.amount)[0];
+            const d = delta(m.expenses, prev?.expenses);
+            const mon = fmtMonth(month, true).split(" ")[0];
+            return (
+              <Insight
+                icon={ScrollText}
+                eyebrow={`${fmtMonth(month, true)} in one line`}
+                tone={m.savings < 0 ? "neg" : "teal"}
+                headline={
+                  <>
+                    In {mon} you earned <b>{inr(m.income)}</b> and kept <b className={m.savings >= 0 ? "pos" : "neg"}>{inr(m.savings)}</b>
+                    {m.savings_rate != null && <> ({pct(m.savings_rate, 0)})</>}.
+                    {" "}Spending was {inr(m.expenses)}
+                    {d != null && Math.abs(d) >= 1 ? <>, <b className={d <= 0 ? "pos" : "neg"}>{inr(Math.abs(d))} {d <= 0 ? "less" : "more"}</b> than the month before</> : null}
+                    {top ? <>, led by <b>{top.category}</b></> : null}.
+                  </>
+                }
+                facts={[
+                  m.investment > 0 && { label: "Invested", value: inr(m.investment) },
+                  m.loan_payment > 0 && { label: "Loan payments", value: inr(m.loan_payment) },
+                  m.expense_shared > 0 && { label: "Shared spending", value: inr(m.expense_shared) },
+                ]}
+              />
+            );
+          })()}
+          <div className="section">
+            <ChartCard title="Where the month's income went" subtitle="Income, then each outflow, down to what you kept">
+              <WaterfallChart month={m} loading={loading} />
+            </ChartCard>
+          </div>
+          <div className="grid g-3 section">
             <ChartCard title="Summary" subtitle={`${m.txn_count} transactions`}>
               <div className="stat-list">
                 <StatLine label="Income" value={inr(m.income)} sub={delta(m.income, prev?.income) != null ? `${inrDelta(delta(m.income, prev?.income))} vs prior` : undefined} />
@@ -96,10 +129,17 @@ function NetWorthReport() {
   return (
     <>
       <div className="grid g-3">
-        <MiniKPI label="Current net worth" value={inr(pos.data?.net_worth)} />
-        <MiniKPI label="Total assets" value={inr(pos.data?.total_assets)} />
-        <MiniKPI label="Total liabilities" value={inr(pos.data?.total_liabilities)} />
+        <StatTile icon={Wallet} tone="ink" label="Current net worth" value={inr(pos.data?.net_worth)} />
+        <StatTile icon={TrendingUp} tone="teal" label="Total assets" value={inr(pos.data?.total_assets)} />
+        <StatTile icon={Landmark} tone="neg" label="Total liabilities" value={inr(pos.data?.total_liabilities)} />
       </div>
+      {(hist.data?.length ?? 0) > 1 && (
+        <div className="section">
+          <ChartCard title="Net worth over time" subtitle="From your month-end snapshots">
+            <NetWorthChart history={hist.data} loading={hist.loading} height={260} />
+          </ChartCard>
+        </div>
+      )}
       <section className="card section">
         <DataTable
           rows={rows}
@@ -125,10 +165,10 @@ function InvestmentReport() {
   return (
     <>
       <div className="grid g-4">
-        <MiniKPI label="Invested" value={inr(data?.totals.invested)} />
-        <MiniKPI label="Current value" value={inr(data?.totals.current_value)} />
-        <MiniKPI label="Gain / loss" value={<CurrencyDisplay value={data?.totals.gain} signed colored />} />
-        <MiniKPI label="Return" value={pctSigned(data?.totals.return_pct)} />
+        <StatTile icon={Coins} tone="slate" label="Invested" value={inr(data?.totals.invested)} />
+        <StatTile icon={Wallet} tone="ink" label="Current value" value={inr(data?.totals.current_value)} />
+        <StatTile icon={TrendingUp} tone={(data?.totals.gain ?? 0) >= 0 ? "teal" : "neg"} label="Gain / loss" value={<CurrencyDisplay value={data?.totals.gain} signed colored />} />
+        <StatTile icon={Percent} tone="olive" label="Return" value={<span className={(data?.totals.return_pct ?? 0) >= 0 ? "pos" : "neg"}>{pctSigned(data?.totals.return_pct)}</span>} />
       </div>
       <section className="card section">
         <DataTable
@@ -215,9 +255,9 @@ function QualityReport() {
   return (
     <>
       <div className="grid g-3">
-        <MiniKPI label="Errors" value={<span className={items.some((i) => i.severity === "error") ? "neg" : ""}>{items.filter((i) => i.severity === "error").length}</span>} sub="Likely incorrect figures" />
-        <MiniKPI label="Warnings" value={items.filter((i) => i.severity === "warning").length} sub="Worth reviewing" />
-        <MiniKPI label="Notes" value={items.filter((i) => i.severity === "info").length} sub="Informational" />
+        <StatTile icon={XCircle} tone={items.some((i) => i.severity === "error") ? "neg" : "teal"} label="Errors" value={String(items.filter((i) => i.severity === "error").length)} sub="Likely incorrect figures" />
+        <StatTile icon={AlertTriangle} tone={items.some((i) => i.severity === "warning") ? "warn" : "teal"} label="Warnings" value={String(items.filter((i) => i.severity === "warning").length)} sub="Worth reviewing" />
+        <StatTile icon={Info} tone="slate" label="Notes" value={String(items.filter((i) => i.severity === "info").length)} sub="Informational" />
       </div>
       <section className="card section">
         <div className="card-head" style={{ paddingBottom: 10 }}>

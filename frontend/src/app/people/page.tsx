@@ -21,6 +21,8 @@ const KIND_LABEL: Record<string, string> = {
   offset: "Offset",
 };
 
+import { Insight, joinList } from "@/components/Insight";
+
 export default function PeoplePage() {
   const bal = useApi<PersonBalance[]>("/api/analytics/people");
   const people = useApi<Row[]>("/api/people");
@@ -64,6 +66,48 @@ export default function PeoplePage() {
             <button className="btn primary" onClick={() => eEd.create()}><Plus size={15} /> Record entry</button>
           </>
         }
+      />
+      <Insight
+        loading={bal.loading && !bal.data}
+        icon={Scale}
+        tone={feOverdue ? "warn" : recv - pay >= 0 ? "teal" : "neg"}
+        headline={
+          netRows.length ? (
+            <>
+              {recv - pay >= 0 ? (
+                <>
+                  On balance, people owe you <b className="pos">{inr(recv - pay)}</b>
+                </>
+              ) : (
+                <>
+                  On balance, you owe <b className="neg">{inr(pay - recv)}</b>
+                </>
+              )}
+              {netRows[0] && netRows[0].value > 0.5 && (
+                <>
+                  ; the biggest is <b>{netRows[0].label}</b> at {inr(netRows[0].value)}
+                </>
+              )}
+              .
+              {feOverdue > 0 && (
+                <>
+                  {" "}
+                  <span className="neg">
+                    {feOverdue === 1 ? "One friend's EMI share is" : `${feOverdue} friends' EMI shares are`} overdue
+                    {fe.filter((f) => f.overdue).length ? ` (${joinList(Array.from(new Set(fe.filter((f) => f.overdue).map((f) => f.person_name ?? "a friend"))).slice(0, 2))})` : ""}.
+                  </span>
+                </>
+              )}
+            </>
+          ) : bal.data ? (
+            <>Nobody owes you and you owe nobody. All square.</>
+          ) : null
+        }
+        facts={[
+          recv > 0 && { label: "Owed to you", value: inr(recv), tone: "pos" },
+          pay > 0 && { label: "You owe", value: inr(pay), tone: "neg" },
+          feLeft > 0 && { label: "Friends' EMIs to collect", value: inr(feLeft) },
+        ]}
       />
       <div className="grid g-4">
         <StatTile icon={ArrowDownLeft} tone="teal" label="Owed to you" value={inr(recv)} sub="Counted as an asset" />

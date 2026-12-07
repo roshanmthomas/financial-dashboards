@@ -1,5 +1,6 @@
 "use client";
-import { Camera, Plus, Wallet } from "lucide-react";
+import { Camera, Plus, Scale, Wallet } from "lucide-react";
+import { Insight, plural } from "@/components/Insight";
 import { useMemo, useState } from "react";
 import { NetWorthChart, SERIES, SimpleLineChart } from "@/components/charts";
 import { Ring, SegmentBar } from "@/components/visuals";
@@ -9,7 +10,15 @@ import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
 import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
-import { fmtDate, inr, sentence, todayISO } from "@/lib/format";
+import { fmtDate, inr, parseISO, pct, sentence, todayISO } from "@/lib/format";
+
+/** Days since a balance was last updated (null when never). */
+function ageDays(d: unknown) {
+  if (!d) return null;
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  return Math.round((t.getTime() - parseISO(String(d)).getTime()) / 86400000);
+}
 import type { HistoryPoint, Position, Row } from "@/lib/types";
 
 const GROUPS: { title: string; kinds: string[] }[] = [
@@ -43,6 +52,14 @@ export default function AccountsPage() {
     : [];
   const liabParts = p ? Object.entries(p.liability_breakdown).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]) : [];
   const debtPct = p && p.total_assets > 0 ? (p.total_liabilities / p.total_assets) * 100 : null;
+  const stale = live.filter((a) => {
+    const d = ageDays(a.balance_as_of);
+    return d == null || d > 30;
+  });
+  const hs = hist.data ?? [];
+  const first = hs[0];
+  const growth = first && p && hs.length > 1 ? p.net_worth - first.net_worth : null;
+  const bank = live.filter((a) => ["savings", "current", "cash", "wallet"].includes(String(a.kind)) && a.include_in_networth).reduce((s2, a) => s2 + Number(a.current_balance), 0);
 
   return (
     <>
@@ -61,6 +78,31 @@ export default function AccountsPage() {
         }
       />
 
+      <Insight
+        loading={pos.loading && !p}
+        icon={Scale}
+        tone={p && p.net_worth < 0 ? "neg" : "teal"}
+        headline={
+          p && p.total_assets > 0 ? (
+            <>
+              You own <b>{inr(p.total_assets)}</b> and owe <b className="neg">{inr(p.total_liabilities)}</b>, so your net worth is <b>{inr(p.net_worth)}</b>
+              {growth != null ? (
+                <>
+                  , {growth >= 0 ? "up" : "down"} <b className={growth >= 0 ? "pos" : "neg"}>{inr(Math.abs(growth))}</b> since your first snapshot on {fmtDate(first!.snapshot_date, true)}.
+                </>
+              ) : (
+                "."
+              )}
+            </>
+          ) : null
+        }
+        facts={[
+          bank > 0 && { label: "Cash in bank", value: inr(bank) },
+          debtPct != null && { label: "Debt vs assets", value: pct(debtPct, 0), tone: debtPct > 50 ? "neg" : debtPct > 30 ? "warn" : undefined },
+          stale.length > 0 && { label: "Balances older than 30 days", value: plural(stale.length, "account"), tone: "warn" },
+          hs.length > 0 && { label: "Snapshots", value: String(hs.length) },
+        ]}
+      />
       <div className="grid g-3">
         <ChartCard title="Assets" subtitle="Verified balances and holdings">
           <SegmentBar legend={false} height={10} parts={assetParts.map((a, i) => ({ label: a.label, value: a.value, color: i < SERIES.length ? SERIES[i] : "#a3ada6" }))} />
@@ -118,7 +160,15 @@ export default function AccountsPage() {
                   </div>
                   <div className="bal num">{inr(Number(a.current_balance), { decimals: true })}</div>
                   <div className="flex between small">
-                    <span className="muted">As of {fmtDate(a.balance_as_of as string | null)}</span>
+                    {(() => {
+                      const d = ageDays(a.balance_as_of);
+                      const old = d == null || d > 30;
+                      return (
+                        <span className={old ? "" : "muted"} style={old ? { color: "var(--warning)" } : undefined} title={old ? "Update this balance so net worth stays accurate" : undefined}>
+                          {d == null ? "Balance date not set" : d === 0 ? "Updated today" : `As of ${fmtDate(a.balance_as_of as string)}${old ? ` · ${d} days ago` : ""}`}
+                        </span>
+                      );
+                    })()}
                     <button className="link-btn small" onClick={() => setHistoryFor(a)}>
                       History
                     </button>

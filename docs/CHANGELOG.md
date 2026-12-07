@@ -1,5 +1,18 @@
 # Changelog
 
+## 29.7.0 · 2026-12-07 · Every page tells its story
+
+### A one-line story at the top of each page
+* New `Insight` banner (`frontend/src/components/Insight.tsx`): one plain-language sentence built only from the page's own recorded numbers, plus up to four fact chips. It hides when there is nothing to say and shows a skeleton while loading. Insurance is unchanged.
+* Overview: how net worth moved since the last snapshot, share of this month's income kept, overdue payments. Investments: overall return, which asset class drove it, best/weakest/largest holding. Transactions: this month's spend vs last month and the biggest category. Accounts: own vs owe and growth since the first snapshot, balances older than 30 days. Goals & Budgets: goal funding and budget pace vs days gone. Allocation: the bucket furthest from target and the rupees to fix it. Portfolio Review: leader, laggards, concentration. RDs: monthly total, first to close and its payout. Loans: share repaid, next loan to finish, debt-free month. Credit cards: utilisation vs the 30% mark, bills due. People: net position and overdue friend EMIs. Obligations: cash needed in 30 days against your bank balance. Plan: goals' monthly need vs what you put away. Forecast: projection split into new money and growth (labelled an illustration). Reports: the month in one line. Data: record count and backup age.
+
+### Readability and charts
+* KPI rows on Investments, Transactions, Cash flow, Budgets, Allocation, Portfolio Review, Plan, Forecast, Reports and Data now use the icon StatTiles from Insurance, with larger key numbers and plain labels ("Money in", "Left to spend", "What you can put away").
+* New charts: Investments "What moved your portfolio" (gain per holding), "Return by asset class" and "Next SIP debits"; Transactions "Where the money went" and "Every rupee in"; Allocation "What it takes to rebalance"; Portfolio Review "Winners and laggards" and weight bars with a 20% line; RDs "How far along each RD is" and "Where the payout comes from"; Reports monthly waterfall and net-worth chart. Goals show a progress ring; budget use has a "today" marker.
+* Asset classes read "Mutual funds / Stocks / ETFs" instead of "Mutual_fund / Etf"; account cards flag balances older than 30 days.
+* Motion: the story banner rises in with a light sweep and its chips stagger in; all of it is off under reduced motion. On phones the banner drops its icon and shows two facts.
+
+
 ## 29.6.0 · 2026-12-07 · One change updates every page
 
 ### Money moves balances

@@ -7,6 +7,7 @@ import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { Alert, ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
 import { Agenda, RankBars, Ring, StatTile, ViewToggle, useViewMode } from "@/components/visuals";
+import { Insight, joinList } from "@/components/Insight";
 import { useApi } from "@/lib/api";
 import { fmtDate, inr, pct } from "@/lib/format";
 import type { CreditSummary, Obligation, Row } from "@/lib/types";
@@ -44,6 +45,38 @@ export default function CreditCardsPage() {
             </button>
           </>
         }
+      />
+      <Insight
+        loading={cs.loading && !cs.data}
+        icon={CreditCard}
+        tone={dues.some((o) => o.status === "overdue") || t?.level === "high" ? "neg" : warn.length ? "warn" : "teal"}
+        headline={
+          t && groupsList.length ? (
+            <>
+              You are using <b className={t.level === "high" ? "neg" : undefined}>{pct(t.utilisation_pct, 0)}</b> of your {inr(t.total_limit)} credit limit
+              {t.level === "healthy" && !warn.length ? (
+                <>, comfortably under the 30% mark lenders like.</>
+              ) : warn.length ? (
+                <>
+                  {t.level === "healthy" ? ", under 30% overall, but " : "; "}
+                  {joinList(warn.map((g) => `${g.bank} is at ${pct(g.utilisation_pct, 0)}`))}.
+                </>
+              ) : (
+                "."
+              )}
+              {dues.length > 0 && (
+                <>
+                  {" "}<b>{inr(statementTotal)}</b> in card bills is due soon, the first on {fmtDate(dues[0].due_date, true)}
+                  {dues[0].status === "overdue" ? <span className="neg"> (overdue)</span> : null}.
+                </>
+              )}
+            </>
+          ) : null
+        }
+        facts={[
+          t && { label: "Available to spend", value: inr(t.available), tone: "pos" },
+          t && { label: "Cards", value: `${t.card_count} on ${t.bank_count} bank limit${t.bank_count === 1 ? "" : "s"}` },
+        ]}
       />
       <div className="grid g-4">
         <StatTile icon={CreditCard} tone="ink" label="Total credit limit" value={inr(t?.total_limit)} sub={`${t?.bank_count ?? 0} bank(s), shared limits counted once`} />

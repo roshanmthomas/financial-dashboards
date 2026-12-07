@@ -1,11 +1,13 @@
 "use client";
-import { Plus } from "lucide-react";
+import { Crosshair, Layers, PieChart as PieIcon, Plus, Scale } from "lucide-react";
+import { Insight } from "@/components/Insight";
+import { DivergingBars, StatTile } from "@/components/visuals";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AXIS, ChartTooltip, DonutChart, GRID, INK, Legend, SERIES } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
-import { Alert, ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader } from "@/components/ui";
+import { Alert, ChartCard, CurrencyDisplay, EmptyState, PageHeader } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { inr, pct } from "@/lib/format";
 import type { Row } from "@/lib/types";
@@ -20,6 +22,9 @@ export default function AllocationPage() {
   const hasTargets = rows.some((r) => r.target_pct != null);
   const raw = (bucket: string) => (targets.data ?? []).find((t) => t.bucket === bucket);
   const maxDrift = rows.reduce((m, r) => Math.max(m, Math.abs(r.drift_pct ?? 0)), 0);
+  const largest = [...rows].sort((a, b) => b.value - a.value)[0];
+  const worst = [...rows].filter((r) => r.drift_pct != null).sort((a, b) => Math.abs(b.drift_pct!) - Math.abs(a.drift_pct!))[0];
+  const offTrack = rows.filter((r) => r.drift_pct != null && Math.abs(r.drift_pct) > 5);
   const chartData = rows.map((r) => ({ label: r.label, actual: r.actual_pct ?? 0, target: r.target_pct ?? 0 }));
 
   return (
@@ -29,10 +34,45 @@ export default function AllocationPage() {
         description="Your actual allocation across tracked assets compared with the targets you set."
         actions={<button className="btn primary" onClick={() => ed.create()}><Plus size={15} /> Set target</button>}
       />
+      <Insight
+        loading={rev.loading && !rev.data}
+        icon={Scale}
+        tone={offTrack.length ? "warn" : "teal"}
+        headline={
+          largest && rev.data ? (
+            hasTargets && worst ? (
+              Math.abs(worst.drift_pct!) <= 5 ? (
+                <>Your mix is close to plan: every bucket is within <b>5 points</b> of its target. The largest is <b>{largest.label}</b> at {pct(largest.actual_pct, 0)}.</>
+              ) : (
+                <>
+                  <b>{worst.label}</b> is {pct(worst.actual_pct, 0)} of your assets, <b className="neg">{Math.abs(worst.drift_pct!).toFixed(1)} points {worst.drift_pct! > 0 ? "above" : "below"}</b> its {pct(worst.target_pct, 0)} target
+                  {worst.rebalance_amount != null && <>. Getting back on plan means {worst.rebalance_amount > 0 ? "adding" : "moving out"} about <b>{inr(Math.abs(worst.rebalance_amount))}</b></>}.
+                </>
+              )
+            ) : (
+              <>
+                <b>{largest.label}</b> is your biggest bucket at <b>{pct(largest.actual_pct, 0)}</b> of tracked assets. Set targets to see how far each bucket is from your plan.
+              </>
+            )
+          ) : null
+        }
+        facts={[
+          rev.data && { label: "Tracked assets", value: inr(rev.data.tracked_assets) },
+          hasTargets && { label: "Buckets off by more than 5 pts", value: String(offTrack.length), tone: offTrack.length ? "warn" : "pos" },
+          rows.length > 0 && { label: "Buckets", value: String(rows.length) },
+        ]}
+      />
       <div className="grid g-3">
-        <MiniKPI label="Tracked assets" value={inr(rev.data?.tracked_assets)} sub="Excludes receivables and insurance cover" />
-        <MiniKPI label="Targets total" value={rev.data?.targets_total != null ? pct(rev.data.targets_total) : "Not set"} sub={rev.data?.targets_total != null && Math.abs(rev.data.targets_total - 100) > 0.01 ? "Targets should add up to 100%" : undefined} />
-        <MiniKPI label="Largest drift" value={hasTargets ? pct(maxDrift) : "—"} sub="Percentage points from target" />
+        <StatTile icon={Layers} tone="ink" label="Tracked assets" value={inr(rev.data?.tracked_assets)} sub="Excludes receivables and insurance cover" />
+        <StatTile
+          icon={Crosshair}
+          tone={rev.data?.targets_total != null && Math.abs(rev.data.targets_total - 100) > 0.01 ? "warn" : "olive"}
+          label="Targets add up to"
+          value={rev.data?.targets_total != null ? pct(rev.data.targets_total, 0) : "Not set"}
+          sub={rev.data?.targets_total != null && Math.abs(rev.data.targets_total - 100) > 0.01 ? "Should be exactly 100%" : "Good: a complete plan"}
+          ring={rev.data?.targets_total != null ? { value: rev.data.targets_total, label: "Targets total" } : undefined}
+        />
+        <StatTile icon={PieIcon} tone={maxDrift > 5 ? "warn" : "teal"} label="Largest drift" value={hasTargets ? `${maxDrift.toFixed(1)} pts` : "—"} sub={worst && hasTargets ? `${worst.label} vs its target` : "Percentage points from target"} />
       </div>
       {!hasTargets && !rev.loading && <div className="section"><Alert tone="info">Set a target percentage for each bucket to see drift and rebalancing amounts.</Alert></div>}
       <div className="grid g-main section">
@@ -57,9 +97,23 @@ export default function AllocationPage() {
             <EmptyState title="No assets recorded" />
           )}
         </ChartCard>
-        <ChartCard title="Current allocation">
-          <DonutChart data={rows.map((r) => ({ key: r.bucket, label: r.label, value: r.value }))} centerLabel="Tracked" loading={rev.loading} />
-        </ChartCard>
+        {hasTargets ? (
+          <ChartCard title="What it takes to rebalance" subtitle="Rupees to add (right) or move out (left) to hit each target" footer={<>You do not have to sell: pointing new SIPs at the &quot;Add&quot; buckets closes the gap over time.</>}>
+            <DivergingBars
+              posLabel="Add"
+              negLabel="Trim"
+              zeroLabel="On target"
+              rows={rows
+                .filter((r) => r.rebalance_amount != null)
+                .sort((a, b) => (b.rebalance_amount ?? 0) - (a.rebalance_amount ?? 0))
+                .map((r) => ({ key: r.bucket, label: r.label, sub: `${pct(r.actual_pct, 0)} now · target ${pct(r.target_pct, 0)}`, value: r.rebalance_amount ?? 0 }))}
+            />
+          </ChartCard>
+        ) : (
+          <ChartCard title="Current allocation">
+            <DonutChart data={rows.map((r) => ({ key: r.bucket, label: r.label, value: r.value }))} centerLabel="Tracked" loading={rev.loading} />
+          </ChartCard>
+        )}
       </div>
       <section className="card section">
         <DataTable

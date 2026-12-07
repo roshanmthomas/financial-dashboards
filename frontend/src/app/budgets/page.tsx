@@ -1,11 +1,13 @@
 "use client";
-import { Flag, Plus } from "lucide-react";
+import { Flag, Gauge, Plus, Target, Wallet, PiggyBank } from "lucide-react";
+import { Insight, joinList } from "@/components/Insight";
+import { Ring, StatTile } from "@/components/visuals";
 import { useState } from "react";
 import { HBarChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
-import { ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader, ProgressIndicator, SectionTitle, StatusBadge } from "@/components/ui";
+import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, ProgressIndicator, SectionTitle, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, monthKey, pct, shiftMonth } from "@/lib/format";
 import type { MonthSummary, Row } from "@/lib/types";
@@ -30,6 +32,16 @@ export default function GoalsBudgetsPage() {
   };
   const live = (goals.data ?? []).filter((g) => !g.archived);
   const rawBudget = (id: number) => (budgetsRaw.data ?? []).find((r) => r.id === id);
+  // How far through the selected month we are: budgets are judged against this pace.
+  const today = new Date();
+  const isCurrent = month === monthKey();
+  const daysIn = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  const elapsed = isCurrent ? (today.getDate() / daysIn) * 100 : month < monthKey() ? 100 : 0;
+  const over = (b.data?.rows ?? []).filter((r) => r.remaining < -0.5);
+  const goalTarget = live.reduce((t, g) => t + Number(g.target_amount), 0);
+  const goalSaved = live.reduce((t, g) => t + Math.min(saved(g), Number(g.target_amount)), 0);
+  const goalPct = goalTarget > 0 ? (goalSaved / goalTarget) * 100 : null;
+  const util = b.data?.totals.utilisation_pct;
 
   return (
     <>
@@ -42,6 +54,41 @@ export default function GoalsBudgetsPage() {
             <button className="btn primary" onClick={() => gEd.create()}><Plus size={15} /> Add goal</button>
           </>
         }
+      />
+      <Insight
+        loading={(goals.loading || b.loading) && !goals.data}
+        icon={Target}
+        tone={over.length ? "warn" : "teal"}
+        headline={
+          live.length || b.data?.rows.length ? (
+            <>
+              {goalPct != null && (
+                <>
+                  You have saved <b>{pct(goalPct, 0)}</b> of what your {live.length === 1 ? "goal needs" : `${live.length} goals need`}
+                  {b.data?.rows.length ? ". " : "."}
+                </>
+              )}
+              {b.data?.rows.length ? (
+                over.length ? (
+                  <>
+                    <span className="neg">{joinList(over.slice(0, 3).map((r) => r.category))} {over.length === 1 ? "is" : "are"} over budget</span> for {fmtMonth(month, true)}.
+                  </>
+                ) : util != null && isCurrent ? (
+                  <>
+                    {util <= elapsed ? "Spending is on pace" : "Spending is running ahead of the month"}: <b>{pct(util, 0)}</b> of budget used with {pct(elapsed, 0)} of {fmtMonth(month, true).split(" ")[0]} gone.
+                  </>
+                ) : (
+                  <>Every budget stayed within its limit in {fmtMonth(month, true)}.</>
+                )
+              ) : null}
+            </>
+          ) : null
+        }
+        facts={[
+          goalTarget > 0 && { label: "Saved for goals", value: `${inr(goalSaved)} of ${inr(goalTarget)}` },
+          b.data && b.data.totals.budget > 0 && { label: "Budget left", value: inr(b.data.totals.remaining), tone: b.data.totals.remaining < 0 ? "neg" : "pos" },
+          ms.data && { label: "All spending this month", value: inr(ms.data.expenses) },
+        ]}
       />
       <SectionTitle title="Financial goals" eyebrow={`${live.length} active`} />
       {!goals.loading && !live.length && (
@@ -73,15 +120,15 @@ export default function GoalsBudgetsPage() {
                   <RowActions onEdit={() => gEd.edit(g)} onDelete={() => gEd.remove(g)} />
                 </div>
               </div>
-              <div className="flex between mt-2" style={{ alignItems: "baseline" }}>
-                <span className="kpi-value sm num">{inr(s)}</span>
-                <span className="muted small">of {inr(target)}</span>
+              <div className="flex between mt-2" style={{ alignItems: "center", gap: 12 }}>
+                <div>
+                  <div className="kpi-value num" style={{ fontSize: 24 }}>{inr(s)}</div>
+                  <div className="muted small">saved of {inr(target)}</div>
+                </div>
+                <Ring value={prog} tone={prog != null && prog >= 100 ? "teal" : "olive"} size={64} stroke={7} label={`${g.name} progress`} center={prog != null ? `${Math.round(Math.min(prog, 999))}%` : "—"} />
               </div>
-              <div className="mt-1">
-                <ProgressIndicator value={prog} tone={prog != null && prog >= 100 ? "teal" : "gold"} label={`${g.name} progress`} />
-              </div>
-              <div className="flex between small muted" style={{ marginTop: 6 }}>
-                <span>{pct(prog, 0)} achieved{g.linked_account_id ? " · linked account" : ""}</span>
+              <div className="flex between small muted" style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+                <span>{g.linked_account_id ? "From linked account" : "Updated by hand"}</span>
                 <span>{monthly ? `${inr(monthly)}/month needed` : s >= target ? "Goal reached" : ""}</span>
               </div>
             </div>
@@ -98,10 +145,17 @@ export default function GoalsBudgetsPage() {
         </div>
       </div>
       <div className="grid g-4 mt-1">
-        <MiniKPI label="Total budget" value={inr(b.data?.totals.budget)} />
-        <MiniKPI label="Spent (budgeted categories)" value={inr(b.data?.totals.actual)} />
-        <MiniKPI label="Remaining" value={<CurrencyDisplay value={b.data?.totals.remaining} colored />} />
-        <MiniKPI label="Utilisation" value={pct(b.data?.totals.utilisation_pct)} sub={`All expenses this month ${inr(ms.data?.expenses)}`} />
+        <StatTile icon={Wallet} tone="ink" label="Total budget" value={inr(b.data?.totals.budget)} sub={`${b.data?.rows.length ?? 0} categories`} />
+        <StatTile icon={Flag} tone="ochre" label="Spent in budgeted categories" value={inr(b.data?.totals.actual)} sub={`All expenses this month ${inr(ms.data?.expenses)}`} />
+        <StatTile icon={PiggyBank} tone={(b.data?.totals.remaining ?? 0) < 0 ? "neg" : "teal"} label="Left to spend" value={<CurrencyDisplay value={b.data?.totals.remaining} colored />} sub={over.length ? `${over.length} over limit` : "No category over its limit"} />
+        <StatTile
+          icon={Gauge}
+          tone={(util ?? 0) > 100 ? "neg" : (util ?? 0) > elapsed + 10 ? "warn" : "teal"}
+          label="Budget used"
+          value={pct(util, 0)}
+          sub={isCurrent ? `Line marks today: ${pct(elapsed, 0)} of the month gone` : undefined}
+          meter={{ value: util, label: "Share of budget used", markers: isCurrent ? [Math.round(elapsed)] : undefined }}
+        />
       </div>
       <div className="grid g-main section">
         <section className="card">
