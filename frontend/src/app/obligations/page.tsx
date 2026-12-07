@@ -1,6 +1,6 @@
 "use client";
 import { AlertOctagon, CalendarClock, CalendarRange, CircleHelp, Plus } from "lucide-react";
-import { DonutChart, SERIES, StackedBarChart } from "@/components/charts";
+import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { ObligationTable } from "@/components/domain";
@@ -14,6 +14,8 @@ import type { Obligation, Row } from "@/lib/types";
 
 const KINDS = ["Mutual fund SIP", "ETF SIP", "Loan EMI", "Insurance premium", "LIC premium", "Credit card payment", "Personal repayment"];
 
+import { Insight } from "@/components/Insight";
+
 export default function ObligationsPage() {
   const [days, setDays] = useState(60);
   const [view, setView] = useState<"list" | "calendar" | "recurring">("list");
@@ -21,6 +23,7 @@ export default function ObligationsPage() {
   const obs = useApi<Obligation[]>(`/api/obligations/upcoming?days=${Math.max(days, 100)}`);
   const recurring = useApi<Row[]>("/api/recurring-obligations");
   const ed = useResourceEditor("recurring-obligations");
+  const accounts = useApi<Row[]>("/api/accounts");
 
   const inWindow = useMemo(() => (obs.data ?? []).filter((o) => o.days_remaining <= days && (!kind || o.kind === kind)), [obs.data, days, kind]);
   const unpaid = inWindow.filter((o) => o.status !== "paid");
@@ -37,6 +40,7 @@ export default function ObligationsPage() {
     "Credit card payment": SERIES[4],
     "Personal repayment": SERIES[6],
     Rent: SERIES[7],
+    "Post Office RD": INK,
   };
   const kindColor = (k: string) => KIND_COLOR[k] ?? SERIES[(kinds.indexOf(k) + 3) % SERIES.length];
   const byMonth = useMemo(() => {
@@ -64,6 +68,55 @@ export default function ObligationsPage() {
         description="Generated from confirmed schedules: SIPs, loan EMIs, insurance and LIC premiums, credit card dues, repayment plans and your recurring bills. Estimated amounts are labelled."
         actions={<button className="btn primary" onClick={() => ed.create()}><Plus size={15} /> Add recurring obligation</button>}
       />
+      {(() => {
+        const need30 = next30.reduce((a, o) => a + o.amount, 0);
+        const overdueAmt = overdue.reduce((a, o) => a + o.amount, 0);
+        const cash = (accounts.data ?? [])
+          .filter((a) => !a.archived && ["savings", "current"].includes(String(a.kind)))
+          .reduce((a, x) => a + Number(x.current_balance), 0);
+        const nextUp = unpaid.filter((o) => o.status !== "overdue").sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+        const heaviest = [...byKind].sort((a, b) => b.value - a.value)[0];
+        return (
+          <Insight
+            loading={obs.loading && !obs.data}
+            icon={CalendarClock}
+            tone={overdue.length ? "neg" : cash > 0 && cash < need30 ? "warn" : "teal"}
+            headline={
+              obs.data ? (
+                unpaid.length ? (
+                  <>
+                    {overdue.length > 0 && (
+                      <>
+                        <span className="neg">
+                          {overdue.length === 1 ? "One payment" : `${overdue.length} payments`} ({inr(overdueAmt)}) {overdue.length === 1 ? "is" : "are"} overdue.
+                        </span>{" "}
+                      </>
+                    )}
+                    You need <b>{inr(need30)}</b> for {next30.length} payment{next30.length === 1 ? "" : "s"} in the next 30 days
+                    {cash > 0 ? (
+                      cash >= need30 + overdueAmt ? (
+                        <>, and your bank balance of {inr(cash)} covers it.</>
+                      ) : (
+                        <>
+                          , <b className="neg">{inr(need30 + overdueAmt - cash)} more</b> than your bank balance today.
+                        </>
+                      )
+                    ) : (
+                      "."
+                    )}
+                  </>
+                ) : (
+                  <>Nothing is due in the next {days} days. Enjoy the quiet.</>
+                )
+              ) : null
+            }
+            facts={[
+              nextUp && { label: "Next up", value: `${nextUp.description} · ${fmtDate(nextUp.due_date, true)}` },
+              heaviest && { label: "Biggest share", value: `${heaviest.label} · ${inr(heaviest.value)}` },
+            ]}
+          />
+        );
+      })()}
       <div className="grid g-4">
         <StatTile icon={AlertOctagon} tone={overdue.length ? "neg" : "teal"} label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} item(s)`} />
         <StatTile icon={CalendarClock} tone="ochre" label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} item(s)`} />

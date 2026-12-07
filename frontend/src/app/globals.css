@@ -2640,3 +2640,144 @@ body {
 @media (max-width: 640px) {
   .st-body .ring { display: none; }
 }
+
+/* ==========================================================================
+   v29.7 · storytelling and readability
+   Insight banner at the top of each page, larger key numbers in StatTiles,
+   and a highlight style for the important words inside a sentence.
+   ========================================================================== */
+.insight {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 18px 16px 20px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(520px 160px at 0% 0%, var(--tone-soft), transparent 75%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.insight::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--tone), var(--olive));
+  transform-origin: top;
+  animation: grow-y 0.6s var(--ease-out) backwards 0.15s;
+}
+.insight::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: sheen 1.5s var(--ease-out) 0.45s 1 backwards;
+}
+.ins-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  color: var(--tone);
+  background: var(--tone-soft);
+  animation: icon-pop 0.55s var(--ease-out) backwards 0.2s;
+}
+.ins-body { min-width: 0; flex: 1; }
+.ins-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.ins-headline {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  line-height: 1.4;
+  color: var(--navy);
+  text-wrap: pretty;
+}
+.ins-headline b,
+.ins-headline strong { color: var(--tone); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ins-headline .neg { color: var(--negative); }
+.ins-headline .pos { color: var(--positive); }
+.ins-facts {
+  list-style: none;
+  margin: 11px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ins-facts li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-soft);
+  animation: rise-in 0.4s var(--ease-out) backwards;
+}
+.ins-facts li:nth-child(1) { animation-delay: 0.3s; }
+.ins-facts li:nth-child(2) { animation-delay: 0.38s; }
+.ins-facts li:nth-child(3) { animation-delay: 0.46s; }
+.ins-facts li:nth-child(n + 4) { animation-delay: 0.54s; }
+.ins-facts strong { color: var(--navy); font-size: 13.5px; }
+.ins-facts strong.pos { color: var(--positive); }
+.ins-facts strong.neg { color: var(--negative); }
+.ins-facts strong.warn { color: var(--warning); }
+
+/* Bigger key numbers on the main tiles of a page. */
+.grid.g-4 > .stat-tile .st-value { font-size: 25px; }
+.grid.g-3 > .stat-tile .st-value { font-size: 26px; }
+
+/* Rows of small "story" cards (a fact with a short explanation). */
+.story-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.story-card {
+  padding: 13px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  animation: rise-in 0.42s var(--ease-out) backwards;
+}
+.story-card:nth-child(2) { animation-delay: 60ms; }
+.story-card:nth-child(3) { animation-delay: 120ms; }
+.story-card:nth-child(n + 4) { animation-delay: 180ms; }
+.story-card .sc-label { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+.story-card .sc-value { font-size: 20px; font-weight: 650; color: var(--navy); margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.story-card .sc-note { font-size: 12px; color: var(--text-soft); line-height: 1.45; }
+.story-card .sc-value.pos { color: var(--positive); }
+.story-card .sc-value.neg { color: var(--negative); }
+
+@media (max-width: 640px) {
+  .insight { padding: 13px 14px 13px 16px; gap: 11px; margin-bottom: 14px; }
+  .ins-icon { display: none; }
+  .ins-headline { font-size: 16.5px; line-height: 1.38; }
+  .ins-facts { gap: 6px; margin-top: 9px; }
+  .ins-facts li { font-size: 11.5px; padding: 3px 9px; display: inline-block; }
+  .ins-facts strong { font-size: 12.5px; margin-left: 5px; }
+  /* Phones: the two most useful facts only; the page below carries the rest. */
+  .ins-facts li:nth-child(n + 3) { display: none; }
+  .grid.g-4 > .stat-tile .st-value,
+  .grid.g-3 > .stat-tile .st-value { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .insight::after { display: none; }
+}
+.legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }

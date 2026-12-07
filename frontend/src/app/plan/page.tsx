@@ -1,9 +1,11 @@
 "use client";
-import { Flag } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Flag, PiggyBank, Target } from "lucide-react";
+import { Insight } from "@/components/Insight";
+import { StatTile } from "@/components/visuals";
 import Link from "next/link";
 import { useMemo } from "react";
 import { DataTable } from "@/components/DataTable";
-import { Alert, ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader, ProgressIndicator, StatLine, StatusBadge } from "@/components/ui";
+import { Alert, ChartCard, CurrencyDisplay, EmptyState, PageHeader, ProgressIndicator, StatLine, StatusBadge } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, pct } from "@/lib/format";
 import type { CashflowMonth, LoanRow, Row, SipSummary } from "@/lib/types";
@@ -52,11 +54,46 @@ export default function PlanPage() {
   return (
     <>
       <PageHeader title="Plan" description="How your goals line up against what you actually save each month. Capacity uses the average of your last complete months of real transactions." />
+      <Insight
+        loading={(goals.loading || cf.loading) && !goals.data}
+        icon={Target}
+        tone={capacity != null && totalRequired > capacity ? "warn" : "teal"}
+        eyebrow="Your plan in one line"
+        headline={
+          rows.length && capacity != null ? (
+            totalRequired <= capacity ? (
+              <>
+                Your goals need <b>{inr(totalRequired)}</b> a month and you have been putting away <b className="pos">{inr(capacity)}</b>, so every dated goal is fundable with <b>{inr(capacity - totalRequired)}</b> to spare.
+              </>
+            ) : (
+              <>
+                Your goals need <b>{inr(totalRequired)}</b> a month but you have been putting away <b>{inr(capacity)}</b>, a gap of <b className="neg">{inr(totalRequired - capacity)}</b>. Lower-priority goals are the first to slip.
+              </>
+            )
+          ) : rows.length ? (
+            <>Record a full month of income and spending to see whether your goals are fundable.</>
+          ) : goals.data ? (
+            <>Add a goal with a target date to see how much you need to set aside each month.</>
+          ) : null
+        }
+        facts={[
+          withStatus.filter((r) => r.status === "on_track" || r.status === "reached").length > 0 && { label: "On track or reached", value: `${withStatus.filter((r) => r.status === "on_track" || r.status === "reached").length} of ${rows.length}`, tone: "pos" },
+          withStatus.some((r) => r.status === "shortfall") && { label: "Short of funds", value: String(withStatus.filter((r) => r.status === "shortfall").length), tone: "warn" },
+          emis > 0 && { label: "EMIs already committed", value: `${inr(emis)}/mo` },
+        ]}
+      />
       <div className="grid g-4">
-        <MiniKPI label="Avg monthly income" value={inr(avgIncome)} sub={complete.length ? `${complete.length} complete month(s)` : "No complete months yet"} />
-        <MiniKPI label="Avg monthly spending" value={inr(avgExp)} />
-        <MiniKPI label="Saving & investing capacity" value={<CurrencyDisplay value={capacity} colored />} sub="Savings + investment contributions" />
-        <MiniKPI label="Needed for goals" value={inr(totalRequired)} sub={capacity != null ? (totalRequired <= capacity ? "Within capacity" : `Short by ${inr(totalRequired - capacity)}`) : undefined} />
+        <StatTile icon={ArrowDownCircle} tone="teal" label="Average monthly income" value={inr(avgIncome)} sub={complete.length ? `Last ${complete.length} complete month(s)` : "No complete months yet"} />
+        <StatTile icon={ArrowUpCircle} tone="ochre" label="Average monthly spending" value={inr(avgExp)} sub={avgIncome && avgExp != null ? `${pct((avgExp / avgIncome) * 100, 0)} of income` : undefined} />
+        <StatTile icon={PiggyBank} tone="olive" label="What you can put away" value={<CurrencyDisplay value={capacity} colored />} sub="Savings + investments, monthly" />
+        <StatTile
+          icon={Flag}
+          tone={capacity != null && totalRequired > capacity ? "warn" : "teal"}
+          label="Needed for goals"
+          value={inr(totalRequired)}
+          sub={capacity != null ? (totalRequired <= capacity ? "Within what you put away" : `Short by ${inr(totalRequired - capacity)}`) : undefined}
+          ring={capacity && capacity > 0 ? { value: (totalRequired / capacity) * 100, label: "Goals need this share of what you put away" } : undefined}
+        />
       </div>
       {capacity == null && <div className="section"><Alert tone="info">Record at least one full month of transactions to compare goals with your saving capacity.</Alert></div>}
       <div className="grid g-main section">

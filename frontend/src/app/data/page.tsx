@@ -1,11 +1,13 @@
 "use client";
-import { DatabaseBackup, Download, HardDrive, Plus, Upload } from "lucide-react";
+import { BadgeInfo, DatabaseBackup, Download, HardDrive, Plus, Receipt, ShieldCheck, TrendingUp, Upload } from "lucide-react";
+import { Insight } from "@/components/Insight";
+import { StatTile } from "@/components/visuals";
 import { useRef, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
-import { Alert, ChartCard, EmptyState, MiniKPI, PageHeader, StatLine, StatusBadge, Tabs } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, PageHeader, StatLine, StatusBadge, Tabs } from "@/components/ui";
 import { API_URL, api, invalidate, mutate, useApi } from "@/lib/api";
 import { titleCase } from "@/lib/format";
 import type { Row } from "@/lib/types";
@@ -25,14 +27,43 @@ export default function DataPage() {
   const [tab, setTab] = useState<"backup" | "import" | "categories" | "storage">("backup");
   const info = useApi<Info>("/api/data/info");
   const history = useApi<Row[]>("/api/data/history");
+  const backups = useApi<Backup[]>("/api/data/backups");
+  const latest = [...(backups.data ?? [])].sort((a, b) => b.modified.localeCompare(a.modified))[0];
+  const ageDays = latest ? Math.floor((Date.now() - new Date(latest.modified.replace(" ", "T")).getTime()) / 86400000) : null;
+  const records = info.data ? Object.values(info.data.counts).reduce((a, b) => a + b, 0) : 0;
   return (
     <>
       <PageHeader title="Data, Import & Settings" description="Everything stays on this computer. Backups are copies of your SQLite database; nothing is sent anywhere." />
+      <Insight
+        loading={info.loading && !info.data}
+        icon={ShieldCheck}
+        tone={ageDays == null || ageDays > 7 ? "warn" : "teal"}
+        eyebrow="Your data"
+        headline={
+          info.data ? (
+            <>
+              Kosh holds <b>{records.toLocaleString("en-IN")}</b> records on this computer, and nothing leaves it.{" "}
+              {latest ? (
+                ageDays! <= 7 ? (
+                  <>The latest backup is <b className="pos">{ageDays === 0 ? "from today" : `${ageDays} day${ageDays === 1 ? "" : "s"} old`}</b>.</>
+                ) : (
+                  <>The latest backup is <b className="neg">{ageDays} days old</b>: make a fresh one before your next import.</>
+                )
+              ) : (
+                <span className="neg">There is no backup yet. Click Back up now.</span>
+              )}
+            </>
+          ) : null
+        }
+        facts={[
+          backups.data && { label: "Backups kept", value: String(backups.data.length) },
+        ]}
+      />
       <div className="grid g-4">
-        <MiniKPI icon={HardDrive} label="Database size" value={info.data ? kb(info.data.database_size_bytes) : "—"} sub={info.data ? info.data.database_path.split(/[\\/]/).pop() : undefined} />
-        <MiniKPI label="Transactions" value={String(info.data?.counts.transactions ?? "—")} />
-        <MiniKPI label="Holdings" value={String(info.data?.counts.holdings ?? "—")} />
-        <MiniKPI label="App version" value={info.data ? `v${info.data.version}` : "—"} />
+        <StatTile icon={HardDrive} tone="ink" label="Database size" value={info.data ? kb(info.data.database_size_bytes) : "—"} sub={info.data ? info.data.database_path.split(/[\\/]/).pop() : undefined} />
+        <StatTile icon={Receipt} tone="teal" label="Transactions" value={String(info.data?.counts.transactions ?? "—")} />
+        <StatTile icon={TrendingUp} tone="olive" label="Holdings" value={String(info.data?.counts.holdings ?? "—")} />
+        <StatTile icon={BadgeInfo} tone="slate" label="App version" value={<span>{info.data ? `v${info.data.version}` : "—"}</span>} />
       </div>
       <div className="section">
         <Tabs

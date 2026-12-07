@@ -10,9 +10,12 @@ import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
 import { ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
 import { RankBars, Ring, SegmentBar, StatTile } from "@/components/visuals";
+import { Insight, plural } from "@/components/Insight";
 import { api, invalidate, mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, pct, titleCase, todayISO } from "@/lib/format";
 import type { LoanRow, Row } from "@/lib/types";
+
+const fmtMonthYear = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleString("en-IN", { month: "short", year: "numeric" });
 
 export default function LoansPage() {
   const loans = useApi<LoanRow[]>("/api/analytics/loans");
@@ -65,6 +68,31 @@ export default function LoansPage() {
             <Plus size={15} /> Add loan
           </button>
         }
+      />
+      <Insight
+        loading={loans.loading && !loans.data}
+        icon={Landmark}
+        tone={active.some((l) => l.overdue_due_dates?.length) ? "warn" : "teal"}
+        headline={
+          active.length ? (
+            <>
+              You have repaid <b>{pct(repaidPct, 0)}</b> of what you borrowed, with <b>{inr(totalOut)}</b> still to go across {plural(active.length, "loan")}.
+              {byEnd[0] && byEnd[0].end_date && (
+                <>
+                  {" "}<b>{byEnd[0].name}</b> is the next to finish ({fmtMonthYear(byEnd[0].end_date)}){byEnd[0].emi_amount && !byEnd[0].friend ? <>, freeing up <b className="pos">{inr(byEnd[0].emi_amount)}</b> a month</> : byEnd[0].friend ? <>; your friend repays that one</> : null}.
+                </>
+              )}
+              {active.some((l) => l.overdue_due_dates?.length) && <> <span className="neg">An EMI is overdue: mark it paid once it has gone out.</span></>}
+            </>
+          ) : loans.data ? (
+            <>You have no active loans. Every rupee of EMI is yours to save or invest.</>
+          ) : null
+        }
+        facts={[
+          totalEmi > 0 && { label: "EMIs each month", value: inr(totalEmi) },
+          lastEnd && lastEnd.end_date ? { label: "Debt-free by", value: fmtMonthYear(lastEnd.end_date), tone: "pos" } : null,
+          friendLeft > 0 && { label: "Friends still owe", value: inr(friendLeft) },
+        ]}
       />
       <div className="grid g-5">
         <StatTile

@@ -31,7 +31,7 @@ export function StatTile({
   tone?: Tone;
   sub?: ReactNode;
   /** 0–100 bar under the value. */
-  meter?: { value: Maybe; tone?: Tone; label: string };
+  meter?: { value: Maybe; tone?: Tone; label: string; markers?: number[] };
   /** Small ring at the right, 0–100. */
   ring?: { value: Maybe; tone?: Tone; label: string };
   badge?: ReactNode;
@@ -52,7 +52,7 @@ export function StatTile({
         </div>
         {ring && <Ring value={ring.value} tone={ring.tone ?? tone} size={52} stroke={6} label={ring.label} center={isNum(ring.value) ? `${Math.round(ring.value)}%` : "—"} />}
       </div>
-      {meter && <Meter value={meter.value} tone={meter.tone ?? tone} label={meter.label} />}
+      {meter && <Meter value={meter.value} tone={meter.tone ?? tone} label={meter.label} markers={meter.markers} />}
     </div>
   );
 }
@@ -214,10 +214,16 @@ export function DivergingBars({
   rows,
   posLabel,
   negLabel,
+  zeroLabel = "Settled",
+  format = (v: number) => inr(v),
 }: {
   rows: { key: string | number; label: ReactNode; value: number; sub?: ReactNode }[];
   posLabel: string;
   negLabel: string;
+  /** Text shown for a value of zero. */
+  zeroLabel?: string;
+  /** Formats the absolute value; the sign is added in front. */
+  format?: (v: number) => string;
 }) {
   const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
   return (
@@ -239,7 +245,7 @@ export function DivergingBars({
               <span className="db-mid" />
               {Math.abs(r.value) >= 0.5 && <span className={`db-fill ${pos ? "pos" : "neg"}`} style={pos ? { left: "50%", width: `${w}%` } : { right: "50%", width: `${w}%` }} />}
             </div>
-            <div className={`db-val num ${Math.abs(r.value) < 0.5 ? "muted" : pos ? "pos" : "neg"}`}>{Math.abs(r.value) < 0.5 ? "Settled" : `${pos ? "+" : "−"}${inr(Math.abs(r.value))}`}</div>
+            <div className={`db-val num ${Math.abs(r.value) < 0.5 ? "muted" : pos ? "pos" : "neg"}`}>{Math.abs(r.value) < 0.5 ? zeroLabel : `${pos ? "+" : "−"}${format(Math.abs(r.value))}`}</div>
           </div>
         );
       })}

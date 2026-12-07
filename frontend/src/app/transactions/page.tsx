@@ -1,18 +1,20 @@
 "use client";
-import { Plus, Receipt, SlidersHorizontal } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Landmark, PiggyBank, Plus, Receipt, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CashFlowChart, HBarChart, SavingsRateChart, StackedBarChart, WaterfallChart } from "@/components/charts";
 import { DataTable, type Column } from "@/components/DataTable";
 import { signedAmount, TxnCard, TYPE_LABEL, useNameMap } from "@/components/domain";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
+import { Insight } from "@/components/Insight";
+import { RankBars, SegmentBar, StatTile } from "@/components/visuals";
+import { SERIES } from "@/components/charts";
 import {
   ChartCard,
   CurrencyDisplay,
   DateRangePicker,
   EmptyState,
   FilterBar,
-  MiniKPI,
   PageHeader,
   SearchInput,
   StatusBadge,
@@ -49,9 +51,60 @@ export default function TransactionsPage() {
         value={tab}
         onChange={setTab}
       />
+      <CashStory />
       {tab === "list" ? <TransactionList ed={ed} /> : <CashFlow />}
       {ed.element}
     </>
+  );
+}
+
+/** One-line story for the current month: spend vs last month, biggest category, savings rate. */
+function CashStory() {
+  const cf = useApi<CashflowMonth[]>("/api/analytics/cashflow?months=12");
+  const ms = useApi<MonthSummary>(`/api/analytics/month-summary?month=${monthKey()}`);
+  const now = (cf.data ?? []).find((r) => r.month === monthKey());
+  const prev = (cf.data ?? []).find((r) => r.month === shiftMonth(monthKey(), -1));
+  const top = [...(ms.data?.categories ?? [])].sort((a, b) => b.amount - a.amount)[0];
+  const months = (cf.data ?? []).filter((r) => r.txn_count > 0 && r.month < monthKey());
+  const avgSpend = months.length ? months.reduce((s, r) => s + r.expenses, 0) / months.length : null;
+  if (!now || !now.txn_count)
+    return <Insight loading={cf.loading && !cf.data} headline={cf.data ? <>Nothing recorded for {fmtMonth(monthKey(), true)} yet. Add this month&apos;s salary and spends to see where your money goes.</> : null} tone="ink" />;
+  const diff = prev ? now.expenses - prev.expenses : null;
+  return (
+    <Insight
+      icon={Receipt}
+      tone={now.savings < 0 ? "neg" : "teal"}
+      eyebrow={`${fmtMonth(monthKey(), true)} so far`}
+      headline={
+        <>
+          You have spent <b>{inr(now.expenses)}</b> this month
+          {diff != null && prev!.expenses > 0 ? (
+            <>
+              , <b className={diff <= 0 ? "pos" : "neg"}>{inr(Math.abs(diff))} {diff <= 0 ? "less" : "more"}</b> than all of {fmtMonth(prev!.month, true).split(" ")[0]}
+            </>
+          ) : null}
+          {top && now.expenses > 0 ? (
+            top.amount / now.expenses >= 0.995 ? (
+              <>
+                . So far it is all <b>{top.category}</b>.
+              </>
+            ) : (
+              <>
+                . <b>{top.category}</b> is the biggest item at {pct((top.amount / now.expenses) * 100, 0)} of spending.
+              </>
+            )
+          ) : (
+            "."
+          )}
+        </>
+      }
+      facts={[
+        now.income > 0 && { label: "Income", value: inr(now.income), tone: "pos" },
+        { label: "Saved", value: inr(now.savings), tone: now.savings >= 0 ? "pos" : "neg" },
+        now.savings_rate != null && { label: "Savings rate", value: pct(now.savings_rate, 0) },
+        avgSpend != null && { label: `Avg monthly spend (${months.length} mo)`, value: inr(avgSpend) },
+      ]}
+    />
   );
 }
 
@@ -93,7 +146,12 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   const totals = useMemo(() => {
     const live = rows.filter((t) => t.status !== "reversed" && !t.deducted_at_source);
     const sum = (k: string) => live.filter((t) => t.txn_type === k).reduce((s, t) => s + Number(t.amount), 0);
-    return { income: sum("income"), expense: sum("expense"), investment: sum("investment"), loan: sum("loan_payment") };
+    const cats = new Map<string, number>();
+    live.filter((t) => t.txn_type === "expense").forEach((t) => cats.set(String(t.category || "Uncategorised"), (cats.get(String(t.category || "Uncategorised")) ?? 0) + Number(t.amount)));
+    const topCats = Array.from(cats.entries()).sort((a, b) => b[1] - a[1]);
+    const count = (k: string) => live.filter((t) => t.txn_type === k).length;
+    const biggest = live.filter((t) => t.txn_type === "expense").sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 4);
+    return { income: sum("income"), expense: sum("expense"), investment: sum("investment"), loan: sum("loan_payment"), topCats, count, biggest };
   }, [rows]);
 
   const cols: Column<Row>[] = [
@@ -137,11 +195,57 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   return (
     <>
       <div className="grid g-4">
-        <MiniKPI label="Income (filtered)" value={<span className="pos">{inr(totals.income)}</span>} />
-        <MiniKPI label="Expenses (filtered)" value={inr(totals.expense)} />
-        <MiniKPI label="Investments (filtered)" value={inr(totals.investment)} />
-        <MiniKPI label="Loan payments (filtered)" value={inr(totals.loan)} />
+        <StatTile icon={ArrowDownCircle} tone="teal" label="Money in" value={<span className="pos">{inr(totals.income)}</span>} sub={`${totals.count("income")} income entries`} />
+        <StatTile icon={ArrowUpCircle} tone="ochre" label="Spent" value={inr(totals.expense)} sub={totals.income > 0 ? `${pct((totals.expense / totals.income) * 100, 0)} of money in` : `${totals.count("expense")} expenses`} />
+        <StatTile icon={TrendingUp} tone="olive" label="Invested" value={inr(totals.investment)} sub={totals.income > 0 ? `${pct((totals.investment / totals.income) * 100, 0)} of money in` : `${totals.count("investment")} entries`} />
+        <StatTile icon={Landmark} tone="slate" label="Loan payments" value={inr(totals.loan)} sub={`${totals.count("loan_payment")} EMIs and repayments`} />
       </div>
+      <p className="muted small" style={{ margin: "8px 2px 0" }}>Totals follow the filters below. Transfers between your own accounts are left out.</p>
+      {(totals.income > 0 || totals.topCats.length > 0) && (
+        <div className="grid g-main section">
+          <ChartCard title="Where the money went" subtitle="Top spending categories for the rows shown">
+            {totals.topCats.length ? (
+              <RankBars rows={totals.topCats.slice(0, 6).map(([c, v], i) => ({ key: c, label: c, sub: totals.expense > 0 ? `${pct((v / totals.expense) * 100, 0)} of spending` : undefined, value: v, color: SERIES[i % SERIES.length] }))} />
+            ) : (
+              <EmptyState title="No spending in this view" compact />
+            )}
+          </ChartCard>
+          <ChartCard title="Every rupee in" subtitle="How money in was used, for the rows shown">
+            {totals.income > 0 ? (
+              <SegmentBar
+                height={16}
+                parts={[
+                  { label: "Spent", value: totals.expense, color: SERIES[1] },
+                  { label: "Invested", value: totals.investment, color: SERIES[3] },
+                  { label: "Loans", value: totals.loan, color: SERIES[2] },
+                  { label: "Left over", value: Math.max(0, totals.income - totals.expense - totals.investment - totals.loan), color: SERIES[0] },
+                ]}
+              />
+            ) : (
+              <EmptyState title="No income in this view" description="Widen the date range to include a salary." compact />
+            )}
+            {totals.income > 0 && totals.income - totals.expense - totals.investment - totals.loan < 0 && (
+              <p className="small neg" style={{ margin: "10px 0 0" }}>Outgoings are {inr(totals.expense + totals.investment + totals.loan - totals.income)} more than money in for these rows.</p>
+            )}
+            {totals.biggest.length > 0 && (
+              <div className="mt-2">
+                <div className="small muted" style={{ marginBottom: 6 }}>Biggest single spends</div>
+                <div className="stat-list">
+                  {totals.biggest.map((t) => (
+                    <div key={t.id} className="flex" style={{ justifyContent: "space-between", gap: 10, padding: "7px 0", borderBottom: "1px solid var(--border)" }}>
+                      <span style={{ minWidth: 0 }}>
+                        <span className="cell-main">{String(t.description)}</span>
+                        <span className="cell-sub" style={{ display: "block" }}>{fmtDate(String(t.txn_date), true)} · {String(t.category ?? "Uncategorised")}</span>
+                      </span>
+                      <strong className="num">{inr(Number(t.amount))}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </ChartCard>
+        </div>
+      )}
       <section className="card section">
         <FilterBar>
           <SearchInput value={q} onChange={setQ} placeholder="Search description, reference…" />
@@ -227,11 +331,18 @@ function CashFlow() {
         <span className="muted small">Savings = income − expenses − investment contributions − loan payments</span>
       </div>
       <div className="grid g-5">
-        <MiniKPI label="Income" value={<span className="pos">{inr(m?.income)}</span>} />
-        <MiniKPI label="Expenses" value={inr(m?.expenses)} sub={m ? `Personal ${inr(m.expense_personal)} · Shared ${inr(m.expense_shared)}` : undefined} />
-        <MiniKPI label="Investments" value={inr(m?.investment)} />
-        <MiniKPI label="Loan payments" value={inr(m?.loan_payment)} />
-        <MiniKPI label="Savings" value={<CurrencyDisplay value={m?.savings} colored />} sub={`Savings rate ${pct(m?.savings_rate)}`} />
+        <StatTile icon={ArrowDownCircle} tone="teal" label="Income" value={<span className="pos">{inr(m?.income)}</span>} />
+        <StatTile icon={ArrowUpCircle} tone="ochre" label="Expenses" value={inr(m?.expenses)} sub={m ? `Personal ${inr(m.expense_personal)} · Shared ${inr(m.expense_shared)}` : undefined} />
+        <StatTile icon={TrendingUp} tone="olive" label="Investments" value={inr(m?.investment)} />
+        <StatTile icon={Landmark} tone="slate" label="Loan payments" value={inr(m?.loan_payment)} />
+        <StatTile
+          icon={PiggyBank}
+          tone={(m?.savings ?? 0) < 0 ? "neg" : "teal"}
+          label="Savings"
+          value={<CurrencyDisplay value={m?.savings} colored />}
+          sub="What is left after all of the above"
+          ring={m?.savings_rate != null ? { value: Math.max(0, m.savings_rate), label: "Savings rate" } : undefined}
+        />
       </div>
       <div className="grid g-2 section">
         <ChartCard title="Monthly Cash Flow" subtitle={`Where ${fmtMonth(month, true)} income went`}>
