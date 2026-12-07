@@ -1,5 +1,23 @@
 # Changelog
 
+## 29.6.0 · 2026-12-07 · One change updates every page
+
+### Money moves balances
+* Transactions entered in the app now move the stored figures every page reads: income raises the account balance; expenses, investments and EMIs lower it (or raise the card outstanding when charged to a card); a transfer moves both accounts, or lowers the card outstanding when it pays a card. Editing, deleting or reversing a transaction undoes exactly what it applied (`backend/app/ledger.py`).
+* Safety: imported, restored and older rows never move balances, and a row dated before an account's "balance as of" date is treated as already included. Typing a new balance sets its as-of date to today.
+
+### One action, every linked figure (`backend/app/sync.py`)
+* **Card bill paid**: the dialog asks for the amount and the account it was paid from. Card outstanding, bank balance, net worth, the obligation and (as before) linked EMIs and friends' repayments all update together. Undo reverses all of it.
+* **Loan EMI**: can be marked paid straight from Upcoming obligations (same path as the Loans page); the paying account's balance now goes down too. Each EMI row names its month. The Loans page now offers the oldest unpaid EMI first, warns about missed months and can mark earlier missed EMIs paid in one go, so a paid month no longer leaves last month showing as overdue.
+* **Insurance premium**: paying (from Obligations or "Record premium") adds a premium payment, an expense in cash flow, lowers the paying account and moves the policy's next due date on. Deleting the payment puts everything back.
+* **Recurring bills** become expenses; **repayments** you make become settlements in People; **SIP and RD instalments** count as investments; **monthly netting** rows settle through the People netting.
+* Every row on Upcoming obligations has a "Mark paid" button.
+
+### Screens stay fresh
+* Other open tabs refetch after a change, and a tab refetches when you come back to it (e.g. after a change made on the phone).
+* Tests in `backend/tests/test_sync.py` make one change and check every page's figures moved together and back on undo.
+
+
 ## 29.4.0 · 2026-12-07 · Olive & teal theme, visual summaries
 
 ### Look

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 
-READ_ONLY = {"id", "created_at", "updated_at"}
+READ_ONLY = {"id", "created_at", "updated_at", "ledger_json"}
 _PY_TYPES = {
     "Integer": int,
     "Float": float,
@@ -67,7 +67,14 @@ def make_router(
     validator: Validator | None = None,
     after_write: Callable[[Session, Any], None] | None = None,
     read_only: bool = False,
+    before_update: Callable[[Session, Any, dict], None] | None = None,
+    before_commit: Callable[[Session, Any, bool], None] | None = None,
+    before_delete: Callable[[Session, Any], None] | None = None,
 ) -> APIRouter:
+    """``before_update`` sees the row before a PATCH changes it (and may adjust
+    the incoming data); ``before_commit`` runs after the change, inside the same
+    commit; ``before_delete`` runs before a DELETE. Together they keep linked
+    figures (balances, schedules) in the same transaction as the edit."""
     create_schema, update_schema = build_schemas(model)
     router = APIRouter(prefix=f"/api/{path}", tags=[path])
     order = order_by if order_by is not None else model.id
@@ -99,6 +106,9 @@ def make_router(
             validator(data, db, None)
         obj = model(**data)
         db.add(obj)
+        if before_commit:
+            db.flush()
+            before_commit(db, obj, True)
         _commit(db)
         if after_write:
             after_write(db, obj)
@@ -118,8 +128,13 @@ def make_router(
                 if col is not None and isinstance(v, str) and _py_type(col) is date:
                     merged[k] = date.fromisoformat(v)
             validator(merged, db, obj)
+        if before_update:
+            before_update(db, obj, data)
         for k, v in data.items():
             setattr(obj, k, v)
+        if before_commit:
+            db.flush()
+            before_commit(db, obj, False)
         _commit(db)
         if after_write:
             after_write(db, obj)
@@ -131,6 +146,8 @@ def make_router(
         obj = db.get(model, item_id)
         if not obj:
             raise HTTPException(404, f"{model.__name__} {item_id} not found")
+        if before_delete:
+            before_delete(db, obj)
         db.delete(obj)
         _commit(db)
         return {"deleted": item_id}

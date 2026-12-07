@@ -10,7 +10,7 @@ import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
 import { ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
 import { RankBars, Ring, SegmentBar, StatTile } from "@/components/visuals";
-import { mutate, useApi } from "@/lib/api";
+import { api, invalidate, mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, pct, titleCase, todayISO } from "@/lib/format";
 import type { LoanRow, Row } from "@/lib/types";
 
@@ -293,6 +293,13 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
   const estInterest = loan.interest_rate ? Math.round(((loan.outstanding_principal * loan.interest_rate) / 1200) * 100) / 100 : 0;
   const [date, setDate] = useState(todayISO());
   const [due, setDue] = useState(loan.next_due_date ?? "");
+  const overdue = loan.overdue_due_dates ?? [];
+  // Unpaid EMIs to choose from: missed ones first, then the next one due.
+  const dueOptions = Array.from(new Set([...overdue, ...(loan.next_due_date ? [loan.next_due_date] : [])])).sort();
+  const nextUpcoming = dueOptions.find((d) => !overdue.includes(d));
+  const [alsoEarlier, setAlsoEarlier] = useState(false);
+  const earlier = dueOptions.filter((d) => d < due);
+  const monthOf = (d: string) => new Date(`${d}T00:00:00`).toLocaleString("en-IN", { month: "short", year: "numeric" });
   const [amount, setAmount] = useState(String(loan.emi_amount));
   const [interest, setInterest] = useState(String(Math.min(estInterest, loan.emi_amount)));
   const fullyRepaid = !!loan.friend && loan.friend.monthly_share >= loan.emi_amount;
@@ -309,6 +316,18 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
     if (principal < 0) return setError("Interest cannot exceed the payment amount");
     setBusy(true);
     try {
+      // Earlier missed EMIs first, each through the same path, oldest first.
+      if (alsoEarlier) {
+        for (const d of earlier) {
+          await api(`/api/loans/${loan.id}/pay`, {
+            method: "POST",
+            json: {
+              payment_date: date, due_date: d, amount: Number(amount), principal_component: principal,
+              interest_component: Number(interest), record_transaction: record, friend_paid: false,
+            },
+          });
+        }
+      }
       await mutate(`/api/loans/${loan.id}/pay`, "POST", {
         payment_date: date,
         due_date: due || null,
@@ -318,11 +337,12 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
         record_transaction: record,
         friend_paid: friendPaid,
       });
-      toast("EMI marked paid");
+      toast(alsoEarlier && earlier.length ? `${earlier.length + 1} EMIs marked paid` : "EMI marked paid");
       onClose();
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      if (alsoEarlier) invalidate(); // show any EMIs saved before an error
       setBusy(false);
     }
   };
@@ -344,8 +364,23 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
           <input id="p-date" className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="p-due">For EMI due on</label>
-          <input id="p-due" className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          <label htmlFor="p-due">Which EMI</label>
+          {dueOptions.length ? (
+            <select id="p-due" className="input" value={due} onChange={(e) => setDue(e.target.value)}>
+              {dueOptions.map((d) => (
+                <option key={d} value={d}>
+                  {monthOf(d)} EMI · due {fmtDate(d)}{overdue.includes(d) ? " · overdue" : d === nextUpcoming ? " · next" : ""}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input id="p-due" className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          )}
+          {overdue.length > 0 && (
+            <span className="hint" style={{ color: "var(--warning)" }}>
+              {overdue.map(monthOf).join(", ")} {overdue.length === 1 ? "is" : "are"} not marked paid yet, so {overdue.length === 1 ? "it shows" : "they show"} as overdue.
+            </span>
+          )}
         </div>
         <div className="field">
           <label htmlFor="p-amt">Amount paid (₹)</label>
@@ -362,6 +397,11 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
             <strong className="num">{inr(loan.outstanding_principal - Math.max(principal, 0), { decimals: true })}</strong>.
           </span>
         </div>
+        {earlier.length > 0 && (
+          <label className="check field wide">
+            <input type="checkbox" checked={alsoEarlier} onChange={(e) => setAlsoEarlier(e.target.checked)} /> I also paid the earlier {earlier.length === 1 ? "EMI" : `${earlier.length} EMIs`} ({earlier.map(monthOf).join(", ")}): mark {earlier.length === 1 ? "it" : "them"} paid too, with the same amounts
+          </label>
+        )}
         <label className="check field wide">
           <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} /> Also record a loan-payment transaction (untick if you already entered it)
           {loan.friend ? ` · only your own part is counted as spending` : ""}

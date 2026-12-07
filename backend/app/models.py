@@ -141,6 +141,13 @@ class Transaction(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(40), default="manual")
     reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.6: balance sync (see ledger.py). ``ledger_tracked`` is set on rows
+    # entered in the app after the upgrade: their effect on account balances and
+    # card outstanding is applied, and ``ledger_json`` records exactly what was
+    # applied so an edit, delete or reversal can undo it. Imported and older rows
+    # stay untracked so balances the user typed in are never moved by history.
+    ledger_tracked: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ledger_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 # --------------------------------------------------------------------------
@@ -450,6 +457,15 @@ class PremiumPayment(TimestampMixin, Base):
     amount: Mapped[float] = mapped_column(Float)
     period_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.6: which scheduled premium this pays, the account it was paid from and
+    # the expense transaction recorded for it (so cash flow and balances follow).
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 # --------------------------------------------------------------------------
@@ -512,6 +528,18 @@ class ObligationMark(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="paid")
     paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.6: what marking it paid recorded elsewhere, so "Undo" reverses it.
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    person_entry_id: Mapped[int | None] = mapped_column(
+        ForeignKey("person_entries.id", ondelete="SET NULL"), nullable=True
+    )
+    premium_payment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("premium_payments.id", ondelete="SET NULL"), nullable=True
+    )
+    statement_before: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 # --------------------------------------------------------------------------

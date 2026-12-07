@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { CalendarClock, Check, Receipt, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { CardBillDialog } from "./CardBillDialog";
+import { CardBillDialog, PAYABLE_SOURCES } from "./CardBillDialog";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, pct, sentence } from "@/lib/format";
 import type { LoanRow, Obligation, Row } from "@/lib/types";
@@ -30,10 +30,6 @@ export function daysLabel(o: Obligation) {
 }
 
 export async function toggleObligationPaid(o: Obligation) {
-  if (o.source === "loan") {
-    toast("Mark EMIs paid from the Loans page so the outstanding principal updates.", "error");
-    return;
-  }
   await mutate("/api/obligations/mark", "POST", {
     source: o.source,
     source_id: o.source_id,
@@ -88,7 +84,8 @@ export function ObligationList({ items, loading, limit = 7, compact }: { items?:
 export function ObligationTable({ items, loading }: { items?: Obligation[]; loading?: boolean }) {
   const [bill, setBill] = useState<Obligation | null>(null);
   const markPaid = (o: Obligation) => {
-    if (o.source === "card" && o.status !== "paid" && o.linked_emis) return setBill(o);
+    // Payments that move money open a dialog for the amount and the paying account.
+    if (o.status !== "paid" && PAYABLE_SOURCES.includes(o.source)) return setBill(o);
     toggleObligationPaid(o).catch((e) => toast(e.message, "error"));
   };
   const cols: Column<Obligation & { id?: number }>[] = [
@@ -121,14 +118,11 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       key: "actions",
       header: "",
       align: "right",
-      render: (o) =>
-        o.source === "loan" ? (
-          <Link href="/loans" className="btn sm">Loans</Link>
-        ) : (
-          <button className="btn sm" onClick={() => markPaid(o)}>
-            {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
-          </button>
-        ),
+      render: (o) => (
+        <button className="btn sm" onClick={() => markPaid(o)}>
+          {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
+        </button>
+      ),
     },
   ];
   return (
@@ -154,13 +148,9 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
           </div>
           <div className="txn-amt" style={{ textAlign: "right" }}>
             <div className="num" style={{ fontWeight: 600 }}>{inr(o.amount)}</div>
-            {o.source !== "loan" ? (
-              <button className="link-btn small" onClick={() => markPaid(o)}>
-                {o.status === "paid" ? "Undo" : "Mark paid"}
-              </button>
-            ) : (
-              <Link href="/loans" className="small">Loans</Link>
-            )}
+            <button className="link-btn small" onClick={() => markPaid(o)}>
+              {o.status === "paid" ? "Undo" : "Mark paid"}
+            </button>
           </div>
         </div>
       )}

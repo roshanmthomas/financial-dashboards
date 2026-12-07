@@ -80,10 +80,32 @@ function load<T>(path: string): Promise<T> {
   return p;
 }
 
-/** Drop cached responses and make mounted hooks refetch. */
-export function invalidate() {
+function refetchAll() {
   cache.clear();
   listeners.forEach((l) => l());
+}
+
+// Other tabs of Kosh (and this tab when it comes back into view, e.g. after a
+// change made on the phone) refetch so no page keeps showing an old figure.
+const channel: BroadcastChannel | null =
+  typeof window !== "undefined" && "BroadcastChannel" in window ? new BroadcastChannel("kosh-data") : null;
+if (channel) channel.onmessage = () => refetchAll();
+if (typeof window !== "undefined") {
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 2000) refetchAll();
+  });
+}
+
+/** Drop cached responses and make mounted hooks (in every open tab) refetch. */
+export function invalidate() {
+  refetchAll();
+  try {
+    channel?.postMessage("changed");
+  } catch {
+    /* channel closed */
+  }
 }
 
 export function useApi<T>(path: string | null) {
