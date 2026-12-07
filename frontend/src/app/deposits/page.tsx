@@ -1,0 +1,171 @@
+"use client";
+import { CalendarCheck, PiggyBank, Plus, TrendingUp, Wallet } from "lucide-react";
+import { DataTable } from "@/components/DataTable";
+import { useNameMap } from "@/components/domain";
+import { useResourceEditor } from "@/components/forms";
+import { RowActions } from "@/components/RowActions";
+import { EmptyState, PageHeader, ProgressIndicator, StatusBadge } from "@/components/ui";
+import { StatTile } from "@/components/visuals";
+import { useApi } from "@/lib/api";
+import { fmtDate, inr } from "@/lib/format";
+import type { Row } from "@/lib/types";
+
+type RdRow = {
+  id: number;
+  name: string;
+  account_number: string | null;
+  monthly_amount: number;
+  day_of_month: number;
+  status: string;
+  paid_via_person_id: number | null;
+  start_date: string | null;
+  start_is_estimated: boolean;
+  months_paid: number;
+  months_left: number;
+  plan_months: number;
+  next_due: string | null;
+  paid_so_far: number;
+  accrued_value_estimate: number;
+  maturity_date: string | null;
+  maturity_value_5y: number;
+  plan_close_date: string | null;
+  plan_close_value: number | null;
+  interest_rate: number;
+  early_close_rate: number;
+  progress_pct: number | null;
+};
+type RdSummary = { rds: RdRow[]; totals: { count: number; monthly: number; paid_so_far: number; accrued_value_estimate: number; plan_value: number } };
+
+export default function DepositsPage() {
+  const s = useApi<RdSummary>("/api/analytics/rds");
+  const raw = useApi<Row[]>("/api/recurring-deposits");
+  const people = useNameMap("/api/people");
+  const ed = useResourceEditor("recurring-deposits");
+  const t = s.data?.totals;
+  const rawOf = (id: number) => (raw.data ?? []).find((r) => r.id === id);
+  const endOf = (r: RdRow) => (r.plan_close_date ? { date: r.plan_close_date, value: r.plan_close_value, label: "Close at 3 yrs" } : { date: r.maturity_date, value: r.maturity_value_5y, label: "Maturity" });
+
+  return (
+    <>
+      <PageHeader
+        title="Post Office RDs"
+        description="Give each RD's monthly amount and instalments paid; Kosh works out the start, closing date and value. Values use quarterly compounding. Net worth counts only the deposits paid so far."
+        actions={
+          <button className="btn primary" onClick={() => ed.create()}>
+            <Plus size={15} /> Add RD
+          </button>
+        }
+      />
+      <div className="grid g-4">
+        <StatTile label="Monthly instalments" value={inr(t?.monthly)} icon={CalendarCheck} sub={`${t?.count ?? 0} running RDs`} />
+        <StatTile label="Paid so far" value={inr(t?.paid_so_far)} icon={Wallet} tone="olive" sub="Counted in net worth" />
+        <StatTile label="Value today (est.)" value={inr(t?.accrued_value_estimate)} icon={TrendingUp} tone="ochre" sub="If interest at the RD rate" />
+        <StatTile label="Value at planned close" value={inr(t?.plan_value)} icon={PiggyBank} tone="plum" sub="Estimated payout" />
+      </div>
+
+      <section className="card section">
+        <DataTable<RdRow>
+          rows={s.data?.rds}
+          loading={s.loading}
+          initialSort={{ key: "monthly_amount", dir: "desc" }}
+          empty={<EmptyState icon={PiggyBank} title="No RDs yet" description="Add each Post Office RD with its monthly amount and how many instalments you have paid." action={<button className="btn sm primary" onClick={() => ed.create()}>Add RD</button>} />}
+          card={(r) => {
+            const e = endOf(r);
+            return (
+              <div>
+                <div className="flex" style={{ justifyContent: "space-between", gap: 10 }}>
+                  <div>
+                    <div className="cell-main">{r.name}</div>
+                    <div className="cell-sub">
+                      {inr(r.monthly_amount)}/month · {r.months_paid} of {r.plan_months} paid
+                      {r.paid_via_person_id ? ` · via ${people.get(r.paid_via_person_id)}` : ""}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div className="cell-main">{inr(e.value)}</div>
+                    <div className="cell-sub">{fmtDate(e.date)}</div>
+                  </div>
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <ProgressIndicator value={r.progress_pct} tone="teal" label={`${r.months_left} left`} />
+                </div>
+                <div className="flex" style={{ justifyContent: "space-between", marginTop: 6 }}>
+                  <span className="cell-sub">Paid {inr(r.paid_so_far)} · next {fmtDate(r.next_due, true)}</span>
+                  {rawOf(r.id) && <RowActions onEdit={() => ed.edit(rawOf(r.id)!)} onDelete={() => ed.remove(rawOf(r.id)!)} />}
+                </div>
+              </div>
+            );
+          }}
+          columns={[
+            {
+              key: "name",
+              header: "RD",
+              render: (r) => (
+                <div>
+                  <div className="cell-main">{r.name}</div>
+                  <div className="cell-sub">
+                    {[r.account_number, r.paid_via_person_id ? `via ${people.get(r.paid_via_person_id)}` : null, `day ${r.day_of_month}`].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+              ),
+            },
+            { key: "monthly_amount", header: "Monthly", align: "right", render: (r) => inr(r.monthly_amount) },
+            {
+              key: "progress_pct",
+              header: "Instalments",
+              render: (r) => (
+                <div style={{ minWidth: 150 }}>
+                  <ProgressIndicator value={r.progress_pct} tone="teal" label={`${r.months_paid} of ${r.plan_months}`} />
+                  <div className="cell-sub">{r.months_paid} of {r.plan_months} · {r.months_left} left</div>
+                </div>
+              ),
+            },
+            { key: "start_date", header: "Started", render: (r) => <span className="nowrap">{fmtDate(r.start_date)}{r.start_is_estimated && <div className="cell-sub">worked out</div>}</span> },
+            { key: "next_due", header: "Next", render: (r) => <span className="nowrap">{r.status === "active" ? fmtDate(r.next_due, true) : <StatusBadge label="Closed" tone="" />}</span> },
+            { key: "paid_so_far", header: "Paid so far", align: "right", render: (r) => inr(r.paid_so_far) },
+            {
+              key: "plan_close_value",
+              header: "Closes / matures",
+              align: "right",
+              sortValue: (r) => endOf(r).value,
+              render: (r) => {
+                const e = endOf(r);
+                return (
+                  <div>
+                    <div>{inr(e.value)}</div>
+                    <div className="cell-sub nowrap">
+                      {e.label} {fmtDate(e.date)}
+                    </div>
+                  </div>
+                );
+              },
+            },
+            {
+              key: "maturity_value_5y",
+              header: "If kept 5 yrs",
+              align: "right",
+              render: (r) => (
+                <div>
+                  <div>{inr(r.maturity_value_5y)}</div>
+                  <div className="cell-sub nowrap">{fmtDate(r.maturity_date)} · {r.interest_rate}%</div>
+                </div>
+              ),
+            },
+            {
+              key: "actions",
+              header: "",
+              align: "right",
+              sortable: false,
+              render: (r) => (rawOf(r.id) ? <RowActions onEdit={() => ed.edit(rawOf(r.id)!)} onDelete={() => ed.remove(rawOf(r.id)!)} /> : null),
+            },
+          ]}
+        />
+      </section>
+      <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>
+        Closing a Post Office RD before 5 years (allowed after 3) pays the savings-account rate ({s.data?.rds[0]?.early_close_rate ?? 4}%) instead of the RD rate, so
+        the 3-year figure uses that rate. Check the exact payout with the post office.
+      </p>
+      {ed.element}
+    </>
+  );
+}
