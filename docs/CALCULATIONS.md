@@ -26,6 +26,10 @@ Net worth = Total assets − Total liabilities
 
 **Asset allocation** shows tracked assets (everything above except receivables) grouped into stocks, mutual funds, ETFs, ULIPs, EPF, PPF, NPS, deposits, bank & cash, gold, bonds and other. Each holding appears in exactly one group, so nothing is counted twice.
 
+## Balance sync (29.6)
+
+Account balances and card outstanding are stored figures. A transaction entered in the app applies its effect to them once (`ledger.py`), and records what it applied so an edit, delete or reversal undoes exactly that. Imported and older rows, and rows dated before the account's `balance_as_of`, do not move balances. Card EMIs marked paid do not raise the card outstanding again (the bank already billed them). All pages read these stored figures through `analytics.position`, so net worth, Accounts, Credit cards and the Overview always agree.
+
 ## Portfolio
 
 ```

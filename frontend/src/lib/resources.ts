@@ -448,6 +448,8 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "policy_id", label: "Policy", type: "select", lookup: "insurance-policies", required: true },
           { name: "payment_date", label: "Paid on", type: "date", required: true, default: "today" },
           { name: "amount", label: "Amount (₹)", type: "money", required: true },
+          { name: "account_id", label: "Paid from account", type: "select", lookup: "accounts", hint: "Its balance goes down by this amount. The premium is added to cash flow either way." },
+          { name: "due_date", label: "Premium due on", type: "date", hint: "Leave empty to match the policy's next due date. That due date then moves on by one period." },
           { name: "period_label", label: "Period", type: "text", hint: "e.g. FY 2026-27" },
           { name: "notes", label: "Notes", type: "textarea", wide: true },
         ],

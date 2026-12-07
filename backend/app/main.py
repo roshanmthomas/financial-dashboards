@@ -11,12 +11,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, auth, data_io, obligations, quality
+from . import analytics, auth, data_io, ledger, obligations, quality, sync
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.5.0"
+APP_VERSION = "29.6.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -424,24 +424,73 @@ def ob_upcoming(days: int = Query(45, ge=1, le=400), db: Session = Depends(get_d
 
 @app.post("/api/obligations/mark")
 def ob_mark(source: str = Body(...), source_id: int = Body(...), due_date: date = Body(...),
-            status: str = Body("paid"), paid_on: date | None = Body(None), db: Session = Depends(get_db)):
+            status: str = Body("paid"), paid_on: date | None = Body(None), amount: float | None = Body(None),
+            account_id: int | None = Body(None), interest_component: float | None = Body(None),
+            db: Session = Depends(get_db)):
+    """Mark a scheduled item paid (or undo it) and record what that payment changes.
+
+    Insurance: a premium payment, an expense in cash flow, the next due date.
+    Recurring bills: an expense in cash flow. Repayments: a settlement in People.
+    Cards: use /api/credit-cards/{id}/bill-paid to also lower the outstanding.
+    With ``account_id`` the paying account's balance goes down too.
+    """
     one_of(status, ["paid", "unpaid"], "status")
-    if source == "loan":
-        raise HTTPException(400, "Use the Loans page to mark EMIs paid so the outstanding principal updates")
-    mk = db.scalar(select(m.ObligationMark).where(
-        m.ObligationMark.source == source, m.ObligationMark.source_id == source_id, m.ObligationMark.due_date == due_date))
-    if status == "unpaid":
-        if mk:
-            db.delete(mk)
+    one_of(source, ["loan", "sip", "insurance", "card", "repayment", "recurring", "rd", "netting"], "source")
+    try:
+        if source == "loan":
+            return _mark_loan(db, source_id, due_date, status, paid_on or date.today(), amount,
+                              interest_component, account_id)
+        if status == "unpaid":
+            sync.mark_unpaid(db, source, source_id, due_date)
             db.commit()
-        return {"status": "unpaid"}
-    if not mk:
-        mk = m.ObligationMark(source=source, source_id=source_id, due_date=due_date)
-        db.add(mk)
-    mk.status = "paid"
-    mk.paid_on = paid_on or date.today()
-    db.commit()
+            return {"status": "unpaid"}
+        mk = sync.mark_paid(db, source, source_id, due_date, paid_on or date.today(), amount, account_id)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     return to_dict(mk)
+
+
+def _mark_loan(db: Session, loan_id: int, due: date, status: str, paid_on: date, amount: float | None,
+               interest: float | None, account_id: int | None) -> dict:
+    """An EMI marked from Upcoming obligations: the same path as the Loans page."""
+    ln = db.get(m.Loan, loan_id)
+    if not ln:
+        raise HTTPException(404, "Loan not found")
+    if status == "unpaid":
+        p = db.scalar(select(m.LoanPayment).where(
+            m.LoanPayment.loan_id == ln.id, m.LoanPayment.due_date == due, m.LoanPayment.status == "paid"))
+        require(p is not None, "No payment is recorded for this EMI")
+        return loan_reverse(p.id, db)
+    amt = amount if amount is not None else ln.emi_amount
+    if interest is None:  # estimate from the rate; the statement figure can be entered instead
+        interest = round((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 1200, 2)
+    interest = round(min(max(interest, 0.0), amt), 2)
+    principal = round(min(amt - interest, ln.outstanding_principal or 0), 2)
+    interest = round(amt - principal, 2)
+    p = _pay_loan(db, ln, paid_on, amt, principal, interest, due, True, account_id, "Marked from Upcoming obligations")
+    db.commit()
+    return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+@app.post("/api/insurance-policies/{policy_id}/pay")
+def policy_pay(policy_id: int, due_date: date | None = Body(None), paid_on: date | None = Body(None),
+               amount: float | None = Body(None), account_id: int | None = Body(None),
+               db: Session = Depends(get_db)):
+    """Pay a premium (the next one due by default)."""
+    pol = db.get(m.InsurancePolicy, policy_id)
+    if not pol:
+        raise HTTPException(404, "Policy not found")
+    due = due_date or pol.next_due_date
+    require(due is not None, "This policy has no due date; enter the premium's due date")
+    try:
+        pp = sync.pay_premium(db, pol, due, paid_on or date.today(), amount, account_id)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return {"payment": to_dict(pp), "next_due_date": pol.next_due_date.isoformat() if pol.next_due_date else None}
 
 
 # ---------------------------------------------------------------------------
@@ -472,8 +521,7 @@ def _pay_loan(db: Session, ln: m.Loan, payment_date: date, amount: float, princi
                           txn_type="loan_payment", category="Other loan" if not ln.loan_type else f"{ln.loan_type.capitalize()} loan EMI",
                           account_id=None if on_card and not account_id else (account_id or ln.account_id),
                           card_id=ln.card_id if on_card else None, source="loan_mark_paid")
-        db.add(t)
-        db.flush()
+        ledger.record(db, t)  # lowers the paying account's balance
         txn_id = t.id
     p = m.LoanPayment(loan_id=ln.id, payment_date=payment_date, due_date=due_date, amount=amount,
                       principal_component=principal_component, interest_component=interest_component,
@@ -593,6 +641,7 @@ def card_bill_items(card_id: int, due_date: date = Query(...), db: Session = Dep
 @app.post("/api/credit-cards/{card_id}/bill-paid")
 def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | None = Body(None),
                    friend_loan_ids: list[int] = Body([]), emi_payments: list[dict] = Body([]),
+                   amount: float | None = Body(None), from_account_id: int | None = Body(None),
                    db: Session = Depends(get_db)):
     """Mark a card bill paid, plus (optionally) the EMIs on it and friends' repayments. All or nothing."""
     card = db.get(m.CreditCard, card_id)
@@ -601,13 +650,8 @@ def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | Non
     paid_on = paid_on or date.today()
     items = {i["loan_id"]: i for i in _bill_items(db, card, due_date)}
     try:
-        mk = db.scalar(select(m.ObligationMark).where(
-            m.ObligationMark.source == "card", m.ObligationMark.source_id == card_id, m.ObligationMark.due_date == due_date))
-        if not mk:
-            mk = m.ObligationMark(source="card", source_id=card_id, due_date=due_date)
-            db.add(mk)
-        mk.status = "paid"
-        mk.paid_on = paid_on
+        # With an amount: card outstanding and the paying account go down by it.
+        sync.pay_card_bill(db, card, due_date, paid_on, amount, from_account_id)
         friends_done, emis_done = [], []
         for lid in friend_loan_ids:
             it = items.get(lid)
@@ -643,9 +687,7 @@ def loan_reverse(payment_id: int, db: Session = Depends(get_db)):
     p.status = "reversed"
     p.reversed_at = m.utcnow()
     if p.transaction_id:
-        t = db.get(m.Transaction, p.transaction_id)
-        if t:
-            t.status = "reversed"
+        ledger.reverse(db, db.get(m.Transaction, p.transaction_id))
     db.commit()
     return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
 
@@ -873,8 +915,18 @@ def data_info(db: Session = Depends(get_db)):
 
 READ_ONLY_PATHS = {"loan-payments"}  # changed only via /pay and /reverse
 
+# Hooks that keep linked figures in step with an edit (same commit).
+HOOKS = {
+    "transactions": dict(before_update=sync.txn_before_update, before_commit=sync.txn_before_commit,
+                         before_delete=sync.txn_before_delete),
+    "accounts": dict(before_update=sync.account_before_update),
+    "credit-cards": dict(before_update=sync.card_before_update),
+    "premium-payments": dict(before_commit=sync.premium_before_commit, before_delete=sync.premium_before_delete),
+}
+
 for model, path, order, validator in ROUTERS:
-    app.include_router(make_router(model, path, order_by=order, validator=validator, read_only=path in READ_ONLY_PATHS))
+    app.include_router(make_router(model, path, order_by=order, validator=validator,
+                                   read_only=path in READ_ONLY_PATHS, **HOOKS.get(path, {})))
 
 
 # ---------------------------------------------------------------------------

@@ -308,8 +308,31 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
         card = cards.get(ln.card_id) if ln.card_id else None
         day = emi_day(ln, card)
         extras = loan_extras(ln, card, today)
+        # The oldest EMI not yet marked paid, looking back as far as Upcoming
+        # obligations does, so a missed month is paid before the next one and
+        # both pages agree on what is overdue.
         next_due = None
-        if ln.status == "active" and ln.emi_amount:
+        unpaid: list[date] = []
+        if ln.status == "active" and ln.emi_amount and ln.repayment_mode != "card_emi":
+            from .loan_schedule import schedule
+
+            paid_dues = {p.due_date for p in lp}
+            sched = schedule(ln, card)
+            last_emi = sched[-1] if sched else None
+            cur = month_start(today - timedelta(days=31))
+            while len(unpaid) < 24:
+                cand = clamp_day(cur.year, cur.month, day)
+                cur = add_months(cur, 1)
+                if cand < today - timedelta(days=31) or (ln.start_date and cand < ln.start_date):
+                    continue
+                if last_emi and cand > last_emi:
+                    break
+                if cand not in paid_dues:
+                    unpaid.append(cand)
+                    if cand >= today:
+                        break
+            next_due = unpaid[0] if unpaid else None
+        elif ln.status == "active" and ln.emi_amount:
             cand = clamp_day(today.year, today.month, day)
             if ln.start_date and cand < ln.start_date:
                 cand = clamp_day(ln.start_date.year, ln.start_date.month, day)
@@ -333,6 +356,7 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                 "emi_day": day,
                 "status": ln.status,
                 "next_due_date": next_due.isoformat() if next_due else None,
+                "overdue_due_dates": [d.isoformat() for d in unpaid if d < today],
                 "payments_count": len(lp),
                 "total_paid": r2(sum(p.amount for p in lp)),
                 "interest_paid": r2(sum(p.interest_component for p in lp)),

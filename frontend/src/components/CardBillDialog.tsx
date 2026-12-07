@@ -4,15 +4,50 @@ import { Modal } from "@/components/forms";
 import { toast } from "@/components/Toast";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, todayISO } from "@/lib/format";
-import type { BillItem, Obligation } from "@/lib/types";
+import type { BillItem, LoanRow, Obligation, Row } from "@/lib/types";
+
+const ACCOUNT_KEY = "myfinance.v29.payFromAccount";
+function lastAccount(): string {
+  try {
+    return localStorage.getItem(ACCOUNT_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Sources whose payment moves money that Kosh tracks (cash flow, balances, People). */
+export const PAYABLE_SOURCES = ["card", "loan", "insurance", "recurring", "repayment", "sip", "rd"];
 
 /**
- * Mark a credit card bill paid together with the EMIs on it and the friends
- * who repay those EMIs. Everything is saved in one step, or nothing is.
+ * Mark a scheduled payment paid and record the money it moved, in one step.
+ * A credit card bill also lowers the card outstanding, and can mark the EMIs on
+ * it and the friends who repay them. Everything is saved together, or nothing is.
  */
 export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () => void }) {
-  const items = useApi<BillItem[]>(`/api/credit-cards/${ob.source_id}/bill-items?due_date=${ob.due_date}`);
+  const isCard = ob.source === "card";
+  const items = useApi<BillItem[]>(isCard ? `/api/credit-cards/${ob.source_id}/bill-items?due_date=${ob.due_date}` : null);
+  const accounts = useApi<Row[]>("/api/accounts");
   const [paidOn, setPaidOn] = useState(todayISO());
+  const [amount, setAmount] = useState(String(ob.amount ?? ""));
+  const [accountId, setAccountId] = useState<string>(lastAccount);
+  // Default to the last account paid from, else the first bank account, so that
+  // a payment lowers a balance and net worth stays right.
+  useEffect(() => {
+    if (accountId || !accounts.data) return;
+    const bank = accounts.data.find((a) => !a.archived && ["savings", "current"].includes(String(a.kind)));
+    if (bank) setAccountId(String(bank.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts.data]);
+  const isLoan = ob.source === "loan";
+  const loans = useApi<LoanRow[]>(isLoan ? "/api/analytics/loans" : null);
+  const loan = (loans.data ?? []).find((l) => l.id === ob.source_id);
+  const [loanInterest, setLoanInterest] = useState("");
+  useEffect(() => {
+    if (!loan) return;
+    if (loan.account_id && !accountId) setAccountId(String(loan.account_id));
+    setLoanInterest(String(Math.min(Math.round((loan.outstanding_principal * (loan.interest_rate ?? 0)) / 12) / 100, loan.emi_amount)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loan?.id]);
   const [friends, setFriends] = useState<Record<number, boolean>>({});
   const [emis, setEmis] = useState<Record<number, boolean>>({});
   const [interest, setInterest] = useState<Record<number, string>>({});
@@ -28,11 +63,31 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
 
   const submit = async () => {
     setError(null);
+    const amt = Number(amount);
+    if (!(amt > 0)) return setError("Enter the amount paid");
     setBusy(true);
     try {
+      try {
+        localStorage.setItem(ACCOUNT_KEY, accountId);
+      } catch {
+        /* storage unavailable */
+      }
+      const account = accountId ? Number(accountId) : null;
+      if (!isCard) {
+        await mutate("/api/obligations/mark", "POST", {
+          source: ob.source, source_id: ob.source_id, due_date: ob.due_date, status: "paid",
+          paid_on: paidOn, amount: amt, account_id: account,
+          ...(isLoan ? { interest_component: Number(loanInterest || 0) } : {}),
+        });
+        toast("Marked paid");
+        onClose();
+        return;
+      }
       await mutate(`/api/credit-cards/${ob.source_id}/bill-paid`, "POST", {
         due_date: ob.due_date,
         paid_on: paidOn,
+        amount: amt,
+        from_account_id: account,
         friend_loan_ids: Object.entries(friends).filter(([, on]) => on).map(([id]) => Number(id)),
         emi_payments: Object.entries(emis)
           .filter(([, on]) => on)
@@ -48,6 +103,16 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
   };
 
   const list = items.data ?? [];
+  const liveAccounts = (accounts.data ?? []).filter((a) => !a.archived);
+  const effect = isCard
+    ? "Lowers the card outstanding"
+    : isLoan
+      ? "Lowers the loan's outstanding principal, adds the EMI to cash flow"
+    : ob.source === "sip" || ob.source === "rd"
+      ? "Adds it to this month's investments"
+    : ob.source === "repayment"
+      ? "Records the repayment in People"
+      : "Adds it to this month's cash flow";
   return (
     <Modal
       title={`Mark paid · ${ob.description}`}
@@ -55,7 +120,7 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
       footer={
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy || items.loading} onClick={submit}>{busy ? "Saving…" : "Mark paid"}</button>
+          <button className="btn primary" disabled={busy || (isCard && items.loading)} onClick={submit}>{busy ? "Saving…" : "Mark paid"}</button>
         </>
       }
     >
@@ -65,12 +130,40 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
           <input id="cb-date" className="input" type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
         </div>
         <div className="field">
-          <label>Bill due</label>
+          <label>Due</label>
           <div className="input" style={{ display: "flex", alignItems: "center" }}>{fmtDate(ob.due_date)} · {inr(ob.amount)}</div>
         </div>
+        <div className="field">
+          <label htmlFor="cb-amt">Amount paid (₹)</label>
+          <input id="cb-amt" className="input" type="number" step="0.01" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="cb-acct">Paid from</label>
+          <select id="cb-acct" className="input" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <option value="">Not from a tracked account</option>
+            {liveAccounts.map((a) => (
+              <option key={a.id} value={String(a.id)}>{String(a.name)}</option>
+            ))}
+          </select>
+        </div>
       </div>
-      {items.loading && <p className="muted small">Loading EMIs on this card…</p>}
-      {!items.loading && !list.length && <p className="muted small">No EMIs on this card fall in this bill.</p>}
+      {isLoan && (
+        <div className="field" style={{ marginTop: 8 }}>
+          <label htmlFor="cb-int">Interest in this EMI (₹)</label>
+          <input id="cb-int" className="input" type="number" step="0.01" min={0} value={loanInterest} onChange={(e) => setLoanInterest(e.target.value)} />
+          <span className="muted small">{loan?.interest_rate ? `Estimate at ${loan.interest_rate}% on ${inr(loan.outstanding_principal)}. Use the figure on your loan statement if you have it.` : "From your loan statement. The rest of the EMI lowers the principal."}</span>
+        </div>
+      )}
+      {!accountId && (
+        <p className="small" style={{ margin: "8px 0 0", color: "var(--warning)" }}>
+          No account is picked, so no balance goes down. If this money left one of your accounts, pick it so net worth stays right.
+        </p>
+      )}
+      <p className="muted small" style={{ margin: "8px 0 0" }}>
+        {effect}{accountId ? ", lowers the balance of the account it was paid from" : ""}, and updates net worth and every page that shows these figures.
+      </p>
+      {isCard && items.loading && <p className="muted small">Loading EMIs on this card…</p>}
+      {isCard && !items.loading && !list.length && <p className="muted small">No EMIs on this card fall in this bill.</p>}
       {!!list.length && (
         <>
           <h4 style={{ margin: "16px 0 0" }}>EMIs on this bill</h4>

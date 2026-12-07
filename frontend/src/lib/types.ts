@@ -154,6 +154,8 @@ export type LoanRow = {
   emi_day: number;
   status: string;
   next_due_date: string | null;
+  /** Unpaid EMIs whose date has passed (within the last month), oldest first. */
+  overdue_due_dates?: string[];
   payments_count: number;
   total_paid: number;
   interest_paid: number;

@@ -100,7 +100,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
                 continue
             if last and d > last:
                 continue
-            add("loan", ln.id, d, f"{ln.name} EMI", "Loan EMI", ln.emi_amount)
+            add("loan", ln.id, d, f"{ln.name} EMI · {d.strftime('%b %Y')}", "Loan EMI", ln.emi_amount)
             if (ln.id, d) in paid:
                 items[-1]["paid_on"] = paid[(ln.id, d)].isoformat()
 
@@ -111,6 +111,12 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         kind = "LIC premium" if p.policy_type == "lic" else "Insurance premium"
         for d in _stepped_dates(p.next_due_date, p.premium_frequency, start, end):
             add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount)
+        # Paying a premium moves next_due_date on; keep the paid one listed until
+        # its date passes so it can still be undone.
+        for mk in db.scalars(select(m.ObligationMark).where(
+                m.ObligationMark.source == "insurance", m.ObligationMark.source_id == p.id,
+                m.ObligationMark.due_date >= today, m.ObligationMark.due_date < p.next_due_date)):
+            add("insurance", p.id, mk.due_date, f"{p.name} premium", kind, mk.amount or p.premium_amount)
 
     # Credit card payments (card EMIs are paid with the bill, so they are noted, not added)
     people = {p.id: p.name for p in db.scalars(select(m.Person))}
@@ -187,6 +193,8 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         if it.get("paid_on") or (mk and mk.status == "paid"):
             status = "paid"
             it.setdefault("paid_on", mk.paid_on.isoformat() if mk and mk.paid_on else None)
+            if mk and mk.amount:
+                it["amount"] = r2(mk.amount)  # what was actually paid
         elif due < today:
             status = "overdue"
         elif due == today:
