@@ -1,0 +1,504 @@
+/** Field definitions used by the generic entry/edit forms. */
+export type Option = { value: string; label: string };
+export type Lookup = "accounts" | "people" | "card-groups" | "holdings" | "insurance-policies" | "loans";
+
+export type Field = {
+  name: string;
+  label: string;
+  type: "text" | "number" | "money" | "date" | "select" | "checkbox" | "textarea" | "day" | "percent";
+  required?: boolean;
+  options?: Option[];
+  lookup?: Lookup;
+  /** Category dropdown filtered by the transaction type in this field (or a fixed kind). */
+  category?: { kindField?: string; kind?: string };
+  hint?: string;
+  wide?: boolean;
+  showIf?: (v: Record<string, unknown>) => boolean;
+  default?: unknown;
+};
+
+export type Resource = {
+  path: string;
+  singular: string;
+  sections: { title: string; fields: Field[] }[];
+};
+
+const o = (...vals: string[]): Option[] =>
+  vals.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) }));
+
+export const POLICY_STATUSES: Option[] = [
+  { value: "active", label: "Active" },
+  { value: "lapsed", label: "Inactive · lapsed (premiums missed)" },
+  { value: "paid_up", label: "Inactive · paid-up" },
+  { value: "matured", label: "Ended · matured" },
+  { value: "surrendered", label: "Ended · surrendered" },
+];
+
+export const ACCOUNT_KINDS = o("savings", "current", "cash", "wallet", "fixed_deposit", "recurring_deposit", "epf", "ppf", "nps", "other_asset");
+export const TXN_TYPES: Option[] = [
+  { value: "income", label: "Income" },
+  { value: "expense", label: "Expense" },
+  { value: "investment", label: "Investment contribution" },
+  { value: "loan_payment", label: "Loan payment" },
+  { value: "transfer", label: "Transfer between accounts" },
+];
+export const ASSET_CLASSES: Option[] = [
+  { value: "stock", label: "Stock" },
+  { value: "etf", label: "ETF" },
+  { value: "mutual_fund", label: "Mutual fund" },
+  { value: "gold", label: "Gold" },
+  { value: "bond", label: "Bond" },
+  { value: "other", label: "Other" },
+];
+export const POLICY_TYPES: Option[] = [
+  { value: "term", label: "Term life" },
+  { value: "health", label: "Health" },
+  { value: "ulip", label: "ULIP" },
+  { value: "endowment", label: "Endowment" },
+  { value: "lic", label: "LIC policy" },
+  { value: "vehicle", label: "Vehicle" },
+  { value: "personal_accident", label: "Personal accident" },
+  { value: "other", label: "Other" },
+];
+const FREQ = o("monthly", "quarterly", "half_yearly", "annual", "single");
+
+export const RESOURCES: Record<string, Resource> = {
+  accounts: {
+    path: "accounts",
+    singular: "account",
+    sections: [
+      {
+        title: "Account",
+        fields: [
+          { name: "name", label: "Account name", type: "text", required: true },
+          { name: "kind", label: "Type", type: "select", options: ACCOUNT_KINDS, default: "savings", required: true },
+          { name: "institution", label: "Bank / institution", type: "text" },
+          { name: "account_number_last4", label: "Last 4 digits", type: "text" },
+        ],
+      },
+      {
+        title: "Balance",
+        fields: [
+          { name: "current_balance", label: "Current balance", type: "money", required: true, default: 0 },
+          { name: "balance_as_of", label: "Balance as of", type: "date", default: "today" },
+          { name: "is_emergency_fund", label: "This is my emergency fund", type: "checkbox", default: false },
+          { name: "include_in_networth", label: "Include in net worth", type: "checkbox", default: true },
+          { name: "archived", label: "Archived", type: "checkbox", default: false },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  transactions: {
+    path: "transactions",
+    singular: "transaction",
+    sections: [
+      {
+        title: "Transaction",
+        fields: [
+          { name: "txn_date", label: "Date", type: "date", required: true, default: "today" },
+          { name: "txn_type", label: "Type", type: "select", options: TXN_TYPES, required: true, default: "expense" },
+          { name: "description", label: "Description", type: "text", required: true, wide: true },
+          { name: "amount", label: "Amount (₹)", type: "money", required: true, hint: "Always positive; the type sets the direction." },
+          { name: "category", label: "Category", type: "select", category: { kindField: "txn_type" } },
+          {
+            name: "scope",
+            label: "Expense scope",
+            type: "select",
+            options: [
+              { value: "personal", label: "Personal" },
+              { value: "shared", label: "Shared / household" },
+            ],
+            default: "personal",
+            showIf: (v) => v.txn_type === "expense",
+          },
+          { name: "status", label: "Status", type: "select", options: o("cleared", "pending", "reversed"), default: "cleared" },
+        ],
+      },
+      {
+        title: "Accounts",
+        fields: [
+          { name: "account_id", label: "From / paid via account", type: "select", lookup: "accounts" },
+          {
+            name: "to_account_id",
+            label: "To account",
+            type: "select",
+            lookup: "accounts",
+            showIf: (v) => v.txn_type === "transfer",
+            hint: "Transfers are excluded from income and expenses.",
+          },
+          { name: "person_id", label: "Person (optional)", type: "select", lookup: "people" },
+          {
+            name: "deducted_at_source",
+            label: "Already deducted from salary (e.g. EPF)",
+            type: "checkbox",
+            default: false,
+            showIf: (v) => v.txn_type === "investment",
+            hint: "Kept for records but not deducted again from cash flow.",
+          },
+          { name: "reference", label: "Reference", type: "text" },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  holdings: {
+    path: "holdings",
+    singular: "holding",
+    sections: [
+      {
+        title: "Holding",
+        fields: [
+          { name: "name", label: "Name", type: "text", required: true, wide: true },
+          { name: "asset_class", label: "Asset class", type: "select", options: ASSET_CLASSES, default: "mutual_fund", required: true },
+          { name: "symbol", label: "Symbol / scheme code", type: "text" },
+          { name: "sub_category", label: "Sub-category", type: "text", hint: "e.g. Large cap, Flexi cap, Index" },
+          { name: "broker_or_amc", label: "Broker / AMC", type: "text" },
+          { name: "folio", label: "Folio / DP ID", type: "text" },
+        ],
+      },
+      {
+        title: "Value",
+        fields: [
+          { name: "units", label: "Units / quantity", type: "number" },
+          { name: "invested_amount", label: "Invested amount (₹)", type: "money", required: true, default: 0 },
+          { name: "current_price", label: "Current price / NAV (₹)", type: "number" },
+          { name: "current_value_manual", label: "Current value (₹)", type: "money", hint: "Use when you track a statement value instead of units × price." },
+          { name: "price_as_of", label: "Price as of", type: "date", default: "today" },
+          { name: "archived", label: "Archived (sold)", type: "checkbox", default: false },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  sips: {
+    path: "sips",
+    singular: "SIP",
+    sections: [
+      {
+        title: "SIP",
+        fields: [
+          { name: "name", label: "Scheme", type: "text", required: true, wide: true },
+          {
+            name: "asset_class",
+            label: "Type",
+            type: "select",
+            options: [
+              { value: "mutual_fund", label: "Mutual fund SIP" },
+              { value: "etf", label: "ETF SIP" },
+              { value: "stock", label: "Stock SIP" },
+            ],
+            default: "mutual_fund",
+          },
+          { name: "holding_id", label: "Linked holding", type: "select", lookup: "holdings" },
+          { name: "amount", label: "Instalment (₹)", type: "money", required: true },
+          { name: "frequency", label: "Frequency", type: "select", options: o("monthly", "quarterly"), default: "monthly" },
+          { name: "day_of_month", label: "Debit day", type: "day", default: 5 },
+          { name: "account_id", label: "Debit account", type: "select", lookup: "accounts" },
+          { name: "start_date", label: "Start date", type: "date" },
+          { name: "end_date", label: "End date", type: "date" },
+          { name: "active", label: "Active", type: "checkbox", default: true },
+          { name: "confirmed", label: "Schedule confirmed with AMC/broker", type: "checkbox", default: true },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  loans: {
+    path: "loans",
+    singular: "loan",
+    sections: [
+      {
+        title: "Loan",
+        fields: [
+          { name: "name", label: "Loan name", type: "text", required: true },
+          { name: "lender", label: "Lender", type: "text" },
+          { name: "loan_type", label: "Type", type: "select", options: o("home", "car", "personal", "education", "gold", "other"), default: "personal" },
+          { name: "status", label: "Status", type: "select", options: o("active", "closed"), default: "active" },
+          { name: "principal", label: "Original principal (₹)", type: "money", required: true },
+          { name: "outstanding_principal", label: "Outstanding principal (₹)", type: "money", required: true },
+          { name: "interest_rate", label: "Interest rate (% p.a.)", type: "percent" },
+          { name: "emi_amount", label: "EMI (₹)", type: "money", default: 0 },
+          { name: "emi_day", label: "EMI day", type: "day", default: 5 },
+          { name: "tenure_months", label: "Tenure (months)", type: "number" },
+          { name: "start_date", label: "Start date", type: "date" },
+          { name: "account_id", label: "EMI debit account", type: "select", lookup: "accounts" },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  people: {
+    path: "people",
+    singular: "person",
+    sections: [
+      {
+        title: "Person",
+        fields: [
+          { name: "name", label: "Name", type: "text", required: true },
+          { name: "relationship_label", label: "Relationship", type: "text" },
+          { name: "contact", label: "Contact", type: "text" },
+          { name: "archived", label: "Archived", type: "checkbox", default: false },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "person-entries": {
+    path: "person-entries",
+    singular: "entry",
+    sections: [
+      {
+        title: "Entry",
+        fields: [
+          { name: "person_id", label: "Person", type: "select", lookup: "people", required: true },
+          { name: "entry_date", label: "Date", type: "date", required: true, default: "today" },
+          {
+            name: "kind",
+            label: "Type",
+            type: "select",
+            required: true,
+            default: "lent",
+            options: [
+              { value: "lent", label: "I lent money (they owe me)" },
+              { value: "borrowed", label: "I borrowed money (I owe them)" },
+              { value: "settlement_received", label: "Settlement received from them" },
+              { value: "settlement_paid", label: "Settlement paid by me" },
+              { value: "offset", label: "Offset (cancel what we owe each other)" },
+            ],
+          },
+          { name: "amount", label: "Amount (₹)", type: "money", required: true },
+          { name: "description", label: "Description", type: "text", wide: true },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "repayment-plans": {
+    path: "repayment-plans",
+    singular: "repayment plan",
+    sections: [
+      {
+        title: "Repayment plan",
+        fields: [
+          { name: "person_id", label: "Person", type: "select", lookup: "people", required: true },
+          {
+            name: "direction",
+            label: "Direction",
+            type: "select",
+            options: [
+              { value: "receive", label: "They repay me" },
+              { value: "pay", label: "I repay them" },
+            ],
+            default: "receive",
+          },
+          { name: "instalment_amount", label: "Instalment (₹)", type: "money", required: true },
+          { name: "frequency", label: "Frequency", type: "select", options: o("monthly", "quarterly"), default: "monthly" },
+          { name: "next_due_date", label: "Next due date", type: "date" },
+          { name: "active", label: "Active", type: "checkbox", default: true },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "card-groups": {
+    path: "card-groups",
+    singular: "bank credit limit",
+    sections: [
+      {
+        title: "Bank limit",
+        fields: [
+          { name: "bank", label: "Bank", type: "text", required: true },
+          { name: "shared_limit", label: "Shared credit limit (₹)", type: "money", required: true, hint: "One limit per bank, shared by all its cards." },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "credit-cards": {
+    path: "credit-cards",
+    singular: "credit card",
+    sections: [
+      {
+        title: "Card",
+        fields: [
+          { name: "group_id", label: "Bank (shared limit)", type: "select", lookup: "card-groups", required: true },
+          { name: "name", label: "Card name", type: "text", required: true },
+          { name: "last4", label: "Last 4 digits", type: "text" },
+          { name: "network", label: "Network", type: "select", options: o("visa", "mastercard", "rupay", "amex", "diners") },
+          { name: "billing_day", label: "Statement day", type: "day" },
+          { name: "due_day", label: "Payment due day", type: "day" },
+          { name: "outstanding", label: "Current outstanding (₹)", type: "money", default: 0 },
+          { name: "statement_due", label: "Last statement amount due (₹)", type: "money" },
+          { name: "outstanding_as_of", label: "Outstanding as of", type: "date", default: "today" },
+          { name: "archived", label: "Archived", type: "checkbox", default: false },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "insurance-policies": {
+    path: "insurance-policies",
+    singular: "policy",
+    sections: [
+      {
+        title: "Policy",
+        fields: [
+          { name: "name", label: "Policy name", type: "text", required: true },
+          { name: "insurer", label: "Insurer", type: "text" },
+          { name: "policy_type", label: "Type", type: "select", options: POLICY_TYPES, default: "term", required: true },
+          { name: "policy_number", label: "Policy number", type: "text" },
+          { name: "status", label: "Status", type: "select", options: POLICY_STATUSES, default: "active", hint: "Inactive (lapsed): premiums missed. A ULIP's fund value still counts as an asset until it is surrendered." },
+          { name: "sum_assured", label: "Sum assured / cover (₹)", type: "money", hint: "Cover is never counted as an asset." },
+          { name: "nominee", label: "Nominee", type: "text" },
+        ],
+      },
+      {
+        title: "Premium & value",
+        fields: [
+          { name: "premium_amount", label: "Premium (₹)", type: "money", default: 0 },
+          { name: "premium_frequency", label: "Premium frequency", type: "select", options: FREQ, default: "annual" },
+          { name: "next_due_date", label: "Next premium due", type: "date" },
+          { name: "start_date", label: "Start date", type: "date" },
+          { name: "maturity_date", label: "Maturity date", type: "date" },
+          {
+            name: "ulip_fund_value",
+            label: "ULIP fund value (₹)",
+            type: "money",
+            showIf: (v) => v.policy_type === "ulip",
+            hint: "Only this value is counted as an asset.",
+          },
+          { name: "fund_value_as_of", label: "Fund value as of", type: "date", showIf: (v) => v.policy_type === "ulip" },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "premium-payments": {
+    path: "premium-payments",
+    singular: "premium payment",
+    sections: [
+      {
+        title: "Premium payment",
+        fields: [
+          { name: "policy_id", label: "Policy", type: "select", lookup: "insurance-policies", required: true },
+          { name: "payment_date", label: "Paid on", type: "date", required: true, default: "today" },
+          { name: "amount", label: "Amount (₹)", type: "money", required: true },
+          { name: "period_label", label: "Period", type: "text", hint: "e.g. FY 2026-27" },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  goals: {
+    path: "goals",
+    singular: "goal",
+    sections: [
+      {
+        title: "Goal",
+        fields: [
+          { name: "name", label: "Goal", type: "text", required: true },
+          { name: "priority", label: "Priority", type: "select", options: o("high", "medium", "low"), default: "medium" },
+          { name: "target_amount", label: "Target amount (₹)", type: "money", required: true },
+          { name: "current_amount", label: "Saved so far (₹)", type: "money", default: 0 },
+          { name: "target_date", label: "Target date", type: "date" },
+          { name: "linked_account_id", label: "Linked account", type: "select", lookup: "accounts", hint: "When linked, progress uses this account's balance." },
+          { name: "archived", label: "Archived", type: "checkbox", default: false },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  budgets: {
+    path: "budgets",
+    singular: "budget",
+    sections: [
+      {
+        title: "Budget",
+        fields: [
+          { name: "category", label: "Expense category", type: "select", category: { kind: "expense" }, required: true },
+          {
+            name: "scope",
+            label: "Applies to",
+            type: "select",
+            options: [
+              { value: "all", label: "All expenses" },
+              { value: "personal", label: "Personal only" },
+              { value: "shared", label: "Shared only" },
+            ],
+            default: "all",
+          },
+          { name: "monthly_amount", label: "Monthly budget (₹)", type: "money", required: true },
+          { name: "active", label: "Active", type: "checkbox", default: true },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  "recurring-obligations": {
+    path: "recurring-obligations",
+    singular: "recurring obligation",
+    sections: [
+      {
+        title: "Obligation",
+        fields: [
+          { name: "name", label: "Description", type: "text", required: true, wide: true },
+          { name: "kind", label: "Kind", type: "select", options: o("lic", "rent", "school_fees", "subscription", "tax", "utility", "other"), default: "other" },
+          { name: "amount", label: "Amount (₹)", type: "money", required: true },
+          { name: "frequency", label: "Frequency", type: "select", options: FREQ, default: "monthly" },
+          { name: "next_due_date", label: "Next due date", type: "date", required: true },
+          { name: "confirmed", label: "Confirmed schedule", type: "checkbox", default: true },
+          { name: "is_estimate", label: "Amount is an estimate", type: "checkbox", default: false },
+          { name: "active", label: "Active", type: "checkbox", default: true },
+          { name: "notes", label: "Notes", type: "textarea", wide: true },
+        ],
+      },
+    ],
+  },
+  categories: {
+    path: "categories",
+    singular: "category",
+    sections: [
+      {
+        title: "Category",
+        fields: [
+          { name: "name", label: "Name", type: "text", required: true },
+          { name: "kind", label: "Type", type: "select", options: TXN_TYPES, required: true, default: "expense" },
+          { name: "archived", label: "Archived", type: "checkbox", default: false },
+        ],
+      },
+    ],
+  },
+  "allocation-targets": {
+    path: "allocation-targets",
+    singular: "allocation target",
+    sections: [
+      {
+        title: "Target",
+        fields: [
+          {
+            name: "bucket",
+            label: "Bucket",
+            type: "select",
+            required: true,
+            options: [
+              { value: "stocks", label: "Stocks" },
+              { value: "mutual_funds", label: "Mutual funds" },
+              { value: "etfs", label: "ETFs" },
+              { value: "ulips", label: "ULIPs" },
+              { value: "epf", label: "EPF" },
+              { value: "ppf", label: "PPF" },
+              { value: "nps", label: "NPS" },
+              { value: "deposits", label: "Fixed & recurring deposits" },
+              { value: "bank", label: "Bank & cash balances" },
+              { value: "gold", label: "Gold" },
+              { value: "bonds", label: "Bonds" },
+              { value: "other", label: "Other investments" },
+            ],
+          },
+          { name: "target_pct", label: "Target %", type: "percent", required: true },
+        ],
+      },
+    ],
+  },
+};

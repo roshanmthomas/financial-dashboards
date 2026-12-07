@@ -1,0 +1,242 @@
+"use client";
+import { Camera, Plus, Wallet } from "lucide-react";
+import { useMemo, useState } from "react";
+import { NetWorthChart, SimpleLineChart } from "@/components/charts";
+import { DataTable } from "@/components/DataTable";
+import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms";
+import { RowActions } from "@/components/RowActions";
+import { toast } from "@/components/Toast";
+import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { mutate, useApi } from "@/lib/api";
+import { fmtDate, inr, sentence, todayISO } from "@/lib/format";
+import type { HistoryPoint, Position, Row } from "@/lib/types";
+
+const GROUPS: { title: string; kinds: string[] }[] = [
+  { title: "Bank & cash", kinds: ["savings", "current", "cash", "wallet"] },
+  { title: "Deposits & retirement", kinds: ["fixed_deposit", "recurring_deposit", "epf", "ppf", "nps"] },
+  { title: "Other assets", kinds: ["other_asset"] },
+];
+
+const LIAB_LABEL: Record<string, string> = { loans: "Loans outstanding", credit_cards: "Credit card balances", payables: "Owed to people", overdrafts: "Overdrafts" };
+
+export default function AccountsPage() {
+  const accounts = useApi<Row[]>("/api/accounts");
+  const pos = useApi<Position>("/api/analytics/position");
+  const hist = useApi<HistoryPoint[]>("/api/analytics/networth-history");
+  const snaps = useApi<Row[]>("/api/networth-snapshots");
+  const ed = useResourceEditor("accounts");
+  const [capture, setCapture] = useState(false);
+  const [historyFor, setHistoryFor] = useState<Row | null>(null);
+  const [delSnap, setDelSnap] = useState<Row | null>(null);
+  const p = pos.data;
+  const live = (accounts.data ?? []).filter((a) => !a.archived);
+  const archived = (accounts.data ?? []).filter((a) => a.archived);
+
+  return (
+    <>
+      <PageHeader
+        title="Accounts & Net Worth"
+        description="Keep balances current, then capture a month-end snapshot to build your net-worth history."
+        actions={
+          <>
+            <button className="btn" onClick={() => setCapture(true)}>
+              <Camera size={15} /> Capture snapshot
+            </button>
+            <button className="btn primary" onClick={() => ed.create()}>
+              <Plus size={15} /> Add account
+            </button>
+          </>
+        }
+      />
+
+      <div className="grid g-3">
+        <ChartCard title="Assets" subtitle="Verified balances and holdings">
+          <div className="stat-list">
+            {p &&
+              Object.entries(p.asset_breakdown)
+                .filter(([, v]) => v > 0)
+                .sort((a, b) => b[1] - a[1])
+                .map(([k, v]) => <StatLine key={k} label={p.allocation.find((a) => a.key === k)?.label ?? sentence(k)} value={inr(v)} />)}
+            {p && p.receivables > 0 && <StatLine label="Receivables" value={inr(p.receivables)} />}
+            <StatLine total label="Total assets" value={inr(p?.total_assets)} />
+          </div>
+        </ChartCard>
+        <ChartCard title="Liabilities" subtitle="What you owe today">
+          <div className="stat-list">
+            {p && Object.entries(p.liability_breakdown).map(([k, v]) => <StatLine key={k} label={LIAB_LABEL[k] ?? sentence(k)} value={inr(v)} />)}
+            {p && !Object.keys(p.liability_breakdown).length && <p className="muted small">No liabilities recorded.</p>}
+            <StatLine total label="Total liabilities" value={inr(p?.total_liabilities)} />
+          </div>
+        </ChartCard>
+        <ChartCard title="Net Worth" subtitle="Total assets − total liabilities">
+          <div className="kpi-value" style={{ fontSize: 30 }}>
+            <CurrencyDisplay value={p?.net_worth} />
+          </div>
+          <div className="stat-list mt-2">
+            <StatLine label="Total assets" value={inr(p?.total_assets)} />
+            <StatLine label="Less: total liabilities" value={`− ${inr(p?.total_liabilities)}`} />
+          </div>
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Insurance cover is never counted. Only ULIP fund values are included as assets.
+          </p>
+        </ChartCard>
+      </div>
+
+      {GROUPS.map((g) => {
+        const list = live.filter((a) => g.kinds.includes(String(a.kind)));
+        if (!list.length) return null;
+        const total = list.filter((a) => a.include_in_networth).reduce((s, a) => s + Number(a.current_balance), 0);
+        return (
+          <div key={g.title}>
+            <SectionTitle title={g.title} action={<span className="num soft">{inr(total)}</span>} />
+            <div className="grid g-4">
+              {list.map((a) => (
+                <div className="card account-card" key={a.id}>
+                  <div className="top">
+                    <span className="eyebrow">{sentence(String(a.kind))}</span>
+                    <RowActions onEdit={() => ed.edit(a)} onDelete={() => ed.remove(a)} />
+                  </div>
+                  <div className="cell-main">{String(a.name)}</div>
+                  <div className="cell-sub">
+                    {[a.institution, a.account_number_last4 ? `•••• ${a.account_number_last4}` : null].filter(Boolean).join(" · ") || "—"}
+                  </div>
+                  <div className="bal num">{inr(Number(a.current_balance), { decimals: true })}</div>
+                  <div className="flex between small">
+                    <span className="muted">As of {fmtDate(a.balance_as_of as string | null)}</span>
+                    <button className="link-btn small" onClick={() => setHistoryFor(a)}>
+                      History
+                    </button>
+                  </div>
+                  <div className="flex wrap" style={{ gap: 4, marginTop: 4 }}>
+                    {!!a.is_emergency_fund && <StatusBadge label="Emergency fund" tone="gold" />}
+                    {!a.include_in_networth && <StatusBadge label="Excluded from net worth" tone="" />}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {!accounts.loading && !live.length && (
+        <div className="card section">
+          <EmptyState icon={Wallet} title="No accounts yet" description="Add bank accounts, deposits, EPF, PPF or NPS to start tracking your net worth." action={<button className="btn primary sm" onClick={() => ed.create()}>Add account</button>} />
+        </div>
+      )}
+      {!!archived.length && (
+        <p className="muted small mt-2">
+          {archived.length} archived account(s) are hidden and excluded from totals:{" "}
+          {archived.map((a, i) => (
+            <span key={a.id}>
+              {i > 0 && ", "}
+              <button className="link-btn small" onClick={() => ed.edit(a)}>{String(a.name)}</button>
+            </span>
+          ))}
+        </p>
+      )}
+
+      <div className="grid g-main section">
+        <ChartCard title="Net Worth Trend" subtitle="From captured month-end snapshots only">
+          <NetWorthChart history={hist.data} loading={hist.loading} />
+        </ChartCard>
+        <ChartCard title="Snapshots" subtitle="Recorded positions (latest per month is charted)">
+          <DataTable
+            rows={snaps.data}
+            loading={snaps.loading}
+            pageSize={8}
+            dense
+            empty={<EmptyState title="No snapshots yet" description="Capture one at the end of each month." compact />}
+            columns={[
+              { key: "snapshot_date", header: "Date", render: (s) => fmtDate(String(s.snapshot_date)) },
+              { key: "net_worth", header: "Net worth", align: "right", render: (s) => inr(Number(s.net_worth)) },
+              { key: "actions", header: "", align: "right", render: (s) => <RowActions onDelete={() => setDelSnap(s)} /> },
+            ]}
+          />
+        </ChartCard>
+      </div>
+
+      {ed.element}
+      {capture && <CaptureDialog onClose={() => setCapture(false)} />}
+      {historyFor && <AccountHistory account={historyFor} onClose={() => setHistoryFor(null)} />}
+      {delSnap && (
+        <ConfirmationDialog
+          title="Delete snapshot?"
+          danger
+          confirmLabel="Delete"
+          message={<>The snapshot dated <strong>{fmtDate(String(delSnap.snapshot_date))}</strong> will be removed from your history. Account balances are not affected.</>}
+          onConfirm={async () => {
+            await mutate(`/api/networth-snapshots/${delSnap.id}`, "DELETE");
+            toast("Snapshot deleted");
+          }}
+          onClose={() => setDelSnap(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function CaptureDialog({ onClose }: { onClose: () => void }) {
+  const [date, setDate] = useState(todayISO());
+  const [exists, setExists] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (overwrite: boolean) => {
+    setBusy(true);
+    try {
+      const r = await mutate<{ status: string }>("/api/snapshots/capture", "POST", { snapshot_date: date, overwrite });
+      if (r.status === "exists") setExists(true);
+      else {
+        toast(r.status === "updated" ? "Snapshot replaced" : "Snapshot captured");
+        onClose();
+      }
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title="Capture net-worth snapshot"
+      size="sm"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          {exists ? (
+            <button className="btn danger" disabled={busy} onClick={() => run(true)}>Replace existing snapshot</button>
+          ) : (
+            <button className="btn primary" disabled={busy} onClick={() => run(false)}>Capture</button>
+          )}
+        </>
+      }
+    >
+      <p style={{ marginTop: 0 }}>Saves current totals and every account balance under the chosen date. Use the last day of the month for month-end snapshots.</p>
+      <div className="field">
+        <label htmlFor="snap-date">Snapshot date</label>
+        <input id="snap-date" className="input" type="date" value={date} onChange={(e) => { setDate(e.target.value); setExists(false); }} />
+      </div>
+      {exists && <p className="neg small">A snapshot already exists for this date. Replacing it overwrites the stored totals with today&apos;s figures.</p>}
+    </Modal>
+  );
+}
+
+function AccountHistory({ account, onClose }: { account: Row; onClose: () => void }) {
+  const { data } = useApi<Row[]>(`/api/accounts/${account.id}/history`);
+  const rows = useMemo(() => (data ?? []).map((r) => ({ date: String(r.snapshot_date), balance: Number(r.balance) })), [data]);
+  return (
+    <Modal title={`${account.name} · balance history`} onClose={onClose}>
+      <SimpleLineChart data={rows} xKey="date" yKey="balance" name="Balance" xFormatter={(d) => fmtDate(d, true)} emptyDescription="Balances are recorded each time you capture a net-worth snapshot." />
+      <div className="mt-2">
+        <DataTable
+          rows={[...(data ?? [])].reverse()}
+          dense
+          pageSize={10}
+          empty={<EmptyState title="No snapshots for this account yet" compact />}
+          columns={[
+            { key: "snapshot_date", header: "Date", render: (r) => fmtDate(String(r.snapshot_date)) },
+            { key: "balance", header: "Balance", align: "right", render: (r) => inr(Number(r.balance), { decimals: true }) },
+          ]}
+        />
+      </div>
+    </Modal>
+  );
+}
