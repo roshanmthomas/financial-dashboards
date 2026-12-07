@@ -1,4 +1,5 @@
 "use client";
+import { CountUp } from "@/lib/motion";
 import Link from "next/link";
 import {
   ArrowDownCircle,
@@ -70,7 +71,9 @@ export default function OverviewPage() {
           {loading ? (
             <div className="skeleton" style={{ height: 44, width: 260, opacity: 0.25 }} />
           ) : (
-            <div className="hero-value num" title={inr(k?.net_worth.value, { decimals: true })}>{inr(k?.net_worth.value)}</div>
+            <div className="hero-value num" title={inr(k?.net_worth.value, { decimals: true })}>
+              <CountUp>{inr(k?.net_worth.value)}</CountUp>
+            </div>
           )}
           <div className="hero-sub">
             {k?.net_worth.comparison ? <TrendIndicator comparison={k.net_worth.comparison} showAmount /> : null}
@@ -99,7 +102,7 @@ export default function OverviewPage() {
                 <Icon size={15} aria-hidden />
                 <span>{label}</span>
               </div>
-              <div className="hero-stat-value num">{loading ? "…" : inr(kpi?.value)}</div>
+              <div className="hero-stat-value num">{loading ? "…" : <CountUp>{inr(kpi?.value)}</CountUp>}</div>
               {kpi?.comparison ? <TrendIndicator comparison={kpi.comparison} lowerIsBetter={lower} /> : <span className="hero-stat-note">No earlier snapshot</span>}
             </div>
           ))}

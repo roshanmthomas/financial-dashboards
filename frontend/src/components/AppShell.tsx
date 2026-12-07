@@ -228,7 +228,7 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open navigation">
         <Menu size={18} />
       </button>
-      <div className="header-title">
+      <div className="header-title" key={page.href}>
         <h1>{page.label}</h1>
         <p>{page.description}</p>
       </div>
@@ -286,7 +286,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="scrim" onClick={() => setMobileOpen(false)} />
       <div className="main">
         <AppHeader onMenu={() => setMobileOpen(true)} />
-        <main className="content">{children}</main>
+        <main className="content">
+          {/* Keyed by route so each page plays its entrance (see "motion" in globals.css). */}
+          <div className="page-anim" key={pathname}>
+            {children}
+          </div>
+        </main>
       </div>
       <BottomNav onMore={() => setMobileOpen(true)} onAdd={() => setAdding(true)} />
       {adding && <QuickAdd onClose={() => setAdding(false)} />}

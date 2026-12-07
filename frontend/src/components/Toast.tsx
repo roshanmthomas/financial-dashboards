@@ -20,14 +20,21 @@ export function Toaster() {
       listeners = listeners.filter((x) => x !== l);
     };
   }, []);
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     if (!msg) return;
-    const t = setTimeout(() => setMsg(null), msg.tone === "error" ? 6000 : 3000);
-    return () => clearTimeout(t);
+    setLeaving(false);
+    const life = msg.tone === "error" ? 6000 : 3000;
+    const t1 = setTimeout(() => setLeaving(true), life - 200);
+    const t2 = setTimeout(() => setMsg(null), life);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [msg]);
   if (!msg) return null;
   return (
-    <div className={`toast ${msg.tone === "error" ? "error" : ""}`} role="status" aria-live="polite">
+    <div key={msg.id} className={`toast ${msg.tone === "error" ? "error" : ""} ${leaving ? "leaving" : ""}`} role="status" aria-live="polite">
       {msg.text}
     </div>
   );

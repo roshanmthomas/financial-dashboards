@@ -5,6 +5,7 @@ import { mutate, useApi } from "@/lib/api";
 import { todayISO } from "@/lib/format";
 import type { Row } from "@/lib/types";
 import { toast } from "./Toast";
+import { useClosing, useSwipeDown } from "@/lib/motion";
 
 type Kind = "expense" | "income" | "investment" | "transfer";
 const KINDS: { value: Kind; label: string; icon: typeof ArrowUpRight }[] = [
@@ -33,15 +34,21 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
 
+  const { closing, close } = useClosing(onClose);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const swipe = useSwipeDown(sheetRef, onClose);
+
   useEffect(() => {
-    amountRef.current?.focus();
+    amountRef.current?.focus({ preventScroll: true });
     try {
       const last = window.localStorage.getItem(LS_LAST_ACCOUNT);
       if (last) setAccount(last);
     } catch {
       /* ignore */
     }
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -49,7 +56,7 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, [close]);
 
   // Most-used categories first, from your own history.
   const chips = useMemo(() => {
@@ -93,7 +100,7 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
         setDescription("");
         setCategory(null);
         amountRef.current?.focus();
-      } else onClose();
+      } else close();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -102,12 +109,12 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label="Quick add">
-        <div className="sheet-grip" aria-hidden />
-        <div className="sheet-head">
+    <div className={`sheet-backdrop ${closing ? "closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label="Quick add" ref={sheetRef}>
+        <div className="sheet-grip" aria-hidden {...swipe} />
+        <div className="sheet-head" {...swipe}>
           <h3>Quick add</h3>
-          <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">
+          <button className="btn ghost icon sm" onClick={close} aria-label="Close">
             <X size={18} />
           </button>
         </div>
