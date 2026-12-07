@@ -156,3 +156,65 @@ export function useSwipeDown(ref: RefObject<HTMLElement | null>, onDismiss: () =
 
   return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp };
 }
+
+/* -------------------------------------------------- sliding active indicator */
+type Box = { x: number; y: number; w: number; h: number };
+
+/**
+ * v29.8: a highlight that glides to the active item of a tab bar, switch or nav.
+ * Put `ref` on the (position: relative) container, mark the active child with
+ * `.on`, `.active` or `[aria-selected="true"]`, and render <SlideIndicator box={box} />
+ * inside it. Re-measures when `active` changes and when the container resizes.
+ */
+export function useActiveIndicator<T extends HTMLElement>(active: unknown) {
+  const ref = useRef<T>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const on = el.querySelector<HTMLElement>(":scope > .on, :scope > .active, :scope > [aria-selected='true'], :scope .nav-link.active, :scope > .bn-item.on");
+      if (!on) return setBox(null);
+      const a = on.getBoundingClientRect();
+      const c = el.getBoundingClientRect();
+      setBox({ x: a.left - c.left + el.scrollLeft - el.clientLeft, y: a.top - c.top + el.scrollTop - el.clientTop, w: a.width, h: a.height });
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    el.querySelectorAll<HTMLElement>(":scope > *").forEach((c) => ro?.observe(c));
+    // Fonts can shift widths after first paint.
+    document.fonts?.ready.then(measure).catch(() => undefined);
+    return () => ro?.disconnect();
+  }, [active]);
+  return [ref, box] as const;
+}
+
+/** The moving highlight. The first placement jumps; later moves glide (CSS, off for reduced motion). */
+export function SlideIndicator({ box, className = "" }: { box: Box | null; className?: string }) {
+  const placed = useRef(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (box && !placed.current) {
+      placed.current = true;
+      const t = requestAnimationFrame(() => setReady(true));
+      return () => cancelAnimationFrame(t);
+    }
+  }, [box]);
+  return (
+    <span
+      aria-hidden
+      className={`slide-ind ${ready ? "ready" : ""} ${box ? "" : "hidden"} ${className}`}
+      style={box ? { transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h } : undefined}
+    />
+  );
+}
+
+/** Content that cross-fades in whenever `id` changes (tab panels, month switchers). */
+export function SwapIn({ id, children, className = "" }: { id: string | number; children: ReactNode; className?: string }) {
+  return (
+    <div key={id} className={`swap-in ${className}`}>
+      {children}
+    </div>
+  );
+}

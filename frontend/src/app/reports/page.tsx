@@ -54,7 +54,7 @@ function MonthlyReport() {
     <>
       <div className="flex" style={{ marginBottom: 14 }}>
         <button className="btn sm no-print" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-        <strong className="serif" style={{ fontSize: 18, minWidth: 160, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
+        <strong key={month} className="serif month-flip" style={{ fontSize: 18, minWidth: 160, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
         <button className="btn sm no-print" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
       </div>
       {loading ? <LoadingState /> : !m || m.txn_count === 0 ? (

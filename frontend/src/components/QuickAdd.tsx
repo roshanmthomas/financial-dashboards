@@ -5,7 +5,7 @@ import { mutate, useApi } from "@/lib/api";
 import { todayISO } from "@/lib/format";
 import type { Row } from "@/lib/types";
 import { toast } from "./Toast";
-import { useClosing, useSwipeDown } from "@/lib/motion";
+import { SlideIndicator, useActiveIndicator, useClosing, useSwipeDown } from "@/lib/motion";
 
 type Kind = "expense" | "income" | "investment" | "transfer";
 const KINDS: { value: Kind; label: string; icon: typeof ArrowUpRight }[] = [
@@ -23,6 +23,7 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
   const accounts = useApi<Row[]>("/api/accounts");
   const recent = useApi<Row[]>("/api/transactions");
   const [kind, setKind] = useState<Kind>("expense");
+  const [kindRef, kindBox] = useActiveIndicator<HTMLDivElement>(kind);
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<string | null>(null);
@@ -119,7 +120,8 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <div className="kind-tabs" role="tablist">
+        <div className="kind-tabs has-ind" role="tablist" ref={kindRef}>
+          <SlideIndicator box={kindBox} className="ind-card" />
           {KINDS.map((k) => {
             const Icon = k.icon;
             return (

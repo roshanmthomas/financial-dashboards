@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Inbox,
 import type { ReactNode } from "react";
 import { inr, inrCompact, inrSigned, isNum, pctSigned, type Maybe } from "@/lib/format";
 import type { Comparison } from "@/lib/types";
-import { CountUp } from "@/lib/motion";
+import { CountUp, SlideIndicator, useActiveIndicator } from "@/lib/motion";
 
 /* ------------------------------------------------------------- PageHeader */
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
@@ -351,8 +351,10 @@ export function FilterBar({ children }: { children: ReactNode }) {
 
 /* -------------------------------------------------------------------- Tabs */
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const [ref, box] = useActiveIndicator<HTMLDivElement>(value);
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs has-ind" role="tablist" ref={ref}>
+      <SlideIndicator box={box} className="ind-line" />
       {tabs.map((t) => (
         <button key={t.value} role="tab" aria-selected={t.value === value} className={t.value === value ? "on" : ""} onClick={() => onChange(t.value)}>
           {t.label}
@@ -363,8 +365,10 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
 }
 
 export function Segmented<T extends string | number>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const [ref, box] = useActiveIndicator<HTMLDivElement>(value);
   return (
-    <div className="seg" role="group">
+    <div className="seg has-ind" role="group" ref={ref}>
+      <SlideIndicator box={box} className="ind-pill" />
       {options.map((o) => (
         <button key={String(o.value)} type="button" className={o.value === value ? "on" : ""} onClick={() => onChange(o.value)}>
           {o.label}

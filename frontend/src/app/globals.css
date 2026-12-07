@@ -2781,3 +2781,113 @@ body {
   .insight::after { display: none; }
 }
 .legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+
+/* ==========================================================================
+   v29.8 · tabs and switches that move
+   A single highlight glides to the active tab, segment, quick-add kind, sidebar
+   link and bottom-nav item (lib/motion.tsx useActiveIndicator + SlideIndicator).
+   The old static "on" fills are hidden only where the glider is drawn, so
+   everything still reads correctly before it is measured.
+   ========================================================================== */
+.has-ind { isolation: isolate; }
+.has-ind:not(.bottom-nav) { position: relative; }
+.slide-ind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform, width;
+}
+.slide-ind.hidden { opacity: 0; }
+.slide-ind.ready {
+  transition:
+    transform 0.34s var(--ease-out),
+    width 0.34s var(--ease-out),
+    height 0.34s var(--ease-out),
+    opacity 0.2s ease;
+}
+.has-ind > button,
+.has-ind > a { position: relative; z-index: 1; }
+
+/* Page tabs: an olive underline that slides, plus a soft wash behind the label. */
+.tabs.has-ind button.on { border-bottom-color: transparent; }
+.tabs .ind-line { background: transparent; }
+.tabs .ind-line::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(90deg, var(--olive), var(--teal));
+}
+.tabs .ind-line::before {
+  content: "";
+  position: absolute;
+  inset: 5px 2px 5px;
+  border-radius: 8px;
+  background: rgba(15, 125, 112, 0.06);
+}
+.tabs button { transition: color 0.2s ease; }
+.tabs button:hover:not(.on) { color: var(--text-soft); }
+
+/* Segmented switches (Cards / Table, 6M / 12M, horizons): a sliding dark pill. */
+.seg.has-ind button.on { background: transparent; }
+.seg.has-ind button { transition: color 0.22s ease; }
+.seg .ind-pill { background: var(--navy); border-radius: 0; }
+.seg.has-ind button.on { color: #fff; }
+
+/* Quick add kinds: a white card slides between Expense / Income / Invest / Transfer. */
+.kind-tabs.has-ind .kind-tab.on { background: transparent; box-shadow: none; }
+.kind-tabs .ind-card { background: var(--surface); border-radius: 9px; box-shadow: var(--shadow-sm); }
+.kind-tab svg { transition: transform 0.25s var(--ease-spring); }
+.kind-tab.on svg { transform: scale(1.12); }
+
+/* Sidebar: the active highlight and its brass bar glide between pages. */
+.sidebar-nav.has-ind .nav-link.active { background: transparent; }
+.sidebar-nav.has-ind .nav-link.active::before { display: none; }
+.sidebar-nav .ind-nav { background: var(--navy-2); border-radius: 8px; }
+.sidebar-nav .ind-nav::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #c3cb72;
+}
+.sidebar-nav .nav-link { z-index: 1; }
+
+/* Bottom nav: a small brass bar rides above the active item. */
+.bottom-nav .ind-bn { background: transparent; }
+.bottom-nav .ind-bn::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 26px;
+  height: 3px;
+  margin-left: -13px;
+  border-radius: 0 0 3px 3px;
+  background: var(--gold);
+}
+
+/* Tab panels and month switchers: new content fades up into place. */
+@keyframes swap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.swap-in { animation: swap-in 0.32s var(--ease-out) backwards; }
+.month-flip { display: inline-block; animation: swap-in 0.28s var(--ease-out) backwards; }
+
+/* Things that open: filter rows, view switches, expanders. */
+.filter-bar > * { animation: fade-in 0.25s ease-out backwards; }
+.view-swap { animation: swap-in 0.3s var(--ease-out) backwards; }
+details > summary { cursor: pointer; }
+details[open] > :not(summary) { animation: swap-in 0.26s var(--ease-out) backwards; }
+/* Whatever follows a tab bar re-enters when the tab changes (it remounts). */
+.tabs ~ :not(.modal-backdrop):not(.sheet-backdrop) { animation: swap-in 0.32s var(--ease-out) backwards; }
+.dt-card { animation: swap-in 0.3s var(--ease-out) backwards; }
+.dt-card:nth-child(2) { animation-delay: 30ms; }
+.dt-card:nth-child(3) { animation-delay: 60ms; }
+.dt-card:nth-child(n + 4) { animation-delay: 90ms; }

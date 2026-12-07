@@ -205,7 +205,7 @@ function Calendar({ items }: { items: Obligation[] }) {
     <section className="card card-pad">
       <div className="flex between" style={{ marginBottom: 12 }}>
         <button className="btn sm" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-        <strong className="serif" style={{ fontSize: 17 }}>{fmtMonth(month, true)}</strong>
+        <strong key={month} className="serif month-flip" style={{ fontSize: 17 }}>{fmtMonth(month, true)}</strong>
         <button className="btn sm" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
       </div>
       <div className="table-wrap">

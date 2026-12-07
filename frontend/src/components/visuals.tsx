@@ -9,7 +9,7 @@ import type { LucideIcon } from "lucide-react";
 import { LayoutGrid, Table2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { inr, isNum, parseISO, pct, type Maybe } from "@/lib/format";
-import { CountUp } from "@/lib/motion";
+import { CountUp, SlideIndicator, useActiveIndicator } from "@/lib/motion";
 
 export type Tone = "teal" | "olive" | "ink" | "ochre" | "neg" | "warn" | "plum" | "slate";
 
@@ -313,8 +313,10 @@ export function useViewMode(key: string, initial: "visual" | "table" = "visual")
 }
 
 export function ViewToggle({ value, onChange, visualLabel = "Cards" }: { value: "visual" | "table"; onChange: (v: "visual" | "table") => void; visualLabel?: string }) {
+  const [ref, box] = useActiveIndicator<HTMLDivElement>(value);
   return (
-    <div className="seg view-toggle" role="group" aria-label="View">
+    <div className="seg view-toggle has-ind" role="group" aria-label="View" ref={ref}>
+      <SlideIndicator box={box} className="ind-pill" />
       <button type="button" className={value === "visual" ? "on" : ""} onClick={() => onChange("visual")} aria-pressed={value === "visual"}>
         <LayoutGrid size={13} aria-hidden /> {visualLabel}
       </button>
