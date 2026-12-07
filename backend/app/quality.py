@@ -80,7 +80,8 @@ def run_checks(db: Session, today: date | None = None) -> list[dict]:
     # Insurance
     ulip_missing = db.scalar(
         select(func.count()).select_from(m.InsurancePolicy).where(
-            m.InsurancePolicy.policy_type == "ulip", m.InsurancePolicy.status == "active",
+            m.InsurancePolicy.policy_type == "ulip",
+            m.InsurancePolicy.status.in_(("active", "lapsed", "paid_up")),
             m.InsurancePolicy.ulip_fund_value.is_(None),
         )
     )

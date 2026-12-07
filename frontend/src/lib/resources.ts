@@ -26,6 +26,14 @@ export type Resource = {
 const o = (...vals: string[]): Option[] =>
   vals.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) }));
 
+export const POLICY_STATUSES: Option[] = [
+  { value: "active", label: "Active" },
+  { value: "lapsed", label: "Inactive · lapsed (premiums missed)" },
+  { value: "paid_up", label: "Inactive · paid-up" },
+  { value: "matured", label: "Ended · matured" },
+  { value: "surrendered", label: "Ended · surrendered" },
+];
+
 export const ACCOUNT_KINDS = o("savings", "current", "cash", "wallet", "fixed_deposit", "recurring_deposit", "epf", "ppf", "nps", "other_asset");
 export const TXN_TYPES: Option[] = [
   { value: "income", label: "Income" },
@@ -340,7 +348,7 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "insurer", label: "Insurer", type: "text" },
           { name: "policy_type", label: "Type", type: "select", options: POLICY_TYPES, default: "term", required: true },
           { name: "policy_number", label: "Policy number", type: "text" },
-          { name: "status", label: "Status", type: "select", options: o("active", "lapsed", "matured", "surrendered", "paid_up"), default: "active" },
+          { name: "status", label: "Status", type: "select", options: POLICY_STATUSES, default: "active", hint: "Inactive (lapsed): premiums missed. A ULIP's fund value still counts as an asset until it is surrendered." },
           { name: "sum_assured", label: "Sum assured / cover (₹)", type: "money", hint: "Cover is never counted as an asset." },
           { name: "nominee", label: "Nominee", type: "text" },
         ],

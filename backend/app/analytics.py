@@ -380,7 +380,9 @@ def position(db: Session) -> dict:
 
     ulips = db.scalars(
         select(m.InsurancePolicy).where(
-            m.InsurancePolicy.policy_type == "ulip", m.InsurancePolicy.status == "active"
+            m.InsurancePolicy.policy_type == "ulip",
+            # A lapsed or paid-up ULIP still holds units that belong to the user.
+            m.InsurancePolicy.status.in_(("active", "lapsed", "paid_up")),
         )
     ).all()
     for p in ulips:
