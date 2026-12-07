@@ -84,7 +84,7 @@ export default function ObligationsPage() {
         )}
       </div>
       <div className="section">
-        <Alert tone="info">Past SIP debits are assumed auto-debited and not shown as overdue. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct.</Alert>
+        <Alert tone="info">Past SIP debits are assumed auto-debited and not shown as overdue. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid lets you mark its EMIs and the friends who repay them in one go.</Alert>
       </div>
       {ed.element}
     </>

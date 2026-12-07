@@ -57,3 +57,43 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def missing_columns() -> list[tuple[str, object]]:
+    """Columns defined on the models that an existing table does not have yet."""
+    import sqlalchemy as sa
+
+    insp = sa.inspect(engine)
+    existing_tables = set(insp.get_table_names())
+    out = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue  # create_all makes the whole table
+        have = {c["name"] for c in insp.get_columns(table.name)}
+        out.extend((table.name, col) for col in table.columns if col.name not in have)
+    return out
+
+
+def add_missing_columns() -> list[str]:
+    """Add new nullable columns to existing tables (ALTER TABLE ... ADD COLUMN).
+
+    Additive only: no table is dropped or rebuilt and no existing value changes.
+    New columns start empty (NULL). Returns "table.column" for each one added.
+    """
+    added = []
+    cols = missing_columns()
+    if not cols:
+        return added
+    with engine.begin() as conn:
+        for table, col in cols:
+            if not col.nullable or col.primary_key:
+                raise RuntimeError(f"Cannot add required column {table}.{col.name} automatically")
+            ddl = f'ALTER TABLE "{table}" ADD COLUMN "{col.name}" {col.type.compile(dialect=engine.dialect)}'
+            for fk in col.foreign_keys:
+                ref = fk.column
+                ddl += f' REFERENCES "{ref.table.name}"("{ref.name}")'
+                if fk.ondelete:
+                    ddl += f" ON DELETE {fk.ondelete}"
+            conn.exec_driver_sql(ddl)
+            added.append(f"{table}.{col.name}")
+    return added

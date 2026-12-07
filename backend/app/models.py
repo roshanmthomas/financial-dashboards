@@ -217,6 +217,21 @@ class Loan(TimestampMixin, Base):
     )
     status: Mapped[str] = mapped_column(String(20), default="active")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.2: how the EMI is paid (see REPAYMENT_MODES). card_emi EMIs fall due
+    # on the linked card's due day.
+    repayment_mode: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    card_id: Mapped[int | None] = mapped_column(
+        ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True
+    )
+    # v29.2: a loan/EMI taken for someone else who repays the user monthly.
+    for_person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("people.id", ondelete="SET NULL"), nullable=True
+    )
+    friend_share: Mapped[float | None] = mapped_column(Float, nullable=True)  # None = full EMI
+    friend_from_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # first EMI they owe
+
+
+REPAYMENT_MODES = ["auto_debit", "card_emi", "manual", "other"]
 
 
 class LoanPayment(TimestampMixin, Base):
@@ -267,6 +282,11 @@ class PersonEntry(TimestampMixin, Base):
     amount: Mapped[float] = mapped_column(Float)
     description: Mapped[str | None] = mapped_column(String(240), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.2: a friend's repayment of one EMI of a loan taken for them.
+    loan_id: Mapped[int | None] = mapped_column(
+        ForeignKey("loans.id", ondelete="CASCADE"), nullable=True
+    )
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class RepaymentPlan(TimestampMixin, Base):

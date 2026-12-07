@@ -110,6 +110,7 @@ export type Obligation = {
   status: "paid" | "overdue" | "due_today" | "due_soon" | "upcoming";
   days_remaining: number;
   paid_on?: string | null;
+  linked_emis?: number;
 };
 
 export type CreditSummary = {
@@ -156,6 +157,54 @@ export type LoanRow = {
   interest_paid: number;
   tenure_months: number | null;
   start_date: string | null;
+  effective_emi_day: number;
+  end_date: string | null;
+  remaining_months: number | null;
+  emis_done: number | null;
+  repayment_mode: string | null;
+  account_id: number | null;
+  card_id: number | null;
+  card_name: string | null;
+  for_person_id: number | null;
+  person_name: string | null;
+  friend: FriendEmi | null;
+};
+
+export type FriendEmi = {
+  loan_id: number;
+  loan_name: string;
+  loan_status: string;
+  person_id: number;
+  person_name: string | null;
+  repayment_mode: string | null;
+  card_id: number | null;
+  card_name: string | null;
+  monthly_share: number;
+  instalments_total: number;
+  instalments_received: number;
+  instalments_pending: number;
+  total_owed: number;
+  received: number;
+  remaining: number;
+  next_due_date: string | null;
+  overdue: boolean;
+  pending_due_dates: string[];
+  ready: boolean;
+};
+
+export type BillItem = {
+  loan_id: number;
+  loan_name: string;
+  emi_amount: number;
+  emi_due_date: string | null;
+  emi_already_paid: boolean;
+  estimated_interest: number;
+  interest_rate: number | null;
+  outstanding_principal: number;
+  person_id: number | null;
+  person_name: string | null;
+  friend_due_date: string | null;
+  friend_amount: number | null;
 };
 
 export type PersonBalance = {
@@ -164,6 +213,7 @@ export type PersonBalance = {
   relationship_label: string | null;
   archived: boolean;
   lent: number;
+  lent_via_loans: number;
   borrowed: number;
   settled_received: number;
   settled_paid: number;
