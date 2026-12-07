@@ -87,7 +87,7 @@ export default function OverviewPage() {
           {p && p.total_assets > 0 && (
             <div className="hero-bar-legend">
               <span>Debt is {pct((p.total_liabilities / p.total_assets) * 100, 0)} of assets</span>
-              {k?.net_worth.spark && <Sparkline points={k.net_worth.spark} color="#d9b979" width={120} height={30} />}
+              {k?.net_worth.spark && <Sparkline points={k.net_worth.spark} color="#cdd57f" width={120} height={30} />}
             </div>
           )}
         </div>

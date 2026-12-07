@@ -1,12 +1,13 @@
 "use client";
-import { HandCoins, Plus, Users } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, HandCoins, Plus, Scale, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { useNameMap } from "@/components/domain";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
 import { RowActions } from "@/components/RowActions";
-import { ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader, StatusBadge, Tabs } from "@/components/ui";
+import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, StatusBadge, Tabs } from "@/components/ui";
+import { DivergingBars, Ring, StatTile, ViewToggle, useViewMode } from "@/components/visuals";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, titleCase } from "@/lib/format";
 import type { FriendEmi, PersonBalance, Row } from "@/lib/types";
@@ -38,6 +39,18 @@ export default function PeoplePage() {
   const pay = (bal.data ?? []).reduce((s, p) => s + p.payable, 0);
   const ledger = useMemo(() => (entries.data ?? []).filter((e) => !person || String(e.person_id) === person), [entries.data, person]);
   const rawPerson = (id: number) => (people.data ?? []).find((p) => p.id === id);
+  const [emiView, setEmiView] = useViewMode("friend-emis");
+  const fe = friendEmis.data ?? [];
+  const feLeft = fe.reduce((s, f) => s + f.remaining, 0);
+  const feOverdue = fe.filter((f) => f.overdue).length;
+  const netRows = useMemo(
+    () =>
+      (bal.data ?? [])
+        .filter((p) => !p.archived && (Math.abs(p.net) >= 0.5 || p.lent + p.borrowed > 0))
+        .sort((a, b) => b.net - a.net)
+        .map((p) => ({ key: p.id, label: p.name, value: p.net, sub: p.relationship_label ?? undefined })),
+    [bal.data],
+  );
 
   return (
     <>
@@ -52,11 +65,18 @@ export default function PeoplePage() {
         }
       />
       <div className="grid g-4">
-        <MiniKPI label="Owed to you" value={<span className="pos">{inr(recv)}</span>} sub="Counted as an asset" />
-        <MiniKPI label="You owe" value={<span className="neg">{inr(pay)}</span>} sub="Counted as a liability" />
-        <MiniKPI label="Net position" value={<CurrencyDisplay value={recv - pay} signed colored />} />
-        <MiniKPI label="People" value={String((people.data ?? []).filter((p) => !p.archived).length)} sub={`${(plans.data ?? []).filter((p) => p.active).length} active repayment plan(s)`} />
+        <StatTile icon={ArrowDownLeft} tone="teal" label="Owed to you" value={inr(recv)} sub="Counted as an asset" />
+        <StatTile icon={ArrowUpRight} tone="neg" label="You owe" value={inr(pay)} sub="Counted as a liability" />
+        <StatTile icon={Scale} tone={recv - pay >= 0 ? "olive" : "neg"} label="Net position" value={<CurrencyDisplay value={recv - pay} signed colored />} sub={`${(people.data ?? []).filter((p) => !p.archived).length} people · ${(plans.data ?? []).filter((p) => p.active).length} active repayment plan(s)`} />
+        <StatTile icon={HandCoins} tone={feOverdue ? "warn" : "ochre"} label="Friends' EMIs to collect" value={inr(feLeft)} sub={fe.length ? `${fe.length} EMI(s)${feOverdue ? ` · ${feOverdue} overdue` : ""}` : "None linked"} />
       </div>
+      {netRows.length > 0 && (
+        <div className="section">
+          <ChartCard title="Who Owes Whom" subtitle="Net balance per person after settlements and offsets">
+            <DivergingBars rows={netRows} posLabel="Owes you" negLabel="You owe" />
+          </ChartCard>
+        </div>
+      )}
       <div className="section">
         <Tabs
           tabs={[
@@ -67,10 +87,42 @@ export default function PeoplePage() {
           value={tab}
           onChange={setTab}
         />
-        {tab === "balances" && !!(friendEmis.data ?? []).length && (
-          <div style={{ marginBottom: 16 }}><ChartCard title="EMIs friends repay you" subtitle="Loans and card EMIs you took for someone. Each instalment is due on or before the EMI / card due date.">
+        {tab === "balances" && !!fe.length && (
+          <div style={{ marginBottom: 16 }}><ChartCard title="EMIs friends repay you" subtitle="Loans and card EMIs you took for someone. Each instalment is due on or before the EMI / card due date." action={<ViewToggle value={emiView} onChange={setEmiView} />}>
+            {emiView === "visual" ? (
+              <div className="tile-grid">
+                {fe.map((f) => {
+                  const done = f.instalments_total ? (f.instalments_received / f.instalments_total) * 100 : null;
+                  return (
+                    <div key={f.loan_id} className={`tile ${f.overdue ? "t-warn" : "t-teal"}`}>
+                      <div className="tile-head">
+                        <Ring value={done} tone={f.overdue ? "warn" : "teal"} size={58} stroke={6} label={`${f.person_name} instalments received`} center={`${f.instalments_received}/${f.instalments_total}`} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="tile-title">{f.person_name ?? "—"}</div>
+                          <div className="tile-sub">{f.loan_name}{f.card_name ? ` · EMI on ${f.card_name}` : ""}</div>
+                        </div>
+                      </div>
+                      <div className="tile-figs">
+                        <div className="tile-fig big"><span>Still owes</span><strong>{inr(f.remaining)}</strong></div>
+                        <div className="tile-fig"><span>Per month</span><strong>{inr(f.monthly_share)}</strong></div>
+                      </div>
+                      <div className="tile-foot">
+                        {f.next_due_date ? (
+                          <>
+                            <span>Next by <strong className={f.overdue ? "neg" : ""}>{fmtDate(f.next_due_date)}</strong>{f.overdue ? " · overdue" : ""}</span>
+                            <button className="btn sm" onClick={() => setReceiving(f)}><HandCoins size={13} /> Received</button>
+                          </>
+                        ) : (
+                          <StatusBadge label="All received" tone="positive" />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
             <DataTable
-              rows={(friendEmis.data ?? []).map((f) => ({ ...f, id: f.loan_id }))}
+              rows={fe.map((f) => ({ ...f, id: f.loan_id }))}
               initialSort={{ key: "next_due_date", dir: "asc" }}
               columns={[
                 { key: "person_name", header: "Person", render: (f) => <span className="cell-main">{f.person_name ?? "—"}</span> },
@@ -88,6 +140,7 @@ export default function PeoplePage() {
                 },
               ]}
             />
+            )}
           </ChartCard></div>
         )}
         {tab === "balances" && (

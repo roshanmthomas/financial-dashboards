@@ -1,11 +1,13 @@
 "use client";
-import { Plus } from "lucide-react";
+import { AlertOctagon, CalendarClock, CalendarRange, CircleHelp, Plus } from "lucide-react";
+import { DonutChart, SERIES, StackedBarChart } from "@/components/charts";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { ObligationTable } from "@/components/domain";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
-import { Alert, ChartCard, EmptyState, MiniKPI, PageHeader, Segmented, StatusBadge, Tabs } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, PageHeader, Segmented, StatusBadge, Tabs } from "@/components/ui";
+import { StatTile } from "@/components/visuals";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, monthKey, shiftMonth, titleCase } from "@/lib/format";
 import type { Obligation, Row } from "@/lib/types";
@@ -25,6 +27,35 @@ export default function ObligationsPage() {
   const overdue = unpaid.filter((o) => o.status === "overdue");
   const next30 = unpaid.filter((o) => o.days_remaining <= 30 && o.days_remaining >= 0);
   const kinds = Array.from(new Set([...KINDS, ...(obs.data ?? []).map((o) => o.kind)]));
+  /** Fixed colour per obligation type so a type keeps its colour across filters. */
+  const KIND_COLOR: Record<string, string> = {
+    "Mutual fund SIP": SERIES[0],
+    "ETF SIP": SERIES[5],
+    "Loan EMI": SERIES[2],
+    "Insurance premium": SERIES[3],
+    "LIC premium": SERIES[1],
+    "Credit card payment": SERIES[4],
+    "Personal repayment": SERIES[6],
+    Rent: SERIES[7],
+  };
+  const kindColor = (k: string) => KIND_COLOR[k] ?? SERIES[(kinds.indexOf(k) + 3) % SERIES.length];
+  const byMonth = useMemo(() => {
+    const m = new Map<string, Record<string, string | number>>();
+    const present = new Set<string>();
+    unpaid.forEach((o) => {
+      const k = o.due_date.slice(0, 7);
+      const r = m.get(k) ?? { month: k };
+      r[o.kind] = Number(r[o.kind] ?? 0) + o.amount;
+      present.add(o.kind);
+      m.set(k, r);
+    });
+    return { rows: Array.from(m.values()).sort((a, b) => String(a.month).localeCompare(String(b.month))), series: kinds.filter((k) => present.has(k)) };
+  }, [unpaid, kinds]);
+  const byKind = useMemo(() => {
+    const m = new Map<string, number>();
+    unpaid.forEach((o) => m.set(o.kind, (m.get(o.kind) ?? 0) + o.amount));
+    return Array.from(m.entries()).map(([k, v]) => ({ key: k, label: k, value: v }));
+  }, [unpaid]);
 
   return (
     <>
@@ -34,10 +65,18 @@ export default function ObligationsPage() {
         actions={<button className="btn primary" onClick={() => ed.create()}><Plus size={15} /> Add recurring obligation</button>}
       />
       <div className="grid g-4">
-        <MiniKPI label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} item(s)`} />
-        <MiniKPI label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} item(s)`} />
-        <MiniKPI label={`Due in ${days} days`} value={inr(unpaid.reduce((s, o) => s + o.amount, 0))} sub={`${unpaid.length} unpaid item(s)`} />
-        <MiniKPI label="Estimated items" value={String(unpaid.filter((o) => o.estimated || !o.confirmed).length)} sub="Amount or schedule not confirmed" />
+        <StatTile icon={AlertOctagon} tone={overdue.length ? "neg" : "teal"} label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} item(s)`} />
+        <StatTile icon={CalendarClock} tone="ochre" label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} item(s)`} />
+        <StatTile icon={CalendarRange} tone="ink" label={`Due in ${days} days`} value={inr(unpaid.reduce((s, o) => s + o.amount, 0))} sub={`${unpaid.length} unpaid item(s)`} />
+        <StatTile icon={CircleHelp} tone="olive" label="Estimated items" value={String(unpaid.filter((o) => o.estimated || !o.confirmed).length)} sub="Amount or schedule not confirmed" />
+      </div>
+      <div className="grid g-main section">
+        <ChartCard title="Cash Needed by Month" subtitle={`Unpaid obligations in the next ${days} days, by type`}>
+          <StackedBarChart rows={byMonth.rows} series={byMonth.series} colorFor={kindColor} loading={obs.loading} height={240} emptyTitle="Nothing due in this window" />
+        </ChartCard>
+        <ChartCard title="Mix by Type" subtitle="Where the upcoming money goes">
+          <DonutChart data={byKind} colorFor={kindColor} centerLabel={`Next ${days} days`} height={170} emptyTitle="Nothing due" />
+        </ChartCard>
       </div>
       <div className="section">
         <Tabs

@@ -1,5 +1,23 @@
 # Changelog
 
+## 29.4.0 · 2026-12-07 · Olive & teal theme, visual summaries
+
+### Look
+* New **olive & teal** palette across the app: forest-teal sidebar and hero, olive-brass accents, sage-ivory background. Chart colours were re-picked and checked with a colour-vision-deficiency validator (every adjacent pair stays distinguishable); every chart keeps a legend and a table view.
+
+### Pages that were lists now lead with a visual summary (the full table is still one tap away)
+* **Insurance:** KPI tiles (active share ring, annual premium, life cover marked "not an asset", health cover, ULIP fund value with active/inactive split), a 12-month premium outflow chart scheduled from each active policy's next due date and frequency, protection by type, ULIP fund values (inactive plans striped), a renewals agenda and policy cards with a Cards/Table switch.
+* **Loans & EMIs:** outstanding with a repaid ring, repaid vs outstanding bar per loan, EMI split donut, debt-free timeline (EMIs left), principal vs interest from recorded payments, and progress rings on each loan.
+* **Credit Cards:** utilisation per bank with 30% and 50% markers (shared limits counted once), outstanding by card, upcoming card bills, a utilisation ring per bank and card-style tiles (Cards/Table switch).
+* **People & Settlements:** "who owes whom" diverging bars and friend EMI cards with instalments-received rings.
+* **Upcoming Obligations:** cash needed by month, stacked by type, and the mix by type.
+
+### Motion
+* Rings draw, bars grow from zero, tiles and agenda rows rise in a short stagger, card tiles lift with a light sheen on hover. All of it is switched off by the reduced-motion setting.
+
+### Demo data
+* `scripts/demo_data.py` adds a fictional inactive ULIP and a fictional friend's card EMI so these visuals can be previewed.
+
 ## 29.1.0 · 2026-12-04 · Kosh: phone, cloud and premium refresh
 
 ### Name

@@ -1,7 +1,7 @@
 "use client";
 import { AlertTriangle, CheckCircle2, Info, Printer, XCircle } from "lucide-react";
 import { useState } from "react";
-import { HBarChart } from "@/components/charts";
+import { HBarChart, SERIES } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { ChartCard, CurrencyDisplay, EmptyState, LoadingState, MiniKPI, PageHeader, Segmented, StatLine, Tabs } from "@/components/ui";
 import { useApi } from "@/lib/api";
@@ -75,7 +75,7 @@ function MonthlyReport() {
               <HBarChart data={m.categories.map((c) => ({ label: c.category, value: c.amount }))} />
             </ChartCard>
             <ChartCard title="Investments by category">
-              <HBarChart data={m.investment_categories.map((c) => ({ label: c.category, value: c.amount }))} color="#7a9a35" emptyTitle="No investment contributions" />
+              <HBarChart data={m.investment_categories.map((c) => ({ label: c.category, value: c.amount }))} color={SERIES[3]} emptyTitle="No investment contributions" />
             </ChartCard>
           </div>
         </>
