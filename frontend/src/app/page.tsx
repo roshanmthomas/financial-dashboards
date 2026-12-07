@@ -46,6 +46,9 @@ export default function OverviewPage() {
 
   const upcoming = (obs.data ?? []).filter((o) => o.status !== "paid");
 
+  const retirementParts = (p?.allocation ?? []).filter((a) => ["epf", "ppf", "nps"].includes(a.key) && a.value > 0);
+  const retirement = { parts: retirementParts, total: retirementParts.reduce((t, a) => t + a.value, 0) };
+
   return (
     <>
       <PageHeader
@@ -118,10 +121,16 @@ export default function OverviewPage() {
       </div>
 
       {/* B. Secondary KPIs */}
-      <div className="grid g-4 section">
+      <div className="grid g-5 section">
         <MiniKPI icon={CalendarClock} label="Monthly SIP commitments" value={s?.sip_commitments != null ? inr(s.sip_commitments) : "—"} sub={s?.sip_count ? `${s.sip_count} active SIP${s.sip_count > 1 ? "s" : ""}` : "No active SIPs"} />
         <MiniKPI icon={HandCoins} label="Total receivables" value={inr(s?.receivables)} sub="Owed to you, net of settlements" />
         <MiniKPI icon={Banknote} label="Outstanding loans" value={inr(s?.loan_outstanding)} sub="Principal outstanding" />
+        <MiniKPI
+          icon={Landmark}
+          label="Retirement savings"
+          value={inr(retirement.total)}
+          sub={retirement.total > 0 ? retirement.parts.map((r) => `${r.label} ${inr(r.value)}`).join(" · ") : <Link href="/accounts">Add EPF / PPF / NPS</Link>}
+        />
         <MiniKPI icon={LifeBuoy} label="Emergency fund" value={s?.emergency_fund != null ? inr(s.emergency_fund) : "Not set"} sub={s?.emergency_fund != null ? "Flagged accounts" : <Link href="/accounts">Flag an account</Link>} />
       </div>
 
