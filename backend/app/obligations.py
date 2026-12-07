@@ -68,14 +68,17 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         )
 
     # SIPs
+    # Skipped instalments and paused months are left out; stopped SIPs have none.
+    from .sip_schedule import due_dates
+
     for s in db.scalars(select(m.Sip).where(m.Sip.active.is_(True))):
-        step = FREQ_MONTHS.get(s.frequency, 1)
-        s_start = max(start, s.start_date) if s.start_date else start
-        s_end = min(end, s.end_date) if s.end_date else end
-        if s_start > s_end:
-            continue
-        kind = "ETF SIP" if s.asset_class == "etf" else "Mutual fund SIP" if s.asset_class == "mutual_fund" else "SIP"
-        for d in _monthly_dates(s.day_of_month, s_start, s_end, step, s.start_date):
+        kind = (
+            "ETF SIP" if s.asset_class == "etf"
+            else "Mutual fund SIP" if s.asset_class == "mutual_fund"
+            else "Gold ETF SIP" if s.asset_class == "gold"
+            else "SIP"
+        )
+        for d in due_dates(s, start, end):
             add("sip", s.id, d, s.name, kind, s.amount, confirmed=s.confirmed, estimated=not s.confirmed)
 
     # Loan EMIs

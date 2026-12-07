@@ -90,10 +90,17 @@ def monthly_equivalent(amount: float, frequency: str) -> float:
 # ---------------------------------------------------------------------------
 # Holdings / portfolio
 # ---------------------------------------------------------------------------
+def fx(h: m.Holding) -> float:
+    """Rupees per unit of the holding's price currency (1 for INR holdings)."""
+    if h.currency and h.currency.upper() != "INR":
+        return h.fx_rate or 0.0
+    return 1.0
+
+
 def holding_value(h: m.Holding) -> tuple[float, bool]:
     """Return (current_value, valued_at_cost)."""
     if h.units is not None and h.current_price is not None:
-        return h.units * h.current_price, False
+        return h.units * h.current_price * fx(h), False
     if h.current_value_manual is not None:
         return h.current_value_manual, False
     return h.invested_amount or 0.0, True
@@ -112,6 +119,8 @@ def holding_row(h: m.Holding) -> dict:
         "broker_or_amc": h.broker_or_amc,
         "units": h.units,
         "current_price": h.current_price,
+        "currency": (h.currency or "INR").upper(),
+        "fx_rate": h.fx_rate,
         "invested": r2(invested),
         "current_value": r2(value),
         "gain": r2(gain),
@@ -636,11 +645,16 @@ def previous_month_snapshot(db: Session, today: date) -> m.NetWorthSnapshot | No
 # SIPs
 # ---------------------------------------------------------------------------
 def sip_summary(db: Session, today: date | None = None) -> dict:
+    """Live SIPs. The monthly total counts only SIPs that are running now:
+    paused SIPs are listed (with their status) but not added in."""
+    from .sip_schedule import extras
+
     today = today or date.today()
     sips = db.scalars(select(m.Sip).where(m.Sip.active.is_(True))).all()
     live = [s for s in sips if not s.end_date or s.end_date >= today]
     rows = []
     for s in live:
+        ex = extras(s, today)
         rows.append(
             {
                 "id": s.id,
@@ -651,12 +665,20 @@ def sip_summary(db: Session, today: date | None = None) -> dict:
                 "monthly_equivalent": r2(monthly_equivalent(s.amount, s.frequency)),
                 "day_of_month": s.day_of_month,
                 "confirmed": s.confirmed,
+                "status": ex["status"],
+                "next_due": ex["next_due"],
             }
         )
-    total = sum(r["monthly_equivalent"] for r in rows)
+    running = [r for r in rows if r["status"] != "paused"]
+    total = sum(r["monthly_equivalent"] for r in running)
     for r in rows:
-        r["pct"] = pct(r["monthly_equivalent"], total)
-    return {"sips": rows, "monthly_total": r2(total), "count": len(rows)}
+        r["pct"] = pct(r["monthly_equivalent"], total) if r["status"] != "paused" else None
+    return {
+        "sips": rows,
+        "monthly_total": r2(total),
+        "count": len(running),
+        "paused_count": len(rows) - len(running),
+    }
 
 
 # ---------------------------------------------------------------------------

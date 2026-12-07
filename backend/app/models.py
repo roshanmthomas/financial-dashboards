@@ -164,6 +164,11 @@ class Holding(TimestampMixin, Base):
     # Used when current_price/units are not tracked (e.g. a statement value).
     current_value_manual: Mapped[float | None] = mapped_column(Float, nullable=True)
     price_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Foreign holdings (e.g. US stocks): current_price is in this currency and
+    # fx_rate converts it to rupees (INR per 1 unit). Empty currency = INR.
+    # invested_amount and current_value_manual are always in rupees.
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    fx_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -184,8 +189,14 @@ class Sip(TimestampMixin, Base):
     account_id: Mapped[int | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)  # False = stopped
     confirmed: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Pause: instalments from paused_from through paused_until are not due.
+    # paused_until empty with paused_from set = paused until resumed.
+    paused_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    paused_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # JSON list of ISO dates of individual instalments the user skipped.
+    skipped_dates: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 

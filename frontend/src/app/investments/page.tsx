@@ -5,10 +5,11 @@ import { DonutChart, PortfolioPerformanceChart } from "@/components/charts";
 import { DataTable, type Column } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
+import { SipTable } from "@/components/SipTable";
 import { ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader, SectionTitle, StatusBadge, Tabs } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtDate, inr, number, pct, pctSigned, titleCase } from "@/lib/format";
-import type { HistoryPoint, HoldingRow, Portfolio, Row, SipSummary } from "@/lib/types";
+import type { HistoryPoint, HoldingRow, Portfolio, Row, SipScheduleRow, SipSummary } from "@/lib/types";
 
 const CLASS_TABS = [
   { value: "all", label: "All holdings" },
@@ -23,7 +24,7 @@ export default function InvestmentsPage() {
   const hist = useApi<HistoryPoint[]>("/api/analytics/networth-history");
   const sips = useApi<SipSummary>("/api/analytics/sips");
   const holdingsRaw = useApi<Row[]>("/api/holdings");
-  const sipRows = useApi<Row[]>("/api/sips");
+  const sipRows = useApi<SipScheduleRow[]>("/api/sips/schedule");
   const hEd = useResourceEditor("holdings");
   const sEd = useResourceEditor("sips");
   const [tab, setTab] = useState("all");
@@ -56,7 +57,16 @@ export default function InvestmentsPage() {
     },
     { key: "asset_class", header: "Class", render: (h) => <StatusBadge label={titleCase(h.asset_class)} tone="navy" /> },
     { key: "units", header: "Units", align: "right", render: (h) => number(h.units) },
-    { key: "current_price", header: "Price / NAV", align: "right", render: (h) => (h.current_price != null ? inr(h.current_price, { decimals: true }) : "—") },
+    { key: "current_price", header: "Price / NAV", align: "right", render: (h) =>
+        h.current_price == null ? "—" : h.currency && h.currency !== "INR" ? (
+          <div>
+            {h.currency === "USD" ? "$" : `${h.currency} `}
+            {h.current_price.toFixed(2)}
+            <div className="cell-sub">@ ₹{h.fx_rate}</div>
+          </div>
+        ) : (
+          inr(h.current_price, { decimals: true })
+        ) },
     { key: "invested", header: "Invested", align: "right", render: (h) => inr(h.invested) },
     {
       key: "current_value",
@@ -105,7 +115,7 @@ export default function InvestmentsPage() {
         <MiniKPI label="Current value" value={inr(t?.current_value)} />
         <MiniKPI label="Unrealised gain / loss" value={<CurrencyDisplay value={t?.gain} signed colored />} />
         <MiniKPI label="Return" value={<span className={t?.return_pct == null ? "" : t.return_pct >= 0 ? "pos" : "neg"}>{pctSigned(t?.return_pct)}</span>} sub="On invested amount" />
-        <MiniKPI label="Monthly SIPs" value={inr(sips.data?.monthly_total)} sub={`${sips.data?.count ?? 0} active`} />
+        <MiniKPI label="Monthly SIPs" value={inr(sips.data?.monthly_total)} sub={`${sips.data?.count ?? 0} running${sips.data?.paused_count ? ` · ${sips.data.paused_count} paused` : ""}`} />
       </div>
 
       <div className="grid g-main section">
@@ -144,27 +154,14 @@ export default function InvestmentsPage() {
       </section>
 
       <SectionTitle title="Systematic investment plans" />
-      <div className="grid g-main">
-        <section className="card">
-          <DataTable
-            rows={sipRows.data}
-            loading={sipRows.loading}
-            empty={<EmptyState title="No SIPs recorded" description="Add SIPs to track commitments and see them in Upcoming Obligations." compact />}
-            columns={[
-              { key: "name", header: "Scheme", render: (s) => <div><div className="cell-main">{String(s.name)}</div><div className="cell-sub">{titleCase(String(s.asset_class))}</div></div> },
-              { key: "amount", header: "Instalment", align: "right", render: (s) => inr(Number(s.amount)) },
-              { key: "frequency", header: "Frequency", render: (s) => titleCase(String(s.frequency)) },
-              { key: "day_of_month", header: "Day", align: "right" },
-              { key: "active", header: "Status", render: (s) => (s.active ? <StatusBadge status="active" /> : <StatusBadge label="Paused" tone="" />) },
-              { key: "confirmed", header: "Schedule", render: (s) => (s.confirmed ? <StatusBadge label="Confirmed" tone="info" /> : <StatusBadge label="Unconfirmed" tone="warning" />) },
-              { key: "actions", header: "", align: "right", render: (s) => <RowActions onEdit={() => sEd.edit(s)} onDelete={() => sEd.remove(s)} /> },
-            ]}
-          />
-        </section>
-        <ChartCard title="SIP Allocation" subtitle="Monthly-equivalent SIP amounts">
+      <section className="card">
+        <SipTable rows={sipRows.data} loading={sipRows.loading} onEdit={(r) => sEd.edit(r)} onDelete={(r) => sEd.remove(r)} />
+      </section>
+      <div className="section">
+        <ChartCard title="SIP Allocation" subtitle="Monthly-equivalent amounts of running SIPs (paused ones left out)">
           <DonutChart
             loading={sips.loading}
-            data={(sips.data?.sips ?? []).map((s) => ({ key: String(s.id), label: s.name, value: s.monthly_equivalent }))}
+            data={(sips.data?.sips ?? []).filter((s) => s.status !== "paused").map((s) => ({ key: String(s.id), label: s.name, value: s.monthly_equivalent }))}
             centerLabel="Per month"
             emptyTitle="No active SIPs"
           />

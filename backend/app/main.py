@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.2.0"
+APP_VERSION = "29.5.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -104,7 +104,11 @@ def v_transaction(d, db, obj):
 
 def v_holding(d, db, obj):
     one_of(d.get("asset_class"), m.ASSET_CLASSES, "asset_class")
-    non_negative(d, "units", "invested_amount", "current_price", "current_value_manual")
+    non_negative(d, "units", "invested_amount", "current_price", "current_value_manual", "fx_rate")
+    cur = (d.get("currency") or "INR").upper()
+    require(len(cur) == 3 and cur.isalpha(), "currency must be a 3-letter code such as USD")
+    if cur != "INR" and d.get("current_price") is not None:
+        require(d.get("fx_rate") and d["fx_rate"] > 0, f"Give the {cur} to INR rate used for this price")
 
 
 def v_sip(d, db, obj):
@@ -623,6 +627,109 @@ def loan_reverse(payment_id: int, db: Session = Depends(get_db)):
             t.status = "reversed"
     db.commit()
     return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+# ---------------------------------------------------------------------------
+# SIPs: skip, pause, resume, stop, restart
+# ---------------------------------------------------------------------------
+def _sip(db: Session, sip_id: int) -> m.Sip:
+    s = db.get(m.Sip, sip_id)
+    if not s:
+        raise HTTPException(404, "SIP not found")
+    return s
+
+
+def _sip_out(s: m.Sip) -> dict:
+    from .sip_schedule import extras
+
+    return {**to_dict(s), **extras(s, date.today())}
+
+
+@app.get("/api/sips/schedule")
+def sip_schedule_list(db: Session = Depends(get_db)):
+    """Every SIP with its status (active / paused / stopped / ended) and next debit."""
+    return [_sip_out(s) for s in db.scalars(select(m.Sip).order_by(m.Sip.name))]
+
+
+@app.post("/api/sips/{sip_id}/skip")
+def sip_skip(sip_id: int, due_date: date | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    from .sip_schedule import next_due, scheduled_dates, set_skipped, skipped
+
+    s = _sip(db, sip_id)
+    require(s.active, "This SIP is stopped")
+    today = date.today()
+    d = due_date or next_due(s, today)
+    require(d is not None, "No upcoming instalment to skip")
+    require(d >= today, "Only upcoming instalments can be skipped")
+    require(d in set(scheduled_dates(s, d, d)), f"{d.isoformat()} is not an instalment date of this SIP")
+    set_skipped(s, skipped(s) | {d})
+    db.commit()
+    return _sip_out(s)
+
+
+@app.post("/api/sips/{sip_id}/unskip")
+def sip_unskip(sip_id: int, due_date: date = Body(..., embed=True), db: Session = Depends(get_db)):
+    from .sip_schedule import set_skipped, skipped
+
+    s = _sip(db, sip_id)
+    set_skipped(s, skipped(s) - {due_date})
+    db.commit()
+    return _sip_out(s)
+
+
+@app.post("/api/sips/{sip_id}/pause")
+def sip_pause(sip_id: int, instalments: int | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    """Pause the next N instalments (1-12), or until resumed when N is empty."""
+    from .sip_schedule import scheduled_dates
+
+    s = _sip(db, sip_id)
+    require(s.active, "This SIP is stopped")
+    require(instalments is None or 1 <= instalments <= 12, "Pause for 1 to 12 instalments")
+    today = date.today()
+    upcoming = list(scheduled_dates(s, today, today + timedelta(days=31 * 12 * 3 + 31)))
+    require(upcoming, "No upcoming instalment to pause")
+    s.paused_from = upcoming[0]
+    if instalments is None:
+        s.paused_until = None
+    else:
+        require(len(upcoming) >= instalments, "The SIP ends before that many instalments")
+        s.paused_until = upcoming[instalments - 1]
+    db.commit()
+    return _sip_out(s)
+
+
+@app.post("/api/sips/{sip_id}/resume")
+def sip_resume(sip_id: int, db: Session = Depends(get_db)):
+    s = _sip(db, sip_id)
+    s.paused_from = None
+    s.paused_until = None
+    db.commit()
+    return _sip_out(s)
+
+
+@app.post("/api/sips/{sip_id}/stop")
+def sip_stop(sip_id: int, db: Session = Depends(get_db)):
+    s = _sip(db, sip_id)
+    today = date.today()
+    s.active = False
+    if not s.end_date or s.end_date > today:
+        s.end_date = today
+    s.paused_from = None
+    s.paused_until = None
+    db.commit()
+    return _sip_out(s)
+
+
+@app.post("/api/sips/{sip_id}/restart")
+def sip_restart(sip_id: int, db: Session = Depends(get_db)):
+    s = _sip(db, sip_id)
+    s.active = True
+    if s.end_date and s.end_date <= date.today():
+        s.end_date = None
+    s.paused_from = None
+    s.paused_until = None
+    db.commit()
+    return _sip_out(s)
 
 
 # ---------------------------------------------------------------------------

@@ -82,6 +82,8 @@ export type HoldingRow = {
   broker_or_amc: string | null;
   units: number | null;
   current_price: number | null;
+  currency: string;
+  fx_rate: number | null;
   invested: number;
   current_value: number;
   gain: number;
@@ -224,10 +226,29 @@ export type PersonBalance = {
   last_activity: string | null;
 };
 
+export type SipStatus = "active" | "paused" | "pause_scheduled" | "stopped" | "ended";
 export type SipSummary = {
-  sips: { id: number; name: string; asset_class: string; amount: number; frequency: string; monthly_equivalent: number; day_of_month: number; confirmed: boolean; pct: number | null }[];
+  sips: { id: number; name: string; asset_class: string; amount: number; frequency: string; monthly_equivalent: number; day_of_month: number; confirmed: boolean; status: SipStatus; next_due: string | null; pct: number | null }[];
   monthly_total: number;
   count: number;
+  paused_count: number;
+};
+export type SipScheduleRow = {
+  id: number;
+  name: string;
+  asset_class: string;
+  amount: number;
+  frequency: string;
+  day_of_month: number;
+  active: boolean;
+  confirmed: boolean;
+  end_date: string | null;
+  paused_from: string | null;
+  paused_until: string | null;
+  status: SipStatus;
+  next_due: string | null;
+  skipped: string[];
+  [key: string]: unknown;
 };
 
 export type QualityCheck = { severity: "info" | "warning" | "error"; area: string; title: string; detail: string; count: number | null };
