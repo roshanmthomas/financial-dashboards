@@ -97,3 +97,25 @@ export function sentence(s: string | null | undefined): string {
   const t = s.replace(/_/g, " ");
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
+
+/* ------------------------------------------------ EMI schedule helpers */
+const pad = (n: number) => String(n).padStart(2, "0");
+export function isoOf(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+/** Day `day` of the month `n` months after `d`'s month, clamped to month end. */
+export function monthDay(d: Date, n: number, day: number): Date {
+  const first = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return new Date(first.getFullYear(), first.getMonth(), Math.min(Math.max(day, 1), last));
+}
+/** Next EMI date: this month's if it has not passed, else next month's. */
+export function nextDue(day: number, today = new Date()): Date {
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const thisMonth = monthDay(t, 0, day);
+  return thisMonth >= t ? thisMonth : monthDay(t, 1, day);
+}
+/** First EMI date for a loan with `remaining` of `tenure` EMIs left (same rule as the server). */
+export function startFromRemaining(tenure: number, remaining: number, day: number, today = new Date()): Date {
+  return monthDay(nextDue(day, today), -(tenure - remaining), day);
+}

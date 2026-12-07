@@ -167,10 +167,16 @@ def portfolio(db: Session) -> dict:
 # People
 # ---------------------------------------------------------------------------
 def people_balances(db: Session) -> list[dict]:
+    from .loan_schedule import loan_owed_by_person
+
     people = db.scalars(select(m.Person)).all()
     entries = db.scalars(select(m.PersonEntry)).all()
     agg: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     last: dict[int, date] = {}
+    # EMIs of loans taken for someone count as money lent to them.
+    via_loans = loan_owed_by_person(db)
+    for pid, amt in via_loans.items():
+        agg[pid]["lent"] += amt
     for e in entries:
         agg[e.person_id][e.kind] += e.amount
         if e.person_id not in last or e.entry_date > last[e.person_id]:
@@ -189,6 +195,7 @@ def people_balances(db: Session) -> list[dict]:
                 "relationship_label": p.relationship_label,
                 "archived": p.archived,
                 "lent": r2(a["lent"]),
+                "lent_via_loans": r2(via_loans.get(p.id, 0.0)),
                 "borrowed": r2(a["borrowed"]),
                 "settled_received": r2(a["settlement_received"]),
                 "settled_paid": r2(a["settlement_paid"]),
@@ -274,8 +281,13 @@ def utilisation_level(u: float | None) -> str:
 # Loans
 # ---------------------------------------------------------------------------
 def loan_rows(db: Session, today: date | None = None) -> list[dict]:
+    from .loan_schedule import emi_day, friend_rows, loan_extras
+
     today = today or date.today()
     loans = db.scalars(select(m.Loan)).all()
+    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    friends = {f["loan_id"]: f for f in friend_rows(db, today)}
     pays = db.scalars(select(m.LoanPayment)).all()
     by_loan: dict[int, list[m.LoanPayment]] = defaultdict(list)
     for p in pays:
@@ -284,12 +296,18 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
     for ln in loans:
         lp = [p for p in by_loan[ln.id] if p.status == "paid"]
         repaid = (ln.principal or 0) - (ln.outstanding_principal or 0)
+        card = cards.get(ln.card_id) if ln.card_id else None
+        day = emi_day(ln, card)
+        extras = loan_extras(ln, card, today)
         next_due = None
         if ln.status == "active" and ln.emi_amount:
-            cand = clamp_day(today.year, today.month, ln.emi_day)
+            cand = clamp_day(today.year, today.month, day)
+            if ln.start_date and cand < ln.start_date:
+                cand = clamp_day(ln.start_date.year, ln.start_date.month, day)
             paid_dues = {p.due_date for p in lp}
             while cand in paid_dues:
-                cand = add_months(cand, 1)
+                nxt = add_months(cand.replace(day=1), 1)
+                cand = clamp_day(nxt.year, nxt.month, day)
             next_due = cand
         out.append(
             {
@@ -303,7 +321,7 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                 "progress_pct": pct(repaid, ln.principal),
                 "interest_rate": ln.interest_rate,
                 "emi_amount": r2(ln.emi_amount),
-                "emi_day": ln.emi_day,
+                "emi_day": day,
                 "status": ln.status,
                 "next_due_date": next_due.isoformat() if next_due else None,
                 "payments_count": len(lp),
@@ -311,6 +329,14 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                 "interest_paid": r2(sum(p.interest_component for p in lp)),
                 "tenure_months": ln.tenure_months,
                 "start_date": ln.start_date.isoformat() if ln.start_date else None,
+                **extras,
+                "repayment_mode": ln.repayment_mode,
+                "account_id": ln.account_id,
+                "card_id": ln.card_id,
+                "card_name": card.name if card else None,
+                "for_person_id": ln.for_person_id,
+                "person_name": people.get(ln.for_person_id) if ln.for_person_id else None,
+                "friend": friends.get(ln.id),
             }
         )
     return out

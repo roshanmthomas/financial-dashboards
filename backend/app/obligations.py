@@ -83,11 +83,19 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
     for p in db.scalars(select(m.LoanPayment).where(m.LoanPayment.status == "paid")):
         if p.due_date:
             paid[(p.loan_id, p.due_date)] = p.payment_date
+    from .loan_schedule import emi_day, schedule
+
+    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
     for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active")):
-        if not ln.emi_amount:
-            continue
-        for d in _monthly_dates(ln.emi_day, start, end):
-            if ln.start_date and d < ln.start_date:
+        if not ln.emi_amount or ln.repayment_mode == "card_emi":
+            continue  # card EMIs are paid with (and listed under) the card bill
+        card = cards.get(ln.card_id) if ln.card_id else None
+        sched = schedule(ln, card)
+        last = sched[-1] if sched else None
+        for d in _monthly_dates(emi_day(ln, card), start, end):
+            if ln.start_date and (d.year, d.month) < (ln.start_date.year, ln.start_date.month):
+                continue
+            if last and d > last:
                 continue
             add("loan", ln.id, d, f"{ln.name} EMI", "Loan EMI", ln.emi_amount)
             if (ln.id, d) in paid:
@@ -101,7 +109,12 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         for d in _stepped_dates(p.next_due_date, p.premium_frequency, start, end):
             add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount)
 
-    # Credit card payments
+    # Credit card payments (card EMIs are paid with the bill, so they are noted, not added)
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    card_loans: dict[int, list] = {}
+    for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active", m.Loan.card_id.is_not(None))):
+        if ln.repayment_mode == "card_emi":
+            card_loans.setdefault(ln.card_id, []).append(ln)
     for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False))):
         if not c.due_day:
             continue
@@ -110,8 +123,16 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             continue
         estimated = c.statement_due is None
         note = "Amount is current outstanding; statement due not recorded" if estimated else None
+        emis = [ln for ln in card_loans.get(c.id, [])]
+        if emis:
+            bits = []
+            for ln in emis:
+                who = people.get(ln.for_person_id) if ln.for_person_id else None
+                bits.append(f"{ln.name} EMI" + (f" ({who} repays)" if who else ""))
+            note = "; ".join(filter(None, [note, "Includes " + ", ".join(bits)]))
         for d in _monthly_dates(c.due_day, max(start, today - timedelta(days=7)), end):
             add("card", c.id, d, f"{c.name} payment", "Credit card payment", amount, estimated=estimated, note=note)
+            items[-1]["linked_emis"] = len(emis)
             break  # only the next statement is known
 
     # Repayment plans where I pay

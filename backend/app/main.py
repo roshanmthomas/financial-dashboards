@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.1.0"
+APP_VERSION = "29.2.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -44,9 +44,24 @@ DEFAULT_CATEGORIES = {
 }
 
 
-def init_db() -> None:
-    """Create missing tables and default categories. Never alters existing rows."""
+def migrate_schema() -> list[str]:
+    """Bring an older database up to date: new tables and new nullable columns.
+
+    A safety backup is written first whenever columns need adding.
+    """
+    from .database import add_missing_columns, missing_columns
+
+    if missing_columns():
+        path = data_io.make_backup("pre-upgrade")
+        print(f"[myfinance] upgrading database schema; safety backup: {path.name}")
+    added = add_missing_columns()
     Base.metadata.create_all(engine)
+    return added
+
+
+def init_db() -> None:
+    """Create missing tables/columns and default categories. Never alters existing rows."""
+    migrate_schema()
     with SessionLocal() as db:
         if db.query(m.Category).count() == 0:
             for kind, names in DEFAULT_CATEGORIES.items():
@@ -99,9 +114,19 @@ def v_sip(d, db, obj):
 
 
 def v_loan(d, db, obj):
-    non_negative(d, "principal", "outstanding_principal", "interest_rate", "emi_amount")
+    non_negative(d, "principal", "outstanding_principal", "interest_rate", "emi_amount", "friend_share")
     day_of_month(d, "emi_day")
     one_of(d.get("status"), ["active", "closed"], "status")
+    one_of(d.get("repayment_mode"), m.REPAYMENT_MODES, "repayment_mode")
+    require(d.get("tenure_months") is None or d["tenure_months"] > 0, "tenure_months must be at least 1")
+    if d.get("repayment_mode") == "card_emi":
+        require(d.get("card_id"), "Pick the credit card this EMI is on")
+    if d.get("card_id"):
+        require(db.get(m.CreditCard, d["card_id"]) is not None, "Unknown credit card")
+    if d.get("for_person_id"):
+        require(db.get(m.Person, d["for_person_id"]) is not None, "Unknown person")
+        require(d.get("tenure_months") and d.get("start_date"),
+                "A loan for someone needs the tenure and remaining months (or start date) so their EMIs can be scheduled")
 
 
 def v_person_entry(d, db, obj):
@@ -397,15 +422,11 @@ def ob_mark(source: str = Body(...), source_id: int = Body(...), due_date: date 
 # ---------------------------------------------------------------------------
 # Loans: mark paid / reverse
 # ---------------------------------------------------------------------------
-@app.post("/api/loans/{loan_id}/pay")
-def loan_pay(loan_id: int, payment_date: date = Body(...), amount: float = Body(...),
-             principal_component: float = Body(...), interest_component: float = Body(0.0),
-             due_date: date | None = Body(None), record_transaction: bool = Body(True),
-             account_id: int | None = Body(None), notes: str | None = Body(None),
-             db: Session = Depends(get_db)):
-    ln = db.get(m.Loan, loan_id)
-    if not ln:
-        raise HTTPException(404, "Loan not found")
+def _pay_loan(db: Session, ln: m.Loan, payment_date: date, amount: float, principal_component: float,
+              interest_component: float, due_date: date | None, record_transaction: bool,
+              account_id: int | None, notes: str | None) -> m.LoanPayment:
+    from .loan_schedule import friend_share
+
     require(amount > 0, "amount must be greater than zero")
     require(principal_component >= 0 and interest_component >= 0, "components cannot be negative")
     require(abs(principal_component + interest_component - amount) < 0.01,
@@ -414,23 +435,176 @@ def loan_pay(loan_id: int, payment_date: date = Body(...), amount: float = Body(
             "principal component exceeds the outstanding principal")
     if due_date:
         dup = db.scalar(select(m.LoanPayment).where(
-            m.LoanPayment.loan_id == loan_id, m.LoanPayment.due_date == due_date, m.LoanPayment.status == "paid"))
+            m.LoanPayment.loan_id == ln.id, m.LoanPayment.due_date == due_date, m.LoanPayment.status == "paid"))
         require(dup is None, f"The EMI due on {due_date.isoformat()} is already marked paid")
     txn_id = None
-    if record_transaction:
-        t = m.Transaction(txn_date=payment_date, description=f"{ln.name} EMI", amount=amount,
+    # For a loan taken for someone, only the user's own part is their spending;
+    # the part the other person repays is money lent, tracked in People.
+    own = amount - (min(friend_share(ln), amount) if ln.for_person_id else 0.0)
+    if record_transaction and own > 0.005:
+        on_card = ln.repayment_mode == "card_emi" and ln.card_id
+        t = m.Transaction(txn_date=payment_date, description=f"{ln.name} EMI", amount=round(own, 2),
                           txn_type="loan_payment", category="Other loan" if not ln.loan_type else f"{ln.loan_type.capitalize()} loan EMI",
-                          account_id=account_id or ln.account_id, source="loan_mark_paid")
+                          account_id=None if on_card and not account_id else (account_id or ln.account_id),
+                          card_id=ln.card_id if on_card else None, source="loan_mark_paid")
         db.add(t)
         db.flush()
         txn_id = t.id
-    p = m.LoanPayment(loan_id=loan_id, payment_date=payment_date, due_date=due_date, amount=amount,
+    p = m.LoanPayment(loan_id=ln.id, payment_date=payment_date, due_date=due_date, amount=amount,
                       principal_component=principal_component, interest_component=interest_component,
                       transaction_id=txn_id, notes=notes)
     ln.outstanding_principal = round(ln.outstanding_principal - principal_component, 2)
     db.add(p)
-    db.commit()
+    return p
+
+
+@app.post("/api/loans/{loan_id}/pay")
+def loan_pay(loan_id: int, payment_date: date = Body(...), amount: float = Body(...),
+             principal_component: float = Body(...), interest_component: float = Body(0.0),
+             due_date: date | None = Body(None), record_transaction: bool = Body(True),
+             account_id: int | None = Body(None), notes: str | None = Body(None),
+             friend_paid: bool = Body(False), db: Session = Depends(get_db)):
+    ln = db.get(m.Loan, loan_id)
+    if not ln:
+        raise HTTPException(404, "Loan not found")
+    try:
+        p = _pay_loan(db, ln, payment_date, amount, principal_component, interest_component, due_date,
+                      record_transaction, account_id, notes)
+        if friend_paid:
+            _record_friend_payment(db, ln, due_date, payment_date, None)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+def _record_friend_payment(db: Session, ln: m.Loan, due: date | None, paid_on: date, amount: float | None) -> m.PersonEntry:
+    from .loan_schedule import friend_rows, friend_share
+
+    require(ln.for_person_id is not None, "This loan is not linked to a person")
+    row = next((r for r in friend_rows(db) if r["loan_id"] == ln.id), None)
+    pending = [date.fromisoformat(x) for x in (row["pending_due_dates"] if row else [])]
+    if due is None:
+        require(bool(pending), "Every EMI of this loan is already marked as paid by them")
+        due = pending[0]
+    else:
+        dup = db.scalar(select(m.PersonEntry).where(
+            m.PersonEntry.loan_id == ln.id, m.PersonEntry.due_date == due,
+            m.PersonEntry.kind == "settlement_received"))
+        require(dup is None, f"Their payment for the EMI due {due.isoformat()} is already recorded")
+    amt = amount if amount is not None else friend_share(ln)
+    require(amt > 0, "amount must be greater than zero")
+    e = m.PersonEntry(person_id=ln.for_person_id, entry_date=paid_on, kind="settlement_received",
+                      amount=round(amt, 2), loan_id=ln.id, due_date=due,
+                      description=f"{ln.name}: EMI due {due.strftime('%d %b %Y')}")
+    db.add(e)
+    return e
+
+
+@app.post("/api/loans/{loan_id}/friend-paid")
+def loan_friend_paid(loan_id: int, due_date: date | None = Body(None), paid_on: date | None = Body(None),
+                     amount: float | None = Body(None), db: Session = Depends(get_db)):
+    """The person this loan was taken for repaid one EMI (oldest pending by default)."""
+    ln = db.get(m.Loan, loan_id)
+    if not ln:
+        raise HTTPException(404, "Loan not found")
+    e = _record_friend_payment(db, ln, due_date, paid_on or date.today(), amount)
+    db.commit()
+    return to_dict(e)
+
+
+@app.get("/api/analytics/friend-emis")
+def a_friend_emis(db: Session = Depends(get_db)):
+    from .loan_schedule import friend_rows
+
+    return friend_rows(db)
+
+
+def _bill_items(db: Session, card: m.CreditCard, due: date) -> list[dict]:
+    """EMIs on this card that belong to the bill due on ``due``."""
+    from .loan_schedule import friend_rows, schedule
+
+    friends = {r["loan_id"]: r for r in friend_rows(db)}
+    paid = {(p.loan_id, p.due_date) for p in db.scalars(select(m.LoanPayment).where(m.LoanPayment.status == "paid"))}
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    out = []
+    loans = db.scalars(select(m.Loan).where(m.Loan.card_id == card.id, m.Loan.status == "active").order_by(m.Loan.name))
+    for ln in loans:
+        emi_date = next((d for d in schedule(ln, card) if (d.year, d.month) == (due.year, due.month)), None)
+        fr = friends.get(ln.id)
+        friend_due = None
+        if fr:
+            pend = [date.fromisoformat(x) for x in fr["pending_due_dates"]]
+            friend_due = next((d for d in pend if (d.year, d.month) <= (due.year, due.month)), None)
+        if emi_date is None and friend_due is None:
+            continue
+        est_interest = round((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 1200, 2)
+        out.append({
+            "loan_id": ln.id,
+            "loan_name": ln.name,
+            "emi_amount": ln.emi_amount,
+            "emi_due_date": emi_date.isoformat() if emi_date else None,
+            "emi_already_paid": bool(emi_date and (ln.id, emi_date) in paid),
+            "estimated_interest": min(est_interest, ln.emi_amount or 0),
+            "interest_rate": ln.interest_rate,
+            "outstanding_principal": ln.outstanding_principal,
+            "person_id": ln.for_person_id,
+            "person_name": people.get(ln.for_person_id) if ln.for_person_id else None,
+            "friend_due_date": friend_due.isoformat() if friend_due else None,
+            "friend_amount": fr["monthly_share"] if fr else None,
+        })
+    return out
+
+
+@app.get("/api/credit-cards/{card_id}/bill-items")
+def card_bill_items(card_id: int, due_date: date = Query(...), db: Session = Depends(get_db)):
+    card = db.get(m.CreditCard, card_id)
+    if not card:
+        raise HTTPException(404, "Card not found")
+    return _bill_items(db, card, due_date)
+
+
+@app.post("/api/credit-cards/{card_id}/bill-paid")
+def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | None = Body(None),
+                   friend_loan_ids: list[int] = Body([]), emi_payments: list[dict] = Body([]),
+                   db: Session = Depends(get_db)):
+    """Mark a card bill paid, plus (optionally) the EMIs on it and friends' repayments. All or nothing."""
+    card = db.get(m.CreditCard, card_id)
+    if not card:
+        raise HTTPException(404, "Card not found")
+    paid_on = paid_on or date.today()
+    items = {i["loan_id"]: i for i in _bill_items(db, card, due_date)}
+    try:
+        mk = db.scalar(select(m.ObligationMark).where(
+            m.ObligationMark.source == "card", m.ObligationMark.source_id == card_id, m.ObligationMark.due_date == due_date))
+        if not mk:
+            mk = m.ObligationMark(source="card", source_id=card_id, due_date=due_date)
+            db.add(mk)
+        mk.status = "paid"
+        mk.paid_on = paid_on
+        friends_done, emis_done = [], []
+        for lid in friend_loan_ids:
+            it = items.get(lid)
+            require(it is not None and it["friend_due_date"], f"Nothing pending from a friend for loan {lid} on this bill")
+            _record_friend_payment(db, db.get(m.Loan, lid), date.fromisoformat(it["friend_due_date"]), paid_on, None)
+            friends_done.append(lid)
+        for ep in emi_payments:
+            lid = int(ep.get("loan_id", 0))
+            it = items.get(lid)
+            require(it is not None and it["emi_due_date"] and not it["emi_already_paid"],
+                    f"No unpaid EMI for loan {lid} on this bill")
+            interest = float(ep.get("interest_component", 0) or 0)
+            amount = float(it["emi_amount"])
+            require(0 <= interest <= amount, "interest must be between 0 and the EMI")
+            _pay_loan(db, db.get(m.Loan, lid), paid_on, amount, round(amount - interest, 2), interest,
+                      date.fromisoformat(it["emi_due_date"]), True, None, "Paid with card bill")
+            emis_done.append(lid)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return {"status": "paid", "friend_payments": friends_done, "emi_payments": emis_done}
 
 
 @app.post("/api/loan-payments/{payment_id}/reverse")
@@ -501,8 +675,8 @@ def data_backup_create(db: Session = Depends(get_db)):
 @app.post("/api/data/restore")
 def data_restore(name: str = Body(...), confirm: str = Body(...), db: Session = Depends(get_db)):
     result = data_io.restore_backup(db, name, confirm)
+    migrate_schema()  # an older backup may predate the newest columns
     with SessionLocal() as s:
-        Base.metadata.create_all(engine)
         s.add(m.ImportHistory(action="restore", filename=name, status="success", safety_backup=result["safety_backup"]))
         s.commit()
     return result

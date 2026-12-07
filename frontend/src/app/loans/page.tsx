@@ -1,9 +1,10 @@
 "use client";
-import { Check, Landmark, Plus, Undo2 } from "lucide-react";
+import { Check, HandCoins, Landmark, Plus, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { useNameMap } from "@/components/domain";
 import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms";
+import { LoanForm, MODE_LABEL } from "@/components/LoanForm";
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
 import { ChartCard, EmptyState, MiniKPI, PageHeader, ProgressIndicator, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
@@ -18,6 +19,8 @@ export default function LoansPage() {
   const names = useNameMap("/api/loans");
   const ed = useResourceEditor("loans");
   const [paying, setPaying] = useState<LoanRow | null>(null);
+  const [form, setForm] = useState<{ row: Row | null; summary?: LoanRow } | null>(null);
+  const [friendPay, setFriendPay] = useState<LoanRow | null>(null);
   const [reversing, setReversing] = useState<Row | null>(null);
   const active = (loans.data ?? []).filter((l) => l.status === "active");
   const totalOut = active.reduce((s, l) => s + l.outstanding_principal, 0);
@@ -29,9 +32,9 @@ export default function LoansPage() {
     <>
       <PageHeader
         title="Loans & EMIs"
-        description="Marking an EMI paid reduces outstanding principal by its principal component and records a loan-payment transaction. Reversal restores both."
+        description="Marking an EMI paid reduces outstanding principal by its principal component and records a loan-payment transaction. Reversal restores both. Loans taken for a friend also show in People & Settlements."
         actions={
-          <button className="btn primary" onClick={() => ed.create()}>
+          <button className="btn primary" onClick={() => setForm({ row: null })}>
             <Plus size={15} /> Add loan
           </button>
         }
@@ -46,7 +49,7 @@ export default function LoansPage() {
       <SectionTitle title="Your loans" />
       {!loans.loading && !(loans.data ?? []).length && (
         <div className="card">
-          <EmptyState icon={Landmark} title="No loans recorded" description="Add home, car, personal or education loans to track EMIs and repayment progress." action={<button className="btn sm primary" onClick={() => ed.create()}>Add loan</button>} />
+          <EmptyState icon={Landmark} title="No loans recorded" description="Add home, car, personal or education loans to track EMIs and repayment progress." action={<button className="btn sm primary" onClick={() => setForm({ row: null })}>Add loan</button>} />
         </div>
       )}
       <div className="grid g-3">
@@ -55,11 +58,11 @@ export default function LoansPage() {
             <div className="flex between">
               <div style={{ minWidth: 0 }}>
                 <div className="cell-main">{l.name}</div>
-                <div className="cell-sub">{[l.lender, titleCase(l.loan_type)].filter(Boolean).join(" · ")}</div>
+                <div className="cell-sub">{[l.lender, titleCase(l.loan_type), l.repayment_mode ? (l.repayment_mode === "card_emi" && l.card_name ? `EMI on ${l.card_name}` : MODE_LABEL[l.repayment_mode]) : null].filter(Boolean).join(" · ")}</div>
               </div>
               <div className="flex" style={{ gap: 2 }}>
                 <StatusBadge status={l.status} />
-                {rawFor(l.id) && <RowActions onEdit={() => ed.edit(rawFor(l.id)!)} onDelete={() => ed.remove(rawFor(l.id)!)} />}
+                {rawFor(l.id) && <RowActions onEdit={() => setForm({ row: rawFor(l.id)!, summary: l })} onDelete={() => ed.remove(rawFor(l.id)!)} />}
               </div>
             </div>
             <div className="kpi-value sm mt-1 num">{inr(l.outstanding_principal)}</div>
@@ -70,13 +73,33 @@ export default function LoansPage() {
               <StatLine label="EMI" value={inr(l.emi_amount)} sub={`day ${l.emi_day}`} />
               <StatLine label="Interest rate" value={l.interest_rate != null ? `${l.interest_rate}% p.a.` : "—"} />
               <StatLine label="Next due" value={l.next_due_date ? fmtDate(l.next_due_date) : "—"} />
+              <StatLine label="EMIs left" value={l.remaining_months != null && l.tenure_months ? `${l.remaining_months} of ${l.tenure_months}` : "—"} sub={l.end_date ? `ends ${fmtDate(l.end_date, true)} ${l.end_date.slice(0, 4)}` : !l.start_date ? "add months left" : undefined} />
               <StatLine label="Payments recorded" value={`${l.payments_count} · ${inr(l.total_paid)}`} />
             </div>
-            {l.status === "active" && l.emi_amount > 0 && (
-              <button className="btn teal sm mt-1" style={{ width: "100%" }} onClick={() => setPaying(l)}>
-                <Check size={14} /> Mark EMI paid
-              </button>
+            {l.friend && (
+              <div className="friend-box mt-1">
+                <div className="flex between">
+                  <span><strong>{l.friend.person_name}</strong> repays {inr(l.friend.monthly_share)}/month</span>
+                  <span className="num">{inr(l.friend.remaining)} left</span>
+                </div>
+                <div className="small muted">
+                  {l.friend.instalments_received} of {l.friend.instalments_total} received
+                  {l.friend.next_due_date ? <> · next by <span className={l.friend.overdue ? "neg" : ""}>{fmtDate(l.friend.next_due_date)}</span></> : " · all received"}
+                </div>
+              </div>
             )}
+            <div className="flex mt-1" style={{ gap: 6 }}>
+              {l.status === "active" && l.emi_amount > 0 && (
+                <button className="btn teal sm" style={{ flex: 1 }} onClick={() => setPaying(l)}>
+                  <Check size={14} /> Mark EMI paid
+                </button>
+              )}
+              {l.friend?.next_due_date && (
+                <button className="btn sm" style={{ flex: 1 }} onClick={() => setFriendPay(l)}>
+                  <HandCoins size={14} /> {l.friend.person_name} paid
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>
@@ -113,7 +136,24 @@ export default function LoansPage() {
       </div>
 
       {ed.element}
+      {form && <LoanForm row={form.row} summary={form.summary} onClose={() => setForm(null)} />}
       {paying && <PayDialog loan={paying} onClose={() => setPaying(null)} />}
+      {friendPay?.friend && (
+        <ConfirmationDialog
+          title={`${friendPay.friend.person_name} paid you?`}
+          confirmLabel="Mark received"
+          message={
+            <>
+              Records <strong>{inr(friendPay.friend.monthly_share)}</strong> from {friendPay.friend.person_name} for the <strong>{friendPay.name}</strong> EMI due {fmtDate(friendPay.friend.next_due_date)}, dated today. What they owe goes down to {inr(Math.max(friendPay.friend.remaining - friendPay.friend.monthly_share, 0))}. You can undo it from the People ledger.
+            </>
+          }
+          onConfirm={async () => {
+            await mutate(`/api/loans/${friendPay.id}/friend-paid`, "POST", { due_date: friendPay.friend!.next_due_date });
+            toast("Repayment recorded");
+          }}
+          onClose={() => setFriendPay(null)}
+        />
+      )}
       {reversing && (
         <ConfirmationDialog
           title="Reverse this EMI payment?"
@@ -141,7 +181,10 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
   const [due, setDue] = useState(loan.next_due_date ?? "");
   const [amount, setAmount] = useState(String(loan.emi_amount));
   const [interest, setInterest] = useState(String(Math.min(estInterest, loan.emi_amount)));
-  const [record, setRecord] = useState(true);
+  const fullyRepaid = !!loan.friend && loan.friend.monthly_share >= loan.emi_amount;
+  const [record, setRecord] = useState(!fullyRepaid);
+  const friendDue = loan.friend?.pending_due_dates ?? [];
+  const [friendPaid, setFriendPaid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const principal = Math.round((Number(amount) - Number(interest)) * 100) / 100;
@@ -159,6 +202,7 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
         principal_component: principal,
         interest_component: Number(interest),
         record_transaction: record,
+        friend_paid: friendPaid,
       });
       toast("EMI marked paid");
       onClose();
@@ -206,7 +250,13 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
         </div>
         <label className="check field wide">
           <input type="checkbox" checked={record} onChange={(e) => setRecord(e.target.checked)} /> Also record a loan-payment transaction (untick if you already entered it)
+          {loan.friend ? ` · only your own part is counted as spending` : ""}
         </label>
+        {loan.friend && due && friendDue.includes(due) && (
+          <label className="check field wide">
+            <input type="checkbox" checked={friendPaid} onChange={(e) => setFriendPaid(e.target.checked)} /> {loan.friend.person_name} has also paid me {inr(loan.friend.monthly_share)} for this EMI
+          </label>
+        )}
       </div>
       {error && <div className="field-error mt-1">{error}</div>}
     </Modal>

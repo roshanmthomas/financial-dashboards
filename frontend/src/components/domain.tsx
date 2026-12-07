@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { CalendarClock, Check, Receipt, Undo2 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { CardBillDialog } from "./CardBillDialog";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, pct, sentence } from "@/lib/format";
 import type { LoanRow, Obligation, Row } from "@/lib/types";
@@ -85,6 +86,11 @@ export function ObligationList({ items, loading, limit = 7, compact }: { items?:
 }
 
 export function ObligationTable({ items, loading }: { items?: Obligation[]; loading?: boolean }) {
+  const [bill, setBill] = useState<Obligation | null>(null);
+  const markPaid = (o: Obligation) => {
+    if (o.source === "card" && o.status !== "paid" && o.linked_emis) return setBill(o);
+    toggleObligationPaid(o).catch((e) => toast(e.message, "error"));
+  };
   const cols: Column<Obligation & { id?: number }>[] = [
     { key: "due_date", header: "Due date", render: (o) => <span className="nowrap">{fmtDate(o.due_date)}</span> },
     {
@@ -119,13 +125,15 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
         o.source === "loan" ? (
           <Link href="/loans" className="btn sm">Loans</Link>
         ) : (
-          <button className="btn sm" onClick={() => toggleObligationPaid(o).catch((e) => toast(e.message, "error"))}>
+          <button className="btn sm" onClick={() => markPaid(o)}>
             {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
           </button>
         ),
     },
   ];
   return (
+    <>
+    {bill && <CardBillDialog ob={bill} onClose={() => setBill(null)} />}
     <DataTable
       columns={cols}
       rows={items}
@@ -147,7 +155,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
           <div className="txn-amt" style={{ textAlign: "right" }}>
             <div className="num" style={{ fontWeight: 600 }}>{inr(o.amount)}</div>
             {o.source !== "loan" ? (
-              <button className="link-btn small" onClick={() => toggleObligationPaid(o).catch((e) => toast(e.message, "error"))}>
+              <button className="link-btn small" onClick={() => markPaid(o)}>
                 {o.status === "paid" ? "Undo" : "Mark paid"}
               </button>
             ) : (
@@ -158,6 +166,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       )}
       empty={<EmptyState icon={CalendarClock} title="Nothing scheduled in this window" description="Only confirmed schedules from SIPs, loans, insurance, cards and recurring obligations are shown." />}
     />
+    </>
   );
 }
 

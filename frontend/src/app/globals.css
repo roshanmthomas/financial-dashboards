@@ -2118,3 +2118,29 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sheet { animation: none; }
 }
+
+/* v29.2 · loans repaid by friends */
+.friend-box {
+  background: var(--gold-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.bill-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.bill-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+.bill-item .check {
+  font-size: 13.5px;
+}
+.bill-item .input {
+  max-width: 140px;
+}

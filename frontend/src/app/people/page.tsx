@@ -1,14 +1,15 @@
 "use client";
-import { Plus, Users } from "lucide-react";
+import { HandCoins, Plus, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { useNameMap } from "@/components/domain";
-import { useResourceEditor } from "@/components/forms";
+import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
+import { toast } from "@/components/Toast";
 import { RowActions } from "@/components/RowActions";
 import { ChartCard, CurrencyDisplay, EmptyState, MiniKPI, PageHeader, StatusBadge, Tabs } from "@/components/ui";
-import { useApi } from "@/lib/api";
+import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, titleCase } from "@/lib/format";
-import type { PersonBalance, Row } from "@/lib/types";
+import type { FriendEmi, PersonBalance, Row } from "@/lib/types";
 
 const KIND_LABEL: Record<string, string> = {
   lent: "Lent",
@@ -23,6 +24,9 @@ export default function PeoplePage() {
   const people = useApi<Row[]>("/api/people");
   const entries = useApi<Row[]>("/api/person-entries");
   const plans = useApi<Row[]>("/api/repayment-plans");
+  const friendEmis = useApi<FriendEmi[]>("/api/analytics/friend-emis");
+  const loanNames = useNameMap("/api/loans");
+  const [receiving, setReceiving] = useState<FriendEmi | null>(null);
   const names = useNameMap("/api/people");
   const pEd = useResourceEditor("people");
   const eEd = useResourceEditor("person-entries", (e) => `${KIND_LABEL[String(e.kind)]} ${inr(Number(e.amount))}`);
@@ -63,6 +67,29 @@ export default function PeoplePage() {
           value={tab}
           onChange={setTab}
         />
+        {tab === "balances" && !!(friendEmis.data ?? []).length && (
+          <div style={{ marginBottom: 16 }}><ChartCard title="EMIs friends repay you" subtitle="Loans and card EMIs you took for someone. Each instalment is due on or before the EMI / card due date.">
+            <DataTable
+              rows={(friendEmis.data ?? []).map((f) => ({ ...f, id: f.loan_id }))}
+              initialSort={{ key: "next_due_date", dir: "asc" }}
+              columns={[
+                { key: "person_name", header: "Person", render: (f) => <span className="cell-main">{f.person_name ?? "—"}</span> },
+                { key: "loan_name", header: "For", render: (f) => <div><div>{f.loan_name}</div><div className="cell-sub">{f.card_name ? `EMI on ${f.card_name}` : ""}</div></div> },
+                { key: "monthly_share", header: "Per month", align: "right", render: (f) => inr(f.monthly_share) },
+                { key: "instalments_received", header: "Received", align: "right", render: (f) => `${f.instalments_received} of ${f.instalments_total}` },
+                { key: "remaining", header: "Still owes", align: "right", render: (f) => <strong className="num">{inr(f.remaining)}</strong> },
+                { key: "next_due_date", header: "Next due", render: (f) => (f.next_due_date ? <span className={f.overdue ? "neg" : ""}>{fmtDate(f.next_due_date)}</span> : <StatusBadge label="All received" tone="positive" />) },
+                {
+                  key: "actions",
+                  header: "",
+                  align: "right",
+                  sortable: false,
+                  render: (f) => (f.next_due_date ? <button className="btn sm" onClick={() => setReceiving(f)}><HandCoins size={13} /> Mark received</button> : null),
+                },
+              ]}
+            />
+          </ChartCard></div>
+        )}
         {tab === "balances" && (
           <section className="card">
             <DataTable
@@ -71,7 +98,7 @@ export default function PeoplePage() {
               empty={<EmptyState icon={Users} title="No people yet" description="Add the people you lend to or borrow from." action={<button className="btn sm primary" onClick={() => pEd.create()}>Add person</button>} />}
               columns={[
                 { key: "name", header: "Person", render: (p) => <div><div className="cell-main">{p.name}</div><div className="cell-sub">{p.relationship_label ?? ""}</div></div> },
-                { key: "lent", header: "Lent", align: "right", render: (p) => inr(p.lent) },
+                { key: "lent", header: "Lent", align: "right", render: (p) => <div><div>{inr(p.lent)}</div>{p.lent_via_loans > 0 && <div className="cell-sub">{inr(p.lent_via_loans)} via EMIs</div>}</div> },
                 { key: "settled_received", header: "Received back", align: "right", render: (p) => inr(p.settled_received) },
                 { key: "borrowed", header: "Borrowed", align: "right", render: (p) => inr(p.borrowed) },
                 { key: "settled_paid", header: "Paid back", align: "right", render: (p) => inr(p.settled_paid) },
@@ -109,7 +136,7 @@ export default function PeoplePage() {
                 { key: "entry_date", header: "Date", render: (e) => fmtDate(String(e.entry_date)) },
                 { key: "person_id", header: "Person", render: (e) => names.get(Number(e.person_id)) ?? "—" },
                 { key: "kind", header: "Type", render: (e) => <StatusBadge label={KIND_LABEL[String(e.kind)]} tone={e.kind === "lent" || e.kind === "settlement_paid" ? "info" : e.kind === "offset" ? "" : "gold"} /> },
-                { key: "description", header: "Description", render: (e) => String(e.description ?? "—") },
+                { key: "description", header: "Description", render: (e) => <div><div>{String(e.description ?? "—")}</div>{e.loan_id ? <div className="cell-sub">EMI repayment · {loanNames.get(Number(e.loan_id)) ?? "loan"}</div> : null}</div> },
                 { key: "amount", header: "Amount", align: "right", render: (e) => inr(Number(e.amount), { decimals: true }) },
                 { key: "actions", header: "", align: "right", render: (e) => <RowActions onEdit={() => eEd.edit(e)} onDelete={() => eEd.remove(e)} /> },
               ]}
@@ -137,6 +164,22 @@ export default function PeoplePage() {
       </div>
       {pEd.element}
       {eEd.element}
+      {receiving && (
+        <ConfirmationDialog
+          title={`${receiving.person_name} paid you?`}
+          confirmLabel="Mark received"
+          message={
+            <>
+              Records <strong>{inr(receiving.monthly_share)}</strong> from {receiving.person_name} for the <strong>{receiving.loan_name}</strong> EMI due {fmtDate(receiving.next_due_date)}, dated today. To undo, delete the entry in the Ledger tab.
+            </>
+          }
+          onConfirm={async () => {
+            await mutate(`/api/loans/${receiving.loan_id}/friend-paid`, "POST", { due_date: receiving.next_due_date });
+            toast("Repayment recorded");
+          }}
+          onClose={() => setReceiving(null)}
+        />
+      )}
       {rEd.element}
     </>
   );
