@@ -1,5 +1,12 @@
 # Changelog
 
+## 29.8.0 · 2026-12-07 · Tabs and switches that move
+
+* One highlight now glides to the active item instead of jumping: page tabs (olive-to-teal underline with a soft wash), every segmented switch (Cards / Table, 6M / 12M, 30/60/90 days, forecast horizon), the Quick add kinds (Expense / Income / Invest / Transfer), the sidebar's active page (with its brass bar) and the phone bottom nav (a brass bar above the active item). Built with `useActiveIndicator` + `SlideIndicator` in `lib/motion.tsx`; it follows resizes and the sidebar collapse.
+* Tab content fades up into place on every switch, month labels flip when you page through months, phone card lists and filter rows ease in.
+* Reduced motion keeps the highlight but drops the glide (existing global rule).
+
+
 ## 29.7.0 · 2026-12-07 · Every page tells its story
 
 ### A one-line story at the top of each page

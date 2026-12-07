@@ -10,6 +10,7 @@ import { ALL_PAGES, NAV, pageFor } from "@/lib/nav";
 import type { Obligation } from "@/lib/types";
 import { QuickAdd } from "./QuickAdd";
 import { Toaster } from "./Toast";
+import { SlideIndicator, useActiveIndicator } from "@/lib/motion";
 
 /** Open the quick-add sheet from anywhere. */
 export function openQuickAdd() {
@@ -36,6 +37,8 @@ function writeLS(key: string, v: string) {
 export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
   const pathname = usePathname();
   const active = pageFor(pathname).href;
+  // Re-measure on collapse too: the highlight's width changes with the sidebar.
+  const [navRef, navBox] = useActiveIndicator<HTMLElement>(`${active}|${collapsed}`);
   return (
     <aside className="sidebar" aria-label="Main navigation">
       <div className="sidebar-brand">
@@ -47,7 +50,8 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
           <div className="brand-sub">{BRAND.tagline}</div>
         </div>
       </div>
-      <nav className="sidebar-nav">
+      <nav className="sidebar-nav has-ind" ref={navRef}>
+        <SlideIndicator box={navBox} className="ind-nav" />
         {NAV.map((g) => (
           <div className="nav-group" key={g.label}>
             <div className="nav-group-label">{g.label}</div>
@@ -194,6 +198,7 @@ function SignOut() {
 
 function BottomNav({ onMore, onAdd }: { onMore: () => void; onAdd: () => void }) {
   const active = pageFor(usePathname()).href;
+  const [bnRef, bnBox] = useActiveIndicator<HTMLElement>(active);
   const item = (href: string, label: string, Icon: typeof Plus) => (
     <Link href={href} className={`bn-item ${active === href ? "on" : ""}`} aria-current={active === href ? "page" : undefined}>
       <Icon size={20} />
@@ -201,7 +206,8 @@ function BottomNav({ onMore, onAdd }: { onMore: () => void; onAdd: () => void })
     </Link>
   );
   return (
-    <nav className="bottom-nav" aria-label="Quick navigation">
+    <nav className="bottom-nav has-ind" aria-label="Quick navigation" ref={bnRef}>
+      <SlideIndicator box={bnBox} className="ind-bn" />
       {item("/", "Home", LayoutDashboard)}
       {item("/transactions", "Activity", ArrowLeftRight)}
       <button className="bn-add" onClick={onAdd} aria-label="Quick add transaction">

@@ -325,7 +325,7 @@ function CashFlow() {
       <div className="flex between wrap" style={{ marginBottom: 14 }}>
         <div className="flex">
           <button className="btn sm" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-          <strong className="serif" style={{ fontSize: 17, minWidth: 140, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
+          <strong key={month} className="serif month-flip" style={{ fontSize: 17, minWidth: 140, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
           <button className="btn sm" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
         </div>
         <span className="muted small">Savings = income − expenses − investment contributions − loan payments</span>

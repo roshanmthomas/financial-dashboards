@@ -140,7 +140,7 @@ export default function GoalsBudgetsPage() {
         <h3 style={{ fontSize: 15 }}>Monthly budgets</h3>
         <div className="flex">
           <button className="btn sm" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-          <strong style={{ minWidth: 120, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
+          <strong key={month} className="month-flip" style={{ minWidth: 120, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
           <button className="btn sm" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
         </div>
       </div>
