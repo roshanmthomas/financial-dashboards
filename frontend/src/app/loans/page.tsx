@@ -1,15 +1,17 @@
 "use client";
-import { Check, HandCoins, Landmark, Plus, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { BadgePercent, CalendarRange, Check, HandCoins, Landmark, PiggyBank, Plus, Undo2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { useNameMap } from "@/components/domain";
 import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms";
 import { LoanForm, MODE_LABEL } from "@/components/LoanForm";
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
-import { ChartCard, EmptyState, MiniKPI, PageHeader, ProgressIndicator, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { RankBars, Ring, SegmentBar, StatTile } from "@/components/visuals";
 import { mutate, useApi } from "@/lib/api";
-import { fmtDate, inr, pct, titleCase, todayISO } from "@/lib/format";
+import { fmtDate, fmtMonth, inr, pct, titleCase, todayISO } from "@/lib/format";
 import type { LoanRow, Row } from "@/lib/types";
 
 export default function LoansPage() {
@@ -27,6 +29,31 @@ export default function LoansPage() {
   const totalEmi = active.reduce((s, l) => s + l.emi_amount, 0);
   const totalPrin = active.reduce((s, l) => s + l.principal, 0);
   const rawFor = (id: number) => (raw.data ?? []).find((r) => r.id === id);
+  const interestPaid = (loans.data ?? []).reduce((s, l) => s + l.interest_paid, 0);
+  const friends = active.filter((l) => l.friend);
+  const friendLeft = friends.reduce((s, l) => s + (l.friend?.remaining ?? 0), 0);
+  const friendMonthly = friends.reduce((s, l) => s + (l.friend?.monthly_share ?? 0), 0);
+  const repaidPct = totalPrin ? ((totalPrin - totalOut) / totalPrin) * 100 : null;
+
+  /** Recorded (non-reversed) EMI payments per month, split into principal and interest. */
+  const payMix = useMemo(() => {
+    const m = new Map<string, { month: string; Principal: number; Interest: number }>();
+    (pays.data ?? []).forEach((p) => {
+      if (p.status !== "paid") return;
+      const k = String(p.payment_date).slice(0, 7);
+      const r = m.get(k) ?? { month: k, Principal: 0, Interest: 0 };
+      r.Principal += Number(p.principal_component ?? 0);
+      r.Interest += Number(p.interest_component ?? 0);
+      m.set(k, r);
+    });
+    return Array.from(m.values()).sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+  }, [pays.data]);
+
+  const byEnd = useMemo(
+    () => [...active].filter((l) => l.remaining_months != null).sort((a, b) => (a.remaining_months ?? 0) - (b.remaining_months ?? 0)),
+    [active],
+  );
+  const lastEnd = byEnd.length ? byEnd[byEnd.length - 1] : null;
 
   return (
     <>
@@ -39,12 +66,96 @@ export default function LoansPage() {
           </button>
         }
       />
-      <div className="grid g-4">
-        <MiniKPI label="Outstanding principal" value={inr(totalOut)} sub={`${active.length} active loan(s)`} />
-        <MiniKPI label="Monthly EMIs" value={inr(totalEmi)} />
-        <MiniKPI label="Principal repaid" value={inr(totalPrin - totalOut)} sub={totalPrin ? `${pct(((totalPrin - totalOut) / totalPrin) * 100, 0)} of original` : undefined} />
-        <MiniKPI label="Interest paid (recorded)" value={inr((loans.data ?? []).reduce((s, l) => s + l.interest_paid, 0))} />
+      <div className="grid g-5">
+        <StatTile
+          icon={Landmark}
+          tone="ink"
+          label="Outstanding principal"
+          value={inr(totalOut)}
+          sub={`${active.length} active loan(s) · ${pct(repaidPct, 0)} of original repaid`}
+          ring={{ value: repaidPct, tone: "teal", label: "Principal repaid across active loans" }}
+        />
+        <StatTile icon={CalendarRange} tone="ochre" label="Monthly EMIs" value={inr(totalEmi)} sub={friendMonthly ? `${inr(friendMonthly)} of it is repaid by friends` : "Across active loans"} />
+        <StatTile icon={PiggyBank} tone="teal" label="Principal repaid" value={inr(totalPrin - totalOut)} sub={totalPrin ? `of ${inr(totalPrin)} borrowed` : undefined} meter={totalPrin ? { value: repaidPct, label: "Principal repaid" } : undefined} />
+        <StatTile icon={BadgePercent} tone="neg" label="Interest paid (recorded)" value={inr(interestPaid)} sub="From EMI payments you marked paid" />
+        <StatTile
+          icon={HandCoins}
+          tone="olive"
+          label="Friends still owe"
+          value={inr(friendLeft)}
+          sub={friends.length ? `${friends.length} EMI(s) taken for friends` : "No EMIs taken for friends"}
+        />
       </div>
+
+      {active.length > 0 && (
+        <div className="grid g-main section">
+          <ChartCard title="Repayment Progress" subtitle="Principal repaid against what is still outstanding, per loan">
+            <div className="stack-list">
+              {active.map((l, i) => (
+                <div key={l.id} className="loan-prog">
+                  <div className="flex between small" style={{ marginBottom: 6 }}>
+                    <span className="cell-main">{l.name}{l.friend ? <span className="muted"> · for {l.friend.person_name}</span> : null}</span>
+                    <span className="muted num">{pct(l.progress_pct, 0)} repaid</span>
+                  </div>
+                  <SegmentBar
+                    legend={i === 0}
+                    parts={[
+                      { label: "Repaid", value: l.repaid_principal, color: SERIES[0] },
+                      { label: "Outstanding", value: l.outstanding_principal, color: SERIES[1] },
+                    ]}
+                  />
+                  {i > 0 && (
+                    <div className="flex between small muted" style={{ marginTop: 4 }}>
+                      <span>Repaid {inr(l.repaid_principal)}</span>
+                      <span>Outstanding {inr(l.outstanding_principal)}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </ChartCard>
+          <ChartCard title="Where the EMIs go" subtitle="Monthly EMI by loan">
+            <DonutChart data={active.map((l) => ({ key: String(l.id), label: l.name, value: l.emi_amount }))} centerLabel="Per month" height={190} />
+          </ChartCard>
+        </div>
+      )}
+
+      {active.length > 0 && (
+        <div className="grid g-2 section">
+          <ChartCard
+            title="Debt-free Timeline"
+            subtitle="EMIs left on each loan, from tenure and start date"
+            footer={lastEnd?.end_date ? <>Last EMI on current schedules: <strong>{fmtDate(lastEnd.end_date)}</strong> ({lastEnd.name})</> : undefined}
+          >
+            {byEnd.length ? (
+              <RankBars
+                format={(v) => `${v} EMI${v === 1 ? "" : "s"}`}
+                rows={byEnd.map((l) => ({
+                  key: l.id,
+                  label: l.name,
+                  sub: l.end_date ? `ends ${fmtMonth(l.end_date.slice(0, 7), true)}` : undefined,
+                  value: l.remaining_months ?? 0,
+                  color: l.remaining_months != null && l.remaining_months <= 6 ? SERIES[0] : INK,
+                  right: `${l.remaining_months} of ${l.tenure_months ?? "?"} left`,
+                }))}
+              />
+            ) : (
+              <EmptyState title="Add tenure to see payoff dates" description="Edit a loan and fill in tenure and EMIs left." compact />
+            )}
+          </ChartCard>
+          <ChartCard title="Principal vs Interest Paid" subtitle="Recorded EMI payments by month">
+            <StackedBarChart
+              rows={payMix}
+              series={["Principal", "Interest"]}
+              colorFor={(s) => (s === "Principal" ? SERIES[0] : SERIES[4])}
+              loading={pays.loading}
+              height={230}
+              emptyTitle="No EMI payments recorded yet"
+              emptyDescription="Use Mark EMI paid on a loan; the split appears here."
+            />
+          </ChartCard>
+        </div>
+      )}
 
       <SectionTitle title="Your loans" />
       {!loans.loading && !(loans.data ?? []).length && (
@@ -54,7 +165,7 @@ export default function LoansPage() {
       )}
       <div className="grid g-3">
         {(loans.data ?? []).map((l) => (
-          <div className="card card-pad" key={l.id}>
+          <div className="card card-pad loan-card" key={l.id}>
             <div className="flex between">
               <div style={{ minWidth: 0 }}>
                 <div className="cell-main">{l.name}</div>
@@ -65,10 +176,13 @@ export default function LoansPage() {
                 {rawFor(l.id) && <RowActions onEdit={() => setForm({ row: rawFor(l.id)!, summary: l })} onDelete={() => ed.remove(rawFor(l.id)!)} />}
               </div>
             </div>
-            <div className="kpi-value sm mt-1 num">{inr(l.outstanding_principal)}</div>
-            <div className="muted small" style={{ marginBottom: 8 }}>outstanding of {inr(l.principal)}</div>
-            <ProgressIndicator value={l.progress_pct} tone="navy" label="Repayment progress" />
-            <div className="small muted" style={{ marginTop: 4 }}>{pct(l.progress_pct, 0)} of principal repaid</div>
+            <div className="flex mt-1" style={{ gap: 14, alignItems: "center" }}>
+              <Ring value={l.progress_pct} tone={l.status === "active" ? "teal" : "ink"} size={78} stroke={8} label={`${l.name} repaid`} center={pct(l.progress_pct, 0)} caption="repaid" />
+              <div style={{ minWidth: 0 }}>
+                <div className="kpi-value sm num">{inr(l.outstanding_principal)}</div>
+                <div className="muted small">outstanding of {inr(l.principal)}</div>
+              </div>
+            </div>
             <div className="stat-list mt-1">
               <StatLine label="EMI" value={inr(l.emi_amount)} sub={`day ${l.emi_day}`} />
               <StatLine label="Interest rate" value={l.interest_rate != null ? `${l.interest_rate}% p.a.` : "—"} />

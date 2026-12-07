@@ -1,7 +1,8 @@
 "use client";
 import { Camera, Plus, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
-import { NetWorthChart, SimpleLineChart } from "@/components/charts";
+import { NetWorthChart, SERIES, SimpleLineChart } from "@/components/charts";
+import { Ring, SegmentBar } from "@/components/visuals";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
@@ -31,6 +32,17 @@ export default function AccountsPage() {
   const p = pos.data;
   const live = (accounts.data ?? []).filter((a) => !a.archived);
   const archived = (accounts.data ?? []).filter((a) => a.archived);
+  const assetParts = p
+    ? [
+        ...Object.entries(p.asset_breakdown)
+          .filter(([, v]) => v > 0)
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, v]) => ({ key: k, label: p.allocation.find((a) => a.key === k)?.label ?? sentence(k), value: v })),
+        ...(p.receivables > 0 ? [{ key: "receivables", label: "Receivables", value: p.receivables }] : []),
+      ]
+    : [];
+  const liabParts = p ? Object.entries(p.liability_breakdown).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]) : [];
+  const debtPct = p && p.total_assets > 0 ? (p.total_liabilities / p.total_assets) * 100 : null;
 
   return (
     <>
@@ -51,26 +63,30 @@ export default function AccountsPage() {
 
       <div className="grid g-3">
         <ChartCard title="Assets" subtitle="Verified balances and holdings">
-          <div className="stat-list">
-            {p &&
-              Object.entries(p.asset_breakdown)
-                .filter(([, v]) => v > 0)
-                .sort((a, b) => b[1] - a[1])
-                .map(([k, v]) => <StatLine key={k} label={p.allocation.find((a) => a.key === k)?.label ?? sentence(k)} value={inr(v)} />)}
-            {p && p.receivables > 0 && <StatLine label="Receivables" value={inr(p.receivables)} />}
+          <SegmentBar legend={false} height={10} parts={assetParts.map((a, i) => ({ label: a.label, value: a.value, color: i < SERIES.length ? SERIES[i] : "#a3ada6" }))} />
+          <div className="stat-list mt-1">
+            {assetParts.map((a, i) => (
+              <StatLine key={a.key} label={<><span className="swatch" style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, marginRight: 8, background: i < SERIES.length ? SERIES[i] : "#a3ada6" }} />{a.label}</>} value={inr(a.value)} />
+            ))}
             <StatLine total label="Total assets" value={inr(p?.total_assets)} />
           </div>
         </ChartCard>
         <ChartCard title="Liabilities" subtitle="What you owe today">
-          <div className="stat-list">
-            {p && Object.entries(p.liability_breakdown).map(([k, v]) => <StatLine key={k} label={LIAB_LABEL[k] ?? sentence(k)} value={inr(v)} />)}
+          <SegmentBar legend={false} height={10} parts={liabParts.map(([k, v], i) => ({ label: LIAB_LABEL[k] ?? sentence(k), value: v, color: [SERIES[1], SERIES[4], SERIES[2], SERIES[7]][i % 4] }))} />
+          <div className="stat-list mt-1">
+            {liabParts.map(([k, v], i) => (
+              <StatLine key={k} label={<><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, marginRight: 8, background: [SERIES[1], SERIES[4], SERIES[2], SERIES[7]][i % 4] }} />{LIAB_LABEL[k] ?? sentence(k)}</>} value={inr(v)} />
+            ))}
             {p && !Object.keys(p.liability_breakdown).length && <p className="muted small">No liabilities recorded.</p>}
             <StatLine total label="Total liabilities" value={inr(p?.total_liabilities)} />
           </div>
         </ChartCard>
         <ChartCard title="Net Worth" subtitle="Total assets − total liabilities">
-          <div className="kpi-value" style={{ fontSize: 30 }}>
-            <CurrencyDisplay value={p?.net_worth} />
+          <div className="flex between" style={{ gap: 12, alignItems: "center" }}>
+            <div className="kpi-value" style={{ fontSize: 30 }}>
+              <CurrencyDisplay value={p?.net_worth} />
+            </div>
+            <Ring value={debtPct} tone={debtPct != null && debtPct > 50 ? "neg" : debtPct != null && debtPct > 30 ? "warn" : "teal"} size={86} stroke={8} label="Debt as a share of assets" center={debtPct != null ? `${Math.round(debtPct)}%` : "—"} caption="debt/assets" />
           </div>
           <div className="stat-list mt-2">
             <StatLine label="Total assets" value={inr(p?.total_assets)} />

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChartTooltip, Legend, SERIES } from "@/components/charts";
+import { AXIS, ChartTooltip, GRID, INK, Legend, SERIES } from "@/components/charts";
 import { Alert, ChartCard, EmptyState, LoadingState, MiniKPI, PageHeader, Segmented } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtMonth, inr, inrCompact } from "@/lib/format";
@@ -60,16 +60,16 @@ export default function ForecastPage() {
               <div className="chart-box" style={{ height: 320 }}>
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                   <LineChart data={data.rows} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-                    <CartesianGrid stroke="#eeede8" vertical={false} />
-                    <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={{ fontSize: 11.5, fill: "#7d898e" }} tickLine={false} axisLine={{ stroke: "#eeede8" }} minTickGap={20} />
-                    <YAxis tickFormatter={inrCompact} tick={{ fontSize: 11.5, fill: "#7d898e" }} tickLine={false} axisLine={false} width={64} />
+                    <CartesianGrid stroke={GRID} vertical={false} />
+                    <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={{ fontSize: 11.5, fill: AXIS.fill }} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={20} />
+                    <YAxis tickFormatter={inrCompact} tick={{ fontSize: 11.5, fill: AXIS.fill }} tickLine={false} axisLine={false} width={64} />
                     <Tooltip content={<ChartTooltip labelFormatter={(m) => `${fmtMonth(m, true)} (projected)`} />} />
-                    <Line type="monotone" dataKey="projected_net_worth" name="Projected net worth" stroke={SERIES[0]} strokeWidth={2.4} strokeDasharray="6 4" dot={false} />
-                    <Line type="monotone" dataKey="projected_investments" name="Projected investments" stroke={SERIES[1]} strokeWidth={2} strokeDasharray="6 4" dot={false} />
+                    <Line type="monotone" dataKey="projected_net_worth" name="Projected net worth" stroke={INK} strokeWidth={2.4} strokeDasharray="6 4" dot={false} />
+                    <Line type="monotone" dataKey="projected_investments" name="Projected investments" stroke={SERIES[0]} strokeWidth={2} strokeDasharray="6 4" dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
-              <Legend items={[{ label: "Projected net worth", color: SERIES[0], dashed: true }, { label: "Projected investments", color: SERIES[1], dashed: true }]} />
+              <Legend items={[{ label: "Projected net worth", color: INK, dashed: true }, { label: "Projected investments", color: SERIES[0], dashed: true }]} />
             </ChartCard>
           </div>
           <div className="section">

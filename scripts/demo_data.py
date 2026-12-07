@@ -78,7 +78,7 @@ def main() -> int:
 
     post("loans", {"name": "Car loan", "lender": "Demo Finance", "loan_type": "car", "principal": 800000, "outstanding_principal": 512000, "interest_rate": 9.1, "emi_amount": 16650, "emi_day": 7, "start_date": "2024-06-07", "tenure_months": 60})
     g = post("card-groups", {"bank": "Demo Bank", "shared_limit": 400000})
-    post("credit-cards", {"group_id": g["id"], "name": "Demo Rewards", "last4": "4321", "network": "visa", "billing_day": 18, "due_day": 6, "outstanding": 42300, "statement_due": 38900, "outstanding_as_of": iso(today)})
+    c1 = post("credit-cards", {"group_id": g["id"], "name": "Demo Rewards", "last4": "4321", "network": "visa", "billing_day": 18, "due_day": 6, "outstanding": 42300, "statement_due": 38900, "outstanding_as_of": iso(today)})
     post("credit-cards", {"group_id": g["id"], "name": "Demo Travel", "last4": "9876", "network": "mastercard", "billing_day": 2, "due_day": 22, "outstanding": 18400, "outstanding_as_of": iso(today)})
     g2 = post("card-groups", {"bank": "Sample Bank", "shared_limit": 150000})
     post("credit-cards", {"group_id": g2["id"], "name": "Sample Cashback", "last4": "1111", "network": "rupay", "billing_day": 25, "due_day": 14, "outstanding": 61000, "statement_due": 55000})
@@ -87,12 +87,14 @@ def main() -> int:
     post("insurance-policies", {"name": "Family Health", "insurer": "Demo Health", "policy_type": "health", "sum_assured": 1000000, "premium_amount": 26400, "premium_frequency": "annual", "next_due_date": iso(today + timedelta(days=75))})
     post("insurance-policies", {"name": "Demo ULIP", "insurer": "Demo Life", "policy_type": "ulip", "sum_assured": 1200000, "premium_amount": 60000, "premium_frequency": "annual", "next_due_date": iso(today + timedelta(days=130)), "ulip_fund_value": 238000, "fund_value_as_of": iso(today)})
     post("insurance-policies", {"name": "LIC Endowment", "insurer": "LIC", "policy_type": "lic", "sum_assured": 500000, "premium_amount": 6200, "premium_frequency": "quarterly", "next_due_date": iso(today + timedelta(days=18))})
+    post("insurance-policies", {"name": "Demo Growth ULIP", "insurer": "Demo Life", "policy_type": "ulip", "status": "lapsed", "sum_assured": 600000, "premium_amount": 4000, "premium_frequency": "monthly", "ulip_fund_value": 96000, "fund_value_as_of": iso(today)})
 
     p1 = post("people", {"name": "Friend A", "relationship_label": "Friend"})
     p2 = post("people", {"name": "Cousin B", "relationship_label": "Family"})
     post("person-entries", {"person_id": p1["id"], "entry_date": iso(today - timedelta(days=90)), "kind": "lent", "amount": 50000, "description": "Medical help"})
     post("person-entries", {"person_id": p1["id"], "entry_date": iso(today - timedelta(days=30)), "kind": "settlement_received", "amount": 20000})
     post("person-entries", {"person_id": p2["id"], "entry_date": iso(today - timedelta(days=50)), "kind": "borrowed", "amount": 15000, "description": "Trip advance"})
+    post("loans", {"name": "Friend A's phone EMI", "lender": "Demo Bank", "loan_type": "consumer", "principal": 60000, "outstanding_principal": 40000, "interest_rate": 15, "emi_amount": 5400, "emi_day": 6, "start_date": iso(add_months(today, -4).replace(day=6)), "tenure_months": 12, "repayment_mode": "card_emi", "card_id": c1["id"], "for_person_id": p1["id"]})
     post("repayment-plans", {"person_id": p2["id"], "direction": "pay", "instalment_amount": 5000, "next_due_date": iso(today + timedelta(days=9))})
 
     post("goals", {"name": "Home down payment", "target_amount": 2500000, "current_amount": 650000, "target_date": iso(add_months(today, 36)), "priority": "high"})

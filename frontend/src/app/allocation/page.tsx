@@ -1,7 +1,7 @@
 "use client";
 import { Plus } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChartTooltip, DonutChart, Legend, SERIES } from "@/components/charts";
+import { AXIS, ChartTooltip, DonutChart, GRID, INK, Legend, SERIES } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
@@ -42,16 +42,16 @@ export default function AllocationPage() {
               <div className="chart-box" style={{ height: 300 }}>
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                   <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2}>
-                    <CartesianGrid stroke="#eeede8" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#7d898e" }} tickLine={false} axisLine={{ stroke: "#eeede8" }} interval={0} angle={-20} textAnchor="end" height={60} />
-                    <YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11.5, fill: "#7d898e" }} tickLine={false} axisLine={false} width={44} />
+                    <CartesianGrid stroke={GRID} vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS.fill }} tickLine={false} axisLine={{ stroke: GRID }} interval={0} angle={-20} textAnchor="end" height={60} />
+                    <YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11.5, fill: AXIS.fill }} tickLine={false} axisLine={false} width={44} />
                     <Tooltip cursor={{ fill: "rgba(23,43,58,0.04)" }} content={<ChartTooltip valueFormatter={(v) => pct(v)} />} />
-                    <Bar dataKey="actual" name="Actual" fill={SERIES[1]} radius={[3, 3, 0, 0]} maxBarSize={22} />
-                    {hasTargets && <Bar dataKey="target" name="Target" fill={SERIES[2]} radius={[3, 3, 0, 0]} maxBarSize={22} />}
+                    <Bar dataKey="actual" name="Actual" fill={SERIES[0]} radius={[3, 3, 0, 0]} maxBarSize={22} />
+                    {hasTargets && <Bar dataKey="target" name="Target" fill={INK} radius={[3, 3, 0, 0]} maxBarSize={22} />}
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <Legend items={[{ label: "Actual", color: SERIES[1] }, ...(hasTargets ? [{ label: "Target", color: SERIES[2] }] : [])]} />
+              <Legend items={[{ label: "Actual", color: SERIES[0] }, ...(hasTargets ? [{ label: "Target", color: INK }] : [])]} />
             </>
           ) : (
             <EmptyState title="No assets recorded" />

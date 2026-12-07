@@ -29,10 +29,16 @@ import { fmtMonth, inr, inrCompact, isNum, pct, titleCase } from "@/lib/format";
 import type { CashflowMonth, HistoryPoint } from "@/lib/types";
 import { EmptyState, LoadingState } from "../ui";
 
-export const SERIES = ["#2b4d66", "#2a8a80", "#b8893f", "#6d5aa8", "#7a9a35", "#4f8fc4", "#a8577c", "#c9a77a"];
-export const OTHER = "#9aa7ad";
-const GRID = "#eeede8";
-const AXIS = { fontSize: 11.5, fill: "#7d898e" };
+/** Olive/teal categorical order (validated, see globals.css --c1..--c8). Assign in order, never cycle past 8: fold into "Other". */
+export const SERIES = ["#008f80", "#b07c22", "#3f6fa8", "#6b7d10", "#b4566c", "#2aa898", "#7d5fb0", "#c4672f"];
+export const OTHER = "#a3ada6";
+/** Deep brand ink for the single "total" series (net worth, savings, invested). */
+export const INK = "#1f3d36";
+export const NEG = "#b5524a";
+export const GRID = "#e9ece2";
+export const AXIS = { fontSize: 11.5, fill: "#74827a" };
+export const CURSOR = { fill: "rgba(15,125,112,0.06)" };
+const BASE = "#cfd5c6";
 /** One drawing rhythm for every chart. Recharts' default "auto" already skips animation when the OS asks for reduced motion. */
 const DRAW = { animationDuration: 850, animationEasing: "ease-out" as const };
 
@@ -129,17 +135,17 @@ export function NetWorthChart({ history, loading, height = 300 }: { history?: Hi
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />
           <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
           <Tooltip content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} />} />
-          <Line {...DRAW} type="monotone" dataKey="total_assets" name="Total assets" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-          <Line {...DRAW} type="monotone" dataKey="total_liabilities" name="Total liabilities" stroke={SERIES[2]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
-          <Line {...DRAW} type="monotone" dataKey="net_worth" name="Net worth" stroke={SERIES[0]} strokeWidth={2.6} dot={{ r: 3.5 }} activeDot={{ r: 5.5 }} />
+          <Line {...DRAW} type="monotone" dataKey="total_assets" name="Total assets" stroke={SERIES[0]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+          <Line {...DRAW} type="monotone" dataKey="total_liabilities" name="Total liabilities" stroke={SERIES[1]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+          <Line {...DRAW} type="monotone" dataKey="net_worth" name="Net worth" stroke={INK} strokeWidth={2.6} dot={{ r: 3.5 }} activeDot={{ r: 5.5 }} />
         </LineChart>
       </Frame>
       {!empty && !loading && (
         <Legend
           items={[
-            { label: "Net worth", color: SERIES[0] },
-            { label: "Total assets", color: SERIES[1] },
-            { label: "Total liabilities", color: SERIES[2] },
+            { label: "Net worth", color: INK },
+            { label: "Total assets", color: SERIES[0] },
+            { label: "Total liabilities", color: SERIES[1] },
           ]}
         />
       )}
@@ -157,8 +163,11 @@ export function DonutChart({
   height = 220,
   emptyTitle = "Nothing to show yet",
   emptyDescription,
+  colorFor,
 }: {
   data: Slice[];
+  /** Fixed colour per slice key (keeps colours matched with other charts on the page). */
+  colorFor?: (key: string) => string;
   centerLabel: string;
   loading?: boolean;
   height?: number;
@@ -176,7 +185,7 @@ export function DonutChart({
   const total = clean.reduce((s, d) => s + d.value, 0);
   if (loading) return <LoadingState height={height} />;
   if (!clean.length) return <EmptyState icon={PieIcon} title={emptyTitle} description={emptyDescription} />;
-  const color = (i: number, key: string) => (key === "__other" ? OTHER : SERIES[i % SERIES.length]);
+  const color = (i: number, key: string) => (key === "__other" ? OTHER : colorFor ? colorFor(key) : SERIES[i % SERIES.length]);
   const active = hover !== null ? clean[hover] : null;
   return (
     <div className="donut-wrap">
@@ -230,12 +239,12 @@ export function DonutChart({
 
 /* ---------------------------------------------------------- CashFlowChart */
 const CF_SERIES = [
-  { key: "income", label: "Income", color: SERIES[1] },
-  { key: "expense_personal", label: "Personal expenses", color: SERIES[2] },
-  { key: "expense_shared", label: "Shared expenses", color: SERIES[3] },
-  { key: "investment", label: "Investments", color: SERIES[4] },
-  { key: "loan_payment", label: "Loan payments", color: SERIES[5] },
-  { key: "savings", label: "Savings", color: SERIES[0] },
+  { key: "income", label: "Income", color: SERIES[0] },
+  { key: "expense_personal", label: "Personal expenses", color: SERIES[1] },
+  { key: "expense_shared", label: "Shared expenses", color: SERIES[2] },
+  { key: "investment", label: "Investments", color: SERIES[3] },
+  { key: "loan_payment", label: "Loan payments", color: SERIES[4] },
+  { key: "savings", label: "Savings", color: INK },
 ] as const;
 
 export function CashFlowChart({ months, loading, height = 300 }: { months?: CashflowMonth[]; loading?: boolean; height?: number }) {
@@ -250,8 +259,8 @@ export function CashFlowChart({ months, loading, height = 300 }: { months?: Cash
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
           <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
-          <ReferenceLine y={0} stroke="#cfcdc5" />
-          <Tooltip cursor={{ fill: "rgba(23,43,58,0.04)" }} content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} />} />
+          <ReferenceLine y={0} stroke={BASE} />
+          <Tooltip cursor={CURSOR} content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} />} />
           {CF_SERIES.map((s) => (
             <Bar {...DRAW} key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[3, 3, 0, 0]} maxBarSize={18} />
           ))}
@@ -275,9 +284,9 @@ export function SavingsRateChart({ months, loading, height = 240 }: { months?: C
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
         <YAxis tickFormatter={(v) => `${v}%`} tick={AXIS} tickLine={false} axisLine={false} width={44} />
-        <ReferenceLine y={0} stroke="#cfcdc5" />
+        <ReferenceLine y={0} stroke={BASE} />
         <Tooltip content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} valueFormatter={(v) => pct(v)} />} />
-        <Line {...DRAW} type="monotone" dataKey="rate" name="Savings rate" stroke={SERIES[1]} strokeWidth={2.2} dot={{ r: 3 }} connectNulls={false} />
+        <Line {...DRAW} type="monotone" dataKey="rate" name="Savings rate" stroke={SERIES[0]} strokeWidth={2.2} dot={{ r: 3 }} connectNulls={false} />
       </LineChart>
     </Frame>
   );
@@ -303,8 +312,8 @@ export function PortfolioPerformanceChart({
           <AreaChart data={series} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
             <defs>
               <linearGradient id="mv" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={SERIES[1]} stopOpacity={0.18} />
-                <stop offset="100%" stopColor={SERIES[1]} stopOpacity={0} />
+                <stop offset="0%" stopColor={SERIES[0]} stopOpacity={0.22} />
+                <stop offset="100%" stopColor={SERIES[0]} stopOpacity={0} />
               </linearGradient>
             </defs>
             <CartesianGrid stroke={GRID} vertical={false} />
@@ -318,11 +327,11 @@ export function PortfolioPerformanceChart({
                 />
               }
             />
-            <Area {...DRAW} type="monotone" dataKey="market_value" name="Market value" stroke={SERIES[1]} fill="url(#mv)" strokeWidth={2.2} />
-            <Area {...DRAW} type="monotone" dataKey="invested_amount" name="Invested" stroke={SERIES[0]} strokeDasharray="5 4" fill="none" strokeWidth={2} />
+            <Area {...DRAW} type="monotone" dataKey="market_value" name="Market value" stroke={SERIES[0]} fill="url(#mv)" strokeWidth={2.2} />
+            <Area {...DRAW} type="monotone" dataKey="invested_amount" name="Invested" stroke={INK} strokeDasharray="5 4" fill="none" strokeWidth={2} />
           </AreaChart>
         </Frame>
-        <Legend items={[{ label: "Market value", color: SERIES[1] }, { label: "Invested", color: SERIES[0], dashed: true }]} />
+        <Legend items={[{ label: "Market value", color: SERIES[0] }, { label: "Invested", color: INK, dashed: true }]} />
       </>
     );
   }
@@ -338,16 +347,16 @@ export function PortfolioPerformanceChart({
           <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
           <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
           <Tooltip
-            cursor={{ fill: "rgba(23,43,58,0.04)" }}
+            cursor={CURSOR}
             content={<ChartTooltip total={{ label: "Unrealised gain", value: (p) => Number(p.current_value) - Number(p.invested) }} />}
           />
-          <Bar {...DRAW} dataKey="invested" name="Invested" fill={SERIES[0]} radius={[3, 3, 0, 0]} maxBarSize={34} />
-          <Bar {...DRAW} dataKey="current_value" name="Current value" fill={SERIES[1]} radius={[3, 3, 0, 0]} maxBarSize={34} />
+          <Bar {...DRAW} dataKey="invested" name="Invested" fill={INK} radius={[3, 3, 0, 0]} maxBarSize={34} />
+          <Bar {...DRAW} dataKey="current_value" name="Current value" fill={SERIES[0]} radius={[3, 3, 0, 0]} maxBarSize={34} />
         </BarChart>
       </Frame>
       {!empty && !loading && (
         <>
-          <Legend items={[{ label: "Invested", color: SERIES[0] }, { label: "Current value", color: SERIES[1] }]} />
+          <Legend items={[{ label: "Invested", color: INK }, { label: "Current value", color: SERIES[0] }]} />
           <p className="muted small" style={{ margin: "8px 0 0" }}>
             Showing current position by asset class. A performance trend appears once two or more month-end snapshots exist.
           </p>
@@ -361,7 +370,7 @@ export function PortfolioPerformanceChart({
 export function HBarChart({
   data,
   loading,
-  color = SERIES[2],
+  color = SERIES[1],
   emptyTitle = "No data for this period",
   emptyDescription,
   name = "Amount",
@@ -381,8 +390,8 @@ export function HBarChart({
       <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 16, left: 0, bottom: 0 }} barCategoryGap="28%">
         <CartesianGrid stroke={GRID} horizontal={false} />
         <XAxis type="number" tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} />
-        <YAxis type="category" dataKey="label" tick={{ ...AXIS, fill: "#56656c" }} tickLine={false} axisLine={false} width={118} />
-        <Tooltip cursor={{ fill: "rgba(23,43,58,0.04)" }} content={<ChartTooltip />} />
+        <YAxis type="category" dataKey="label" tick={{ ...AXIS, fill: "#4f5e57" }} tickLine={false} axisLine={false} width={118} />
+        <Tooltip cursor={CURSOR} content={<ChartTooltip />} />
         <Bar {...DRAW} dataKey="value" name={name} fill={color} radius={[0, 4, 4, 0]} maxBarSize={18} />
       </BarChart>
     </Frame>
@@ -397,9 +406,12 @@ export function StackedBarChart({
   height = 260,
   emptyTitle = "No data yet",
   emptyDescription,
+  colorFor,
 }: {
   rows: Record<string, string | number>[];
   series: string[];
+  /** Fixed colour per series so an entity keeps its colour when others are absent. */
+  colorFor?: (series: string, i: number) => string;
   loading?: boolean;
   height?: number;
   emptyTitle?: string;
@@ -407,7 +419,7 @@ export function StackedBarChart({
 }) {
   const has = rows.some((r) => series.some((s) => Number(r[s] ?? 0) > 0));
   const empty = !has ? <EmptyState icon={BarChart3} title={emptyTitle} description={emptyDescription} compact /> : null;
-  const colors = series.map((_, i) => (i < SERIES.length ? SERIES[i] : OTHER));
+  const colors = series.map((s, i) => (colorFor ? colorFor(s, i) : i < SERIES.length ? SERIES[i] : OTHER));
   return (
     <>
       <Frame height={height} loading={loading} empty={empty}>
@@ -416,7 +428,7 @@ export function StackedBarChart({
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(String(m))} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
           <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
           <Tooltip
-            cursor={{ fill: "rgba(23,43,58,0.04)" }}
+            cursor={CURSOR}
             content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} total={{ label: "Total", value: (p) => series.reduce((s, k) => s + Number(p[k] ?? 0), 0) }} />}
           />
           {series.map((s, i) => (
@@ -450,16 +462,16 @@ export function WaterfallChart({ month, loading, height = 260 }: { month?: Cashf
     return out;
   }, [month]);
   const empty = !data.length ? <EmptyState icon={BarChart3} title="No cash flow this month" description="Record transactions for this month to see where income went." compact /> : null;
-  const fill = (k: string) => (k === "in" ? SERIES[1] : k === "inv" ? SERIES[4] : k === "total" ? SERIES[0] : k === "deficit" ? "#c15d54" : SERIES[2]);
+  const fill = (k: string) => (k === "in" ? SERIES[0] : k === "inv" ? SERIES[3] : k === "total" ? INK : k === "deficit" ? NEG : SERIES[1]);
   return (
     <Frame height={height} loading={loading} empty={empty}>
       <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barCategoryGap="24%">
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} interval={0} />
         <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={64} />
-        <ReferenceLine y={0} stroke="#cfcdc5" />
+        <ReferenceLine y={0} stroke={BASE} />
         <Tooltip
-          cursor={{ fill: "rgba(23,43,58,0.04)" }}
+          cursor={CURSOR}
           content={({ active, payload, label }) =>
             active && payload?.length ? (
               <div className="chart-tooltip">

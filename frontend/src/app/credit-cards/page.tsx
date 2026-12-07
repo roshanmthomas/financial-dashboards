@@ -1,15 +1,18 @@
 "use client";
-import { AlertTriangle, CreditCard, Plus } from "lucide-react";
+import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
+import { useMemo } from "react";
+import { DonutChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
-import { Alert, EmptyState, MiniKPI, PageHeader, ProgressIndicator, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { Agenda, RankBars, Ring, StatTile, ViewToggle, useViewMode } from "@/components/visuals";
 import { useApi } from "@/lib/api";
 import { fmtDate, inr, pct } from "@/lib/format";
-import type { CreditSummary, Row } from "@/lib/types";
+import type { CreditSummary, Obligation, Row } from "@/lib/types";
 
 const LEVEL = { healthy: "Healthy", elevated: "Elevated", high: "High", none: "No limit" } as Record<string, string>;
-const toneFor = (l: string) => (l === "high" ? "negative" : l === "elevated" ? "warning" : "teal") as "negative" | "warning" | "teal";
+const ringTone = (l: string) => (l === "high" ? "neg" : l === "elevated" ? "warn" : "teal") as "neg" | "warn" | "teal";
 
 export default function CreditCardsPage() {
   const cs = useApi<CreditSummary>("/api/analytics/credit");
@@ -21,6 +24,12 @@ export default function CreditCardsPage() {
   const rawGroup = (id: number) => (groups.data ?? []).find((g) => g.id === id);
   const rawCard = (id: number) => (cards.data ?? []).find((c) => c.id === id);
   const warn = (cs.data?.groups ?? []).filter((g) => g.level === "high" || g.level === "elevated");
+  const obs = useApi<Obligation[]>("/api/obligations/upcoming?days=45");
+  const [view, setView] = useViewMode("cards");
+  const groupsList = cs.data?.groups ?? [];
+  const allCards = useMemo(() => groupsList.flatMap((g) => g.cards.map((c) => ({ ...c, bank: g.bank }))), [groupsList]);
+  const dues = (obs.data ?? []).filter((o) => o.source === "card" && o.status !== "paid").sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const statementTotal = dues.reduce((s, o) => s + o.amount, 0);
 
   return (
     <>
@@ -37,10 +46,17 @@ export default function CreditCardsPage() {
         }
       />
       <div className="grid g-4">
-        <MiniKPI label="Total credit limit" value={inr(t?.total_limit)} sub={`${t?.bank_count ?? 0} bank(s), counted once each`} />
-        <MiniKPI label="Outstanding" value={inr(t?.outstanding)} sub={`${t?.card_count ?? 0} card(s)`} />
-        <MiniKPI label="Available" value={inr(t?.available)} />
-        <MiniKPI label="Overall utilisation" value={pct(t?.utilisation_pct)} sub={t ? LEVEL[t.level] : undefined} />
+        <StatTile icon={CreditCard} tone="ink" label="Total credit limit" value={inr(t?.total_limit)} sub={`${t?.bank_count ?? 0} bank(s), shared limits counted once`} />
+        <StatTile icon={Wallet} tone="ochre" label="Outstanding" value={inr(t?.outstanding)} sub={`Across ${t?.card_count ?? 0} card(s)`} />
+        <StatTile icon={CalendarClock} tone="olive" label="Bills due · next 45 days" value={inr(statementTotal)} sub={dues.length ? `${dues.length} card payment(s)` : "Nothing due"} />
+        <StatTile
+          icon={Gauge}
+          tone={ringTone(t?.level ?? "")}
+          label="Overall utilisation"
+          value={pct(t?.utilisation_pct)}
+          sub={`${t ? LEVEL[t.level] : "—"} · ${inr(t?.available)} available`}
+          ring={{ value: t?.utilisation_pct, label: "Overall utilisation" }}
+        />
       </div>
       {warn.length > 0 && (
         <div className="section">
@@ -52,6 +68,45 @@ export default function CreditCardsPage() {
       {!cs.loading && !(cs.data?.groups ?? []).length && (
         <div className="card section">
           <EmptyState icon={CreditCard} title="No credit cards yet" description="First add a bank with its shared credit limit, then add each card under it." action={<button className="btn sm primary" onClick={() => gEd.create()}>Add bank limit</button>} />
+        </div>
+      )}
+      {groupsList.length > 0 && (
+        <div className="grid g-3 section">
+          <ChartCard title="Utilisation by Bank" subtitle="Outstanding ÷ shared limit. Dashed lines mark 30% and 50%.">
+            <RankBars
+              max={100}
+              markers={[{ at: 30, label: "30% healthy" }, { at: 50, label: "50% high" }]}
+              rows={groupsList.map((g) => ({
+                key: g.id,
+                label: g.bank,
+                sub: `${inr(g.outstanding)} of ${inr(g.shared_limit)}`,
+                value: Math.min(g.utilisation_pct ?? 0, 100),
+                tone: ringTone(g.level),
+                right: `${pct(g.utilisation_pct, 0)} · ${LEVEL[g.level]}`,
+              }))}
+            />
+          </ChartCard>
+          <ChartCard title="Outstanding by Card" subtitle="Which cards carry the balance">
+            <DonutChart data={allCards.map((c) => ({ key: String(c.id), label: c.name, value: c.outstanding }))} centerLabel="Outstanding" height={170} emptyTitle="No balances" />
+          </ChartCard>
+          <ChartCard title="Upcoming Card Bills" subtitle="From each card's due day and statement">
+            <Agenda
+              items={dues.slice(0, 6).map((o) => ({
+                key: `${o.source_id}-${o.due_date}`,
+                date: o.due_date,
+                title: o.description,
+                sub: o.estimated || !o.confirmed ? "Estimated from outstanding" : o.linked_emis ? `${o.linked_emis} EMI(s) on this bill` : "Statement amount",
+                amount: o.amount,
+              }))}
+              empty={<EmptyState title="No card bills in the next 45 days" compact />}
+            />
+          </ChartCard>
+        </div>
+      )}
+      {groupsList.length > 0 && (
+        <div className="flex between section" style={{ marginBottom: 4 }}>
+          <span className="muted small">Each bank&apos;s cards share one limit</span>
+          <ViewToggle value={view} onChange={setView} />
         </div>
       )}
       {(cs.data?.groups ?? []).map((g) => (
@@ -66,36 +121,77 @@ export default function CreditCardsPage() {
               </div>
             }
           />
-          <div className="grid g-main-r">
-            <div className="card card-pad">
-              <div className="stat-list">
-                <StatLine label="Shared limit" value={inr(g.shared_limit)} />
-                <StatLine label="Outstanding (all cards)" value={inr(g.outstanding)} />
-                <StatLine label="Available" value={inr(g.available)} />
-              </div>
-              <div className="mt-1">
-                <ProgressIndicator value={g.utilisation_pct} tone={toneFor(g.level)} label={`${g.bank} utilisation`} />
-                <div className="flex between small muted" style={{ marginTop: 4 }}>
-                  <span>Utilisation {pct(g.utilisation_pct)}</span>
-                  {g.level === "high" && <span className="neg flex" style={{ gap: 4 }}><AlertTriangle size={12} /> Above 50%</span>}
+          <div className="card card-pad">
+            <div className="bank-block">
+              <div className="bank-ring">
+                <Ring value={g.utilisation_pct} tone={ringTone(g.level)} size={120} stroke={11} label={`${g.bank} utilisation`} center={pct(g.utilisation_pct, 0)} caption="utilised" />
+                <div className="stat-list" style={{ width: "100%" }}>
+                  <StatLine label="Shared limit" value={inr(g.shared_limit)} />
+                  <StatLine label="Outstanding" value={inr(g.outstanding)} />
+                  <StatLine label="Available" value={inr(g.available)} />
                 </div>
+                {g.level === "high" && <span className="neg small flex" style={{ gap: 4 }}><AlertTriangle size={12} /> Above 50%</span>}
               </div>
-            </div>
-            <div className="card">
-              <DataTable
-                rows={g.cards}
-                empty={<EmptyState title="No cards under this bank" compact action={<button className="btn sm" onClick={() => cEd.create({ group_id: String(g.id) })}>Add card</button>} />}
-                columns={[
-                  { key: "name", header: "Card", render: (c) => <div><div className="cell-main">{c.name}</div><div className="cell-sub">{[c.network?.toUpperCase(), c.last4 ? `•••• ${c.last4}` : null].filter(Boolean).join(" · ")}</div></div> },
-                  { key: "billing_day", header: "Statement", align: "right", render: (c) => (c.billing_day ? `Day ${c.billing_day}` : "—") },
-                  { key: "due_day", header: "Due", align: "right", render: (c) => (c.due_day ? `Day ${c.due_day}` : "—") },
-                  { key: "statement_due", header: "Statement due", align: "right", render: (c) => (c.statement_due != null ? inr(c.statement_due) : "—") },
-                  { key: "outstanding", header: "Outstanding", align: "right", render: (c) => inr(c.outstanding) },
-                  { key: "share_of_group_pct", header: "Share", align: "right", render: (c) => pct(c.share_of_group_pct, 0) },
-                  { key: "outstanding_as_of", header: "As of", render: (c) => <span className="muted nowrap">{fmtDate(c.outstanding_as_of, true)}</span> },
-                  { key: "actions", header: "", align: "right", render: (c) => (rawCard(c.id) ? <RowActions onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} /> : null) },
-                ]}
-              />
+              {view === "visual" ? (
+                g.cards.length ? (
+                  <div className="card-faces">
+                    {g.cards.map((c) => (
+                      <div className="cc-face" key={c.id}>
+                        <div className="cc-top">
+                          <div>
+                            <div className="cc-name">{c.name}</div>
+                            <div className="cc-net">{c.network ?? "card"}</div>
+                          </div>
+                          <div className="flex" style={{ gap: 4, alignItems: "center" }}>
+                            {rawCard(c.id) && (
+                              <div className="cc-actions">
+                                <RowActions onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} />
+                              </div>
+                            )}
+                            <span className="cc-chip" aria-hidden />
+                          </div>
+                        </div>
+                        <div className="cc-num">•••• •••• •••• {c.last4 ?? "····"}</div>
+                        <div>
+                          <div className="cc-bottom">
+                            <div>
+                              <small>Outstanding</small>
+                              <strong>{inr(c.outstanding)}</strong>
+                            </div>
+                            <div style={{ textAlign: "right" }}>
+                              <small>Due day</small>
+                              <span>{c.due_day ?? "—"}</span>
+                            </div>
+                          </div>
+                          <div className="cc-share" title={`${pct(c.share_of_group_pct, 0)} of ${g.bank} outstanding`}>
+                            <span style={{ width: `${Math.min(c.share_of_group_pct ?? 0, 100)}%` }} />
+                          </div>
+                          <div style={{ fontSize: 10.5, opacity: 0.8, marginTop: 4 }}>
+                            {pct(c.share_of_group_pct, 0)} of bank balance{c.statement_due != null ? ` · statement ${inr(c.statement_due)}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState title="No cards under this bank" compact action={<button className="btn sm" onClick={() => cEd.create({ group_id: String(g.id) })}>Add card</button>} />
+                )
+              ) : (
+                <DataTable
+                  rows={g.cards}
+                  empty={<EmptyState title="No cards under this bank" compact action={<button className="btn sm" onClick={() => cEd.create({ group_id: String(g.id) })}>Add card</button>} />}
+                  columns={[
+                    { key: "name", header: "Card", render: (c) => <div><div className="cell-main">{c.name}</div><div className="cell-sub">{[c.network?.toUpperCase(), c.last4 ? `•••• ${c.last4}` : null].filter(Boolean).join(" · ")}</div></div> },
+                    { key: "billing_day", header: "Statement", align: "right", render: (c) => (c.billing_day ? `Day ${c.billing_day}` : "—") },
+                    { key: "due_day", header: "Due", align: "right", render: (c) => (c.due_day ? `Day ${c.due_day}` : "—") },
+                    { key: "statement_due", header: "Statement due", align: "right", render: (c) => (c.statement_due != null ? inr(c.statement_due) : "—") },
+                    { key: "outstanding", header: "Outstanding", align: "right", render: (c) => inr(c.outstanding) },
+                    { key: "share_of_group_pct", header: "Share", align: "right", render: (c) => pct(c.share_of_group_pct, 0) },
+                    { key: "outstanding_as_of", header: "As of", render: (c) => <span className="muted nowrap">{fmtDate(c.outstanding_as_of, true)}</span> },
+                    { key: "actions", header: "", align: "right", render: (c) => (rawCard(c.id) ? <RowActions onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} /> : null) },
+                  ]}
+                />
+              )}
             </div>
           </div>
         </div>
