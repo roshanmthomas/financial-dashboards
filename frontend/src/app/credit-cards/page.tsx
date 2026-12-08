@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart } from "@/components/charts";
@@ -82,10 +83,10 @@ export default function CreditCardsPage() {
         ]}
       />
       <div className="grid g-4">
-        <StatTile icon={CreditCard} tone="ink" label="Total credit limit" value={inr(t?.total_limit)} sub={`${t?.bank_count ?? 0} bank(s), shared limits counted once`} />
-        <StatTile icon={Wallet} tone="ochre" label="Outstanding" value={inr(t?.outstanding)} sub={`Across ${t?.card_count ?? 0} card(s)`} />
-        <StatTile icon={CalendarClock} tone="olive" label="Bills due · next 45 days" value={inr(statementTotal)} sub={dues.length ? `${dues.length} card payment(s)` : "Nothing due"} />
-        <StatTile
+        <StatTile breakdown={listBd("Credit limit, per bank", groupsList.map((g) => ({ label: g.bank, amount: g.shared_limit, note: `${g.cards.length} card(s) share it` })), t?.total_limit, "Cards from one bank share one limit, so each bank counts once.")} icon={CreditCard} tone="ink" label="Total credit limit" value={inr(t?.total_limit)} sub={`${t?.bank_count ?? 0} bank(s), shared limits counted once`} />
+        <StatTile breakdown={listBd("Outstanding, per card", allCards.map((c) => ({ label: c.name, amount: c.outstanding, note: c.bank })), t?.outstanding)} icon={Wallet} tone="ochre" label="Outstanding" value={inr(t?.outstanding)} sub={`Across ${t?.card_count ?? 0} card(s)`} />
+        <StatTile breakdown={listBd("Card bills due", dues.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.status === "overdue" ? " · overdue" : ""}` })), statementTotal)} icon={CalendarClock} tone="olive" label="Bills due · next 45 days" value={inr(statementTotal)} sub={dues.length ? `${dues.length} card payment(s)` : "Nothing due"} />
+        <StatTile breakdown={t ? calcBd("Utilisation", [{ label: "Outstanding", value: t.outstanding, op: "" }, { label: "Total limit", value: t.total_limit, op: "÷" }, ...groupsList.map((g) => ({ label: g.bank, value: g.utilisation_pct ?? 0, pct: true, op: "" as const, note: `${inr(g.outstanding)} of ${inr(g.shared_limit)}`, tone: g.level === "high" ? ("neg" as const) : undefined }))], { label: "Overall", value: t.utilisation_pct ?? 0, pct: true }, { noBars: true, foot: "Under 30% is healthy for your credit score." }) : null}
           icon={Gauge}
           tone={ringTone(t?.level ?? "")}
           label="Overall utilisation"

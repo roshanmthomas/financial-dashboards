@@ -1,5 +1,13 @@
 # Changelog
 
+## 29.18.0 · 2026-12-08 · See how every number is made
+
+- **Hover any figure to see how it adds up.** On every page except Insurance, the tiles, totals and the Overview hero open a breakdown card: each amount that makes up the figure, with a bar for its share, the operation (+, −, ÷) and the total. Calculated figures (utilisation, return, savings rate, tax) show their formula.
+- **Phones: tap to open**, tap again or tap elsewhere to close. Keyboard: Tab to a figure, then Enter. Escape closes it.
+- Figures with a breakdown carry a small "i" next to their label. The card opens with a soft pop, its lines arrive one by one and the bars grow to their share; all of this is off when the device asks for reduced motion.
+- Pages covered: Overview, Expenses, Safe to spend, Transactions, Money flow, Month-end close, Budgets, Credit cards, Loans, Investments, Upcoming obligations, People, Post Office RDs, Plan, Forecast, Tax, Leaks, Allocation and Reports. Every breakdown uses the same data as the figure itself; nothing new is estimated.
+- The Insurance page looks and behaves exactly as before.
+
 ## 29.17.0 · 2026-12-08 · Ask Kosh, a private AI assistant
 
 - **Ask Kosh** (sparkle button at the top, or Overview → Ask Kosh): ask about your money in plain words, such as "How much have I spent this month?" or "Can I afford ₹40,000 in January?". Works on the laptop and the phone.

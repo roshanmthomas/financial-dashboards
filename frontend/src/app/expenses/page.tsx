@@ -1,4 +1,6 @@
 "use client";
+import { Explain } from "@/components/Explain";
+import { calcBd, leftBd, listBd } from "@/lib/breakdowns";
 import Link from "next/link";
 import { CalendarRange, Gauge, HandCoins, Plus, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -88,10 +90,10 @@ export default function ExpensesPage() {
           />
 
           <div className="grid g-4 section">
-            <StatTile icon={Wallet} tone="ochre" label="Spent this month" value={inr(data.total)} sub={data.partial_month && data.previous_same_period != null ? `${inr(data.previous_same_period)} in ${data.compare_label} · ${inr(data.previous_total)} all last month` : data.previous_total ? `${inr(data.previous_total)} last month` : "No spends last month"} badge={data.change_pct != null ? <StatusBadge label={`${up ? "▲" : "▼"} ${pct(Math.abs(data.change_pct), 0)}`} tone={up ? "negative" : "positive"} /> : undefined} />
-            <StatTile icon={CalendarRange} tone="slate" label="Average a day" value={inr(data.per_day)} sub={`${data.days_gone} of ${data.days_in_month} days`} meter={{ value: (100 * data.days_gone) / data.days_in_month, label: "Month gone", tone: "slate" }} />
-            <StatTile icon={Gauge} tone={data.pct_of_income != null && data.pct_of_income > 70 ? "neg" : "teal"} label="Share of income" value={pct(data.pct_of_income, 0)} sub={data.income ? `of ${inr(data.income)} in` : "Add this month's salary"} meter={data.pct_of_income != null ? { value: Math.min(100, data.pct_of_income), label: "Share of income", markers: [50] } : undefined} />
-            <StatTile icon={plan && plan.left < 0 ? TrendingDown : TrendingUp} tone={plan && plan.left < 0 ? "neg" : "olive"} label="Left this month" value={inr(plan?.left)} sub={plan ? (plan.still_due ? `after ${inr(plan.still_due)} still due for commitments` : "All commitments paid") : "…"} />
+            <StatTile breakdown={listBd("Spent this month, by category", cats.map((c) => ({ label: c.category, amount: c.amount, note: c.previous ? `last month ${inr(c.previous)}` : undefined })), data.total, data.partial_month ? `Same days last month (${data.compare_label}): ${inr(data.previous_same_period ?? 0)}` : undefined)} icon={Wallet} tone="ochre" label="Spent this month" value={inr(data.total)} sub={data.partial_month && data.previous_same_period != null ? `${inr(data.previous_same_period)} in ${data.compare_label} · ${inr(data.previous_total)} all last month` : data.previous_total ? `${inr(data.previous_total)} last month` : "No spends last month"} badge={data.change_pct != null ? <StatusBadge label={`${up ? "▲" : "▼"} ${pct(Math.abs(data.change_pct), 0)}`} tone={up ? "negative" : "positive"} /> : undefined} />
+            <StatTile breakdown={calcBd("Average a day", [{ label: "Spent so far", value: data.total, op: "" }, { label: `Days gone (of ${data.days_in_month})`, value: data.days_gone, op: "÷", plain: true }], { label: "A day", value: data.per_day }, { formula: "Spent so far ÷ days gone", noBars: true, foot: data.projected ? `At this pace the month ends near ${inr(data.projected)}.` : undefined })} icon={CalendarRange} tone="slate" label="Average a day" value={inr(data.per_day)} sub={`${data.days_gone} of ${data.days_in_month} days`} meter={{ value: (100 * data.days_gone) / data.days_in_month, label: "Month gone", tone: "slate" }} />
+            <StatTile breakdown={calcBd("Share of income", [{ label: "Spent", value: data.total, op: "" }, { label: "Income this month", value: data.income, op: "÷" }], { label: "Share", value: data.pct_of_income, pct: true }, { formula: "Spent ÷ income × 100", noBars: true, foot: "The 50/30/20 guide keeps needs + wants under 80% of take-home." })} icon={Gauge} tone={data.pct_of_income != null && data.pct_of_income > 70 ? "neg" : "teal"} label="Share of income" value={pct(data.pct_of_income, 0)} sub={data.income ? `of ${inr(data.income)} in` : "Add this month's salary"} meter={data.pct_of_income != null ? { value: Math.min(100, data.pct_of_income), label: "Share of income", markers: [50] } : undefined} />
+            <StatTile breakdown={leftBd(plan)} icon={plan && plan.left < 0 ? TrendingDown : TrendingUp} tone={plan && plan.left < 0 ? "neg" : "olive"} label="Left this month" value={inr(plan?.left)} sub={plan ? (plan.still_due ? `after ${inr(plan.still_due)} still due for commitments` : "All commitments paid") : "…"} />
           </div>
 
           {plan && <MonthBalance plan={plan} />}
@@ -197,14 +199,18 @@ function MonthBalance({ plan }: { plan: Plan }) {
           {plan.repaid_people > 0 && <div className="flex between"><span>Repaid to people</span><b className="num">− {inr(plan.repaid_people)}</b></div>}
           <div className="flex between"><span>Commitments still due</span><b className="num neg">− {inr(plan.still_due)}</b></div>
           {!!plan.own_share && <div className="flex between"><span>Your share of chits</span><b className="num neg">− {inr(plan.own_share)}</b></div>}
-          <div className="flex between total"><span>Left this month</span><b className="num">{inr(plan.left)}</b></div>
+          <div className="flex between total"><span>Left this month</span><Explain breakdown={leftBd(plan)}><b className="num">{inr(plan.left)}</b></Explain></div>
         </div>
       </div>
       {plan.groups.length > 0 && (
         <div className="commit-groups">
           {plan.groups.map((g) => (
             <div key={g.group} className="commit-group">
-              <div className="flex between"><span className="cell-main">{g.group}</span><b className="num">{inr(g.total)}</b></div>
+              <div className="flex between"><span className="cell-main">{g.group}</span>
+                <Explain breakdown={listBd(g.group, plan.items.filter((x) => x.group === g.group).map((x) => ({ label: x.description, amount: x.amount, note: `${fmtDate(x.due_date, true)} · ${x.paid ? "paid" : x.overdue ? "overdue" : "due"}` })), g.total, `${inr(g.paid)} paid · ${inr(g.due)} still due`)}>
+                  <b className="num">{inr(g.total)}</b>
+                </Explain>
+              </div>
               <div className="cell-sub">{g.paid ? `${inr(g.paid)} paid` : ""}{g.paid && g.due ? " · " : ""}{g.due ? <span className="warn">{inr(g.due)} due</span> : ""}</div>
             </div>
           ))}

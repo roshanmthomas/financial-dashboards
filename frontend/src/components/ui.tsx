@@ -1,4 +1,5 @@
 "use client";
+import { Explain, type Breakdown } from "./Explain";
 import type { LucideIcon } from "lucide-react";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Inbox, Minus, Search, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
@@ -109,7 +110,9 @@ export function KPICard({
   loading,
   valueText,
   accent,
+  breakdown,
 }: {
+  breakdown?: Breakdown | null;
   title: string;
   value: Maybe;
   icon: LucideIcon;
@@ -126,7 +129,7 @@ export function KPICard({
   return (
     <div className={`card kpi ${accent ? `accent-${accent}` : ""}`}>
       <div className="kpi-top">
-        <span className="kpi-label">{title}</span>
+        <span className="kpi-label">{title}{breakdown && <span className="ex-hint" aria-hidden>i</span>}</span>
         <span className={`kpi-icon ${tone === "navy" ? "" : tone}`}>
           <Icon size={16} aria-hidden />
         </span>
@@ -134,9 +137,11 @@ export function KPICard({
       {loading ? (
         <div className="skeleton" style={{ height: 28, width: "70%" }} />
       ) : (
-        <div className="kpi-value num" title={isNum(value) ? inr(value, { decimals: true }) : undefined}>
-          <CountUp>{valueText ?? inr(value)}</CountUp>
-        </div>
+        <Explain block breakdown={breakdown ?? (note ? { title, lines: [], foot: note } : null)}>
+          <div className="kpi-value num">
+            <CountUp>{valueText ?? inr(value)}</CountUp>
+          </div>
+        </Explain>
       )}
       <div className="kpi-foot">
         <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
@@ -151,16 +156,19 @@ export function KPICard({
   );
 }
 
-export function MiniKPI({ label, value, sub, icon: Icon }: { label: string; value: ReactNode; sub?: ReactNode; icon?: LucideIcon }) {
+export function MiniKPI({ label, value, sub, icon: Icon, breakdown }: { label: string; value: ReactNode; sub?: ReactNode; icon?: LucideIcon; breakdown?: Breakdown | null }) {
   return (
     <div className="card mini-kpi">
       <div className="label">
         {Icon && <Icon size={13} aria-hidden />}
         {label}
+        {breakdown && <span className="ex-hint" aria-hidden>i</span>}
       </div>
-      <div className="value num">
-        <CountUp>{value}</CountUp>
-      </div>
+      <Explain block breakdown={breakdown ?? (sub ? { title: label, lines: [], foot: sub } : null)}>
+        <div className="value num">
+          <CountUp>{value}</CountUp>
+        </div>
+      </Explain>
       {sub && <div className="sub">{sub}</div>}
     </div>
   );

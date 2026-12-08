@@ -27,7 +27,10 @@ import { Insight } from "@/components/Insight";
 import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, Sparkline, StatLine, TrendIndicator } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, isNum, pct, pctSigned, todayISO } from "@/lib/format";
-import type { CashflowMonth, HistoryPoint, Obligation, Overview, Portfolio, Row } from "@/lib/types";
+import type { CashflowMonth, HistoryPoint, LoanRow, MonthSummary, Obligation, Overview, Portfolio, Row } from "@/lib/types";
+import type { MoneyFlow } from "@/lib/money";
+import { Explain, lines } from "@/components/Explain";
+import { assetsBd, calcBd, investmentsBd, leftBd, liabilitiesBd, listBd, netWorthBd, savedBd, type PlanLike } from "@/lib/breakdowns";
 
 export default function OverviewPage() {
   const ov = useApi<Overview>("/api/analytics/overview");
@@ -38,6 +41,12 @@ export default function OverviewPage() {
   const obs = useApi<Obligation[]>("/api/obligations/upcoming?days=45");
   const txns = useApi<Row[]>("/api/transactions");
   const [snap, setSnap] = useState(false);
+  // v29.18: data behind the hover breakdowns
+  const plan = useApi<PlanLike>("/api/money/plan").data;
+  const msum = useApi<MonthSummary>("/api/analytics/month-summary").data;
+  const flowNow = useApi<MoneyFlow>("/api/money/flow").data;
+  const loansBd = useApi<LoanRow[]>("/api/analytics/loans").data;
+  const sipsBd = useApi<{ sips: { name: string; monthly_equivalent: number; status: string }[] }>("/api/analytics/sips").data;
 
   const k = ov.data?.kpis;
   const s = ov.data?.secondary;
@@ -120,9 +129,11 @@ export default function OverviewPage() {
           {loading ? (
             <div className="skeleton" style={{ height: 44, width: 260, opacity: 0.25 }} />
           ) : (
-            <div className="hero-value num" title={inr(k?.net_worth.value, { decimals: true })}>
-              <CountUp>{inr(k?.net_worth.value)}</CountUp>
-            </div>
+            <Explain block breakdown={netWorthBd(p)}>
+              <div className="hero-value num">
+                <CountUp>{inr(k?.net_worth.value)}</CountUp>
+              </div>
+            </Explain>
           )}
           <div className="hero-sub">
             {k?.net_worth.comparison ? <TrendIndicator comparison={k.net_worth.comparison} showAmount /> : null}
@@ -151,7 +162,9 @@ export default function OverviewPage() {
                 <Icon size={15} aria-hidden />
                 <span>{label}</span>
               </div>
-              <div className="hero-stat-value num">{loading ? "…" : <CountUp>{inr(kpi?.value)}</CountUp>}</div>
+              <Explain block breakdown={label === "Total Assets" ? assetsBd(p) : label === "Total Liabilities" ? liabilitiesBd(p) : investmentsBd(p)}>
+                <div className="hero-stat-value num">{loading ? "…" : <CountUp>{inr(kpi?.value)}</CountUp>}</div>
+              </Explain>
               {kpi?.comparison ? <TrendIndicator comparison={kpi.comparison} lowerIsBetter={lower} /> : <span className="hero-stat-note">No earlier snapshot</span>}
             </div>
           ))}
@@ -160,10 +173,13 @@ export default function OverviewPage() {
 
       {/* Monthly flow KPIs */}
       <div className="grid g-4 section">
-        <KPICard title="Monthly Income" icon={ArrowDownCircle} tone="teal" accent="teal" value={k?.monthly_income.value} comparison={k?.monthly_income.comparison} spark={k?.monthly_income.spark} loading={loading} note={k?.monthly_income.comparison ? `${mtd} vs last month` : mtd} />
-        <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" accent="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} ${k.monthly_expenses.compare_label ?? "vs last month"}` : mtd} />
-        <KPICard title="Left this month" icon={PiggyBank} tone="navy" accent="navy" value={s?.left_this_month ?? s?.monthly_savings} loading={loading} note={s?.still_due ? <>After {inr(s.still_due)} of SIPs, EMIs and bills still due · <Link href="/money-flow">see</Link></> : "Income − spends − SIPs, RDs, EMIs, premiums"} />
-        <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Invested + loan principal + kept · last month ${pct(s!.last_month_savings_rate)}` : "Invested + loan principal + kept in the bank"} />
+        <KPICard title="Monthly Income" icon={ArrowDownCircle} tone="teal" accent="teal" value={k?.monthly_income.value} comparison={k?.monthly_income.comparison} spark={k?.monthly_income.spark} loading={loading} note={k?.monthly_income.comparison ? `${mtd} vs last month` : mtd}
+          breakdown={flowNow ? listBd("Income this month", flowNow.sources.filter((x) => x.group === "Income").map((x) => ({ label: x.label, amount: x.amount })), k?.monthly_income.value, "Transfers between your own accounts and money back from people are not income.") : null} />
+        <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" accent="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} ${k.monthly_expenses.compare_label ?? "vs last month"}` : mtd}
+          breakdown={msum ? listBd("Spending this month, by category", msum.categories.map((c) => ({ label: c.category, amount: c.amount })), k?.monthly_expenses.value, k?.monthly_expenses.comparison ? `Same days last month: ${inr(k.monthly_expenses.comparison.previous)}` : undefined) : null} />
+        <KPICard title="Left this month" icon={PiggyBank} tone="navy" accent="navy" value={s?.left_this_month ?? s?.monthly_savings} loading={loading} note={s?.still_due ? <>After {inr(s.still_due)} of SIPs, EMIs and bills still due · <Link href="/money-flow">see</Link></> : "Income − spends − SIPs, RDs, EMIs, premiums"}
+          breakdown={leftBd(plan)} />
+        <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Invested + loan principal + kept · last month ${pct(s!.last_month_savings_rate)}` : "Invested + loan principal + kept in the bank"}  breakdown={savedBd((cf.data ?? []).find((r) => r.month === ov.data?.month), true)} />
       </div>
 
       {/* v29.9: every rupee */}
@@ -171,12 +187,13 @@ export default function OverviewPage() {
 
       {/* B. Secondary KPIs */}
       <div className="grid g-5 section">
-        <MiniKPI icon={CalendarClock} label="Monthly SIP commitments" value={s?.sip_commitments != null ? inr(s.sip_commitments) : "—"} sub={s?.sip_count ? `${s.sip_count} active SIP${s.sip_count > 1 ? "s" : ""}` : "No active SIPs"} />
+        <MiniKPI icon={CalendarClock} breakdown={sipsBd ? listBd("Monthly SIP commitments", sipsBd.sips.filter((x) => x.status !== "paused").map((x) => ({ label: x.name, amount: x.monthly_equivalent })), s?.sip_commitments, "Paused SIPs are left out.") : null} label="Monthly SIP commitments" value={s?.sip_commitments != null ? inr(s.sip_commitments) : "—"} sub={s?.sip_count ? `${s.sip_count} active SIP${s.sip_count > 1 ? "s" : ""}` : "No active SIPs"} />
         <MiniKPI icon={HandCoins} label="Total receivables" value={inr(s?.receivables)} sub={s?.receivables_overdue ? <span style={{ color: "var(--negative)" }}>{inr(s.receivables_overdue)} over 60 days late</span> : "Owed to you, net of settlements"} />
-        <MiniKPI icon={Banknote} label="Outstanding loans" value={inr(s?.loan_outstanding)} sub="Principal outstanding" />
+        <MiniKPI icon={Banknote} breakdown={loansBd ? listBd("Outstanding loans", loansBd.filter((l) => l.status === "active").map((l) => ({ label: l.name, amount: l.outstanding_principal, note: `EMI ${inr(l.emi_amount)} · ${l.interest_rate ?? "—"}%` })), s?.loan_outstanding) : null} label="Outstanding loans" value={inr(s?.loan_outstanding)} sub="Principal outstanding" />
         <MiniKPI
           icon={Landmark}
           label="Retirement savings"
+          breakdown={retirement.total > 0 ? listBd("Retirement savings", retirement.parts.map((r) => ({ label: r.label, amount: r.value })), retirement.total) : null}
           value={inr(retirement.total)}
           sub={retirement.total > 0 ? retirement.parts.map((r) => `${r.label} ${inr(r.value)}`).join(" · ") : <Link href="/accounts">Add EPF / PPF / NPS</Link>}
         />

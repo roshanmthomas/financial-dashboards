@@ -1,4 +1,5 @@
 "use client";
+import { listBd } from "@/lib/breakdowns";
 import { AlertOctagon, CalendarClock, CalendarRange, CircleHelp, Plus } from "lucide-react";
 import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
 import { useMemo, useState } from "react";
@@ -119,10 +120,10 @@ export default function ObligationsPage() {
         );
       })()}
       <div className="grid g-4">
-        <StatTile icon={AlertOctagon} tone={overdue.length ? "neg" : "teal"} label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} item(s)`} />
-        <StatTile icon={CalendarClock} tone="ochre" label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} item(s)`} />
-        <StatTile icon={CalendarRange} tone="ink" label={`Due in ${days} days`} value={inr(unpaid.reduce((s, o) => s + o.amount, 0))} sub={`${unpaid.length} unpaid item(s)`} />
-        <StatTile icon={CircleHelp} tone="olive" label="Estimated items" value={String(unpaid.filter((o) => o.estimated || !o.confirmed).length)} sub="Amount or schedule not confirmed" />
+        <StatTile breakdown={listBd("Overdue", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(overdue), overdue.reduce((s, o) => s + o.amount, 0), "Mark paid, Skip or Not this payment to clear.")} icon={AlertOctagon} tone={overdue.length ? "neg" : "teal"} label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} item(s)`} />
+        <StatTile breakdown={listBd("Due in 30 days", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(next30), next30.reduce((s, o) => s + o.amount, 0))} icon={CalendarClock} tone="ochre" label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} item(s)`} />
+        <StatTile breakdown={listBd(`Due in ${days} days`, ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(unpaid), unpaid.reduce((s, o) => s + o.amount, 0), "Includes overdue items.")} icon={CalendarRange} tone="ink" label={`Due in ${days} days`} value={inr(unpaid.reduce((s, o) => s + o.amount, 0))} sub={`${unpaid.length} unpaid item(s)`} />
+        <StatTile breakdown={listBd("Estimated items", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(unpaid.filter((o) => o.estimated || !o.confirmed)), undefined, "Confirm the amount or schedule to make these exact.")} icon={CircleHelp} tone="olive" label="Estimated items" value={String(unpaid.filter((o) => o.estimated || !o.confirmed).length)} sub="Amount or schedule not confirmed" />
       </div>
       <div className="grid g-main section">
         <ChartCard title="Cash Needed by Month" subtitle={`Unpaid obligations in the next ${days} days, by type`}>

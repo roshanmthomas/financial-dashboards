@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { useReceiveAccount } from "@/components/ReceiveAccount";
 import { BadgePercent, CalendarRange, Check, HandCoins, Landmark, PiggyBank, Plus, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -109,7 +110,7 @@ export default function LoansPage() {
         ]}
       />
       <div className="grid g-5">
-        <StatTile
+        <StatTile breakdown={listBd("Outstanding, per loan", active.map((l) => ({ label: l.name, amount: l.outstanding_principal, note: l.interest_rate != null ? `${l.interest_rate}% · ${l.remaining_months ?? "?"} EMIs left` : undefined })), totalOut)}
           icon={Landmark}
           tone="ink"
           label="Outstanding principal"
@@ -117,14 +118,14 @@ export default function LoansPage() {
           sub={`${active.length} active loan(s) · ${pct(repaidPct, 0)} of original repaid`}
           ring={{ value: repaidPct, tone: "teal", label: "Principal repaid across active loans" }}
         />
-        <StatTile icon={CalendarRange} tone="ochre" label="Monthly EMIs" value={inr(totalEmi)} sub={friendMonthly ? `${inr(friendMonthly)} of it is repaid by friends` : "Across active loans"} />
-        <StatTile icon={PiggyBank} tone="teal" label="Principal repaid" value={inr(totalPrin - totalOut)} sub={totalPrin ? `of ${inr(totalPrin)} borrowed` : undefined} meter={totalPrin ? { value: repaidPct, label: "Principal repaid" } : undefined} />
+        <StatTile breakdown={listBd("EMIs each month", active.map((l) => ({ label: l.name, amount: l.emi_amount, note: l.friend ? `${l.friend.person_name ?? "friend"} repays ${inr(l.friend.monthly_share)}` : `day ${l.effective_emi_day}` })), totalEmi)} icon={CalendarRange} tone="ochre" label="Monthly EMIs" value={inr(totalEmi)} sub={friendMonthly ? `${inr(friendMonthly)} of it is repaid by friends` : "Across active loans"} />
+        <StatTile breakdown={calcBd("Principal repaid", [{ label: "Borrowed", value: totalPrin, op: "" }, { label: "Still outstanding", value: totalOut, op: "−" }], { label: "Repaid", value: totalPrin - totalOut }, { foot: "Active loans only." })} icon={PiggyBank} tone="teal" label="Principal repaid" value={inr(totalPrin - totalOut)} sub={totalPrin ? `of ${inr(totalPrin)} borrowed` : undefined} meter={totalPrin ? { value: repaidPct, label: "Principal repaid" } : undefined} />
         {interestEst > interestPaid ? (
-          <StatTile icon={BadgePercent} tone="neg" label="Interest paid so far" value={inr(interestEst)} sub={`Estimated from each loan's schedule · ${inr(interestLeft)} still to pay`} />
+          <StatTile breakdown={listBd("Interest paid, per loan", estLoans.map((l) => ({ label: l.name, amount: l.interest_estimate?.interest_to_date ?? 0, note: `${inr(l.interest_estimate?.interest_left ?? 0)} left` })), interestEst, "Estimated from each loan's rate and EMI schedule.")} icon={BadgePercent} tone="neg" label="Interest paid so far" value={inr(interestEst)} sub={`Estimated from each loan's schedule · ${inr(interestLeft)} still to pay`} />
         ) : (
-          <StatTile icon={BadgePercent} tone="neg" label="Interest paid (recorded)" value={inr(interestPaid)} sub="From EMI payments you marked paid" />
+          <StatTile breakdown={listBd("Interest paid, per loan", (loans.data ?? []).map((l) => ({ label: l.name, amount: l.interest_paid })), interestPaid)} icon={BadgePercent} tone="neg" label="Interest paid (recorded)" value={inr(interestPaid)} sub="From EMI payments you marked paid" />
         )}
-        <StatTile
+        <StatTile breakdown={listBd("Friends still owe", friends.map((l) => ({ label: l.friend?.person_name ?? l.name, amount: l.friend?.remaining ?? 0, note: `${l.name} · ${l.friend?.instalments_pending ?? 0} EMI(s) left` })), friendLeft)}
           icon={HandCoins}
           tone="olive"
           label="Friends still owe"

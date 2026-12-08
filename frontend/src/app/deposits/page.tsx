@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { CalendarCheck, PiggyBank, Plus, TrendingUp, Wallet } from "lucide-react";
 import { DataTable } from "@/components/DataTable";
 import { useNameMap } from "@/components/domain";
@@ -85,10 +86,10 @@ export default function DepositsPage() {
         ]}
       />
       <div className="grid g-4">
-        <StatTile label="Monthly instalments" value={inr(t?.monthly)} icon={CalendarCheck} sub={`${t?.count ?? 0} running RDs`} />
-        <StatTile label="Paid so far" value={inr(t?.paid_so_far)} icon={Wallet} tone="olive" sub="Counted in net worth" />
-        <StatTile label="Value today (est.)" value={inr(t?.accrued_value_estimate)} icon={TrendingUp} tone="ochre" sub="If interest at the RD rate" />
-        <StatTile label="Value at planned close" value={inr(t?.plan_value)} icon={PiggyBank} tone="plum" sub="Estimated payout" />
+        <StatTile breakdown={listBd("Monthly instalments", running.map((r) => ({ label: r.name, amount: r.monthly_amount, note: `${r.months_left} left` })), t?.monthly)} label="Monthly instalments" value={inr(t?.monthly)} icon={CalendarCheck} sub={`${t?.count ?? 0} running RDs`} />
+        <StatTile breakdown={listBd("Paid so far", (s.data?.rds ?? []).map((r) => ({ label: r.name, amount: r.paid_so_far, note: `${r.months_paid} × ${inr(r.monthly_amount)}` })), t?.paid_so_far)} label="Paid so far" value={inr(t?.paid_so_far)} icon={Wallet} tone="olive" sub="Counted in net worth" />
+        <StatTile breakdown={listBd("Value today (estimate)", (s.data?.rds ?? []).map((r) => ({ label: r.name, amount: r.accrued_value_estimate, note: `${r.interest_rate}%` })), t?.accrued_value_estimate, "Paid instalments plus interest at each RD's rate.")} label="Value today (est.)" value={inr(t?.accrued_value_estimate)} icon={TrendingUp} tone="ochre" sub="If interest at the RD rate" />
+        <StatTile breakdown={t ? calcBd("Value at planned close", [{ label: "Paid so far", value: t.paid_so_far, op: "" }, { label: "Still to pay", value: stillToPay, op: "+" }, { label: "Interest (estimate)", value: interest, op: "+" }], { label: "Payout", value: t.plan_value }, { foot: "Closing before 5 years earns the lower early-close rate." }) : null} label="Value at planned close" value={inr(t?.plan_value)} icon={PiggyBank} tone="plum" sub="Estimated payout" />
       </div>
 
       {(s.data?.rds.length ?? 0) > 0 && (

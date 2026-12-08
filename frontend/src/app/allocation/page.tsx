@@ -1,4 +1,5 @@
 "use client";
+import { listBd } from "@/lib/breakdowns";
 import { Crosshair, Layers, PieChart as PieIcon, Plus, Scale } from "lucide-react";
 import { Insight } from "@/components/Insight";
 import { DivergingBars, StatTile } from "@/components/visuals";
@@ -63,7 +64,7 @@ export default function AllocationPage() {
         ]}
       />
       <div className="grid g-3">
-        <StatTile icon={Layers} tone="ink" label="Tracked assets" value={inr(rev.data?.tracked_assets)} sub="Excludes receivables and insurance cover" />
+        <StatTile breakdown={listBd("Tracked assets, by bucket", rows.map((r) => ({ label: r.label, amount: r.value, note: r.target_pct != null ? `${pct(r.actual_pct, 0)} vs target ${pct(r.target_pct, 0)}` : pct(r.actual_pct, 0) })), rev.data?.tracked_assets, "Receivables and insurance cover are left out.")} icon={Layers} tone="ink" label="Tracked assets" value={inr(rev.data?.tracked_assets)} sub="Excludes receivables and insurance cover" />
         <StatTile
           icon={Crosshair}
           tone={rev.data?.targets_total != null && Math.abs(rev.data.targets_total - 100) > 0.01 ? "warn" : "olive"}
@@ -72,7 +73,7 @@ export default function AllocationPage() {
           sub={rev.data?.targets_total != null && Math.abs(rev.data.targets_total - 100) > 0.01 ? "Should be exactly 100%" : "Good: a complete plan"}
           ring={rev.data?.targets_total != null ? { value: rev.data.targets_total, label: "Targets total" } : undefined}
         />
-        <StatTile icon={PieIcon} tone={maxDrift > 5 ? "warn" : "teal"} label="Largest drift" value={hasTargets ? `${maxDrift.toFixed(1)} pts` : "—"} sub={worst && hasTargets ? `${worst.label} vs its target` : "Percentage points from target"} />
+        <StatTile breakdown={hasTargets ? { title: "Drift from target", lines: rows.filter((r) => r.drift_pct != null).map((r) => ({ label: r.label, value: r.drift_pct ?? 0, op: "" as const, plain: true, note: r.rebalance_amount ? `${r.rebalance_amount > 0 ? "add" : "trim"} ${inr(Math.abs(r.rebalance_amount))}` : undefined, tone: Math.abs(r.drift_pct ?? 0) > 5 ? ("neg" as const) : undefined })), foot: "Points = actual % − target %. Over 5 points is worth rebalancing." } : null} icon={PieIcon} tone={maxDrift > 5 ? "warn" : "teal"} label="Largest drift" value={hasTargets ? `${maxDrift.toFixed(1)} pts` : "—"} sub={worst && hasTargets ? `${worst.label} vs its target` : "Percentage points from target"} />
       </div>
       {!hasTargets && !rev.loading && <div className="section"><Alert tone="info">Set a target percentage for each bucket to see drift and rebalancing amounts.</Alert></div>}
       <div className="grid g-main section">

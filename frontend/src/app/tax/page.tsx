@@ -1,4 +1,5 @@
 "use client";
+import { calcBd } from "@/lib/breakdowns";
 import { useEffect, useState } from "react";
 import { CalendarClock, Landmark, Plus, ReceiptIndianRupee, Scale, TrendingUp } from "lucide-react";
 import { Insight } from "@/components/Insight";
@@ -36,6 +37,19 @@ const FIELDS: { key: string; label: string; hint?: string; group: "income" | "de
   { key: "tds_paid", label: "TDS deducted so far", hint: "Payslips or Form 26AS / AIS", group: "paid" },
   { key: "advance_tax_paid", label: "Advance / self-assessment tax paid", group: "paid" },
 ];
+
+const regimeBd = (r?: Regime) =>
+  r
+    ? calcBd(`Tax, ${r.regime} regime`, [
+        { label: "Standard deduction", value: r.standard_deduction, op: "" as const, tone: "muted" as const },
+        ...r.deductions.filter((d) => d.allowed > 0).map((d) => ({ label: d.code, value: d.allowed, op: "" as const, tone: "muted" as const })),
+        { label: "Taxable income", value: r.taxable_income, op: "" as const },
+        { label: "Slab tax", value: r.slab_tax, op: "+" as const },
+        { label: "Rebate", value: r.rebate, op: "−" as const },
+        { label: "Capital gains tax", value: r.capital_gains_tax, op: "+" as const },
+        { label: "Health & education cess 4%", value: r.cess, op: "+" as const },
+      ], { label: "Total tax", value: r.total_tax }, { noBars: true, foot: "Grey lines are taken off income before the slabs." })
+    : null;
 
 export default function TaxPage() {
   const { data, loading, error } = useApi<TaxData>("/api/tax");
@@ -82,10 +96,10 @@ export default function TaxPage() {
           {data.new && data.old && (
             <>
               <div className="grid g-4 section">
-                <StatTile icon={Scale} tone="teal" label={`Tax, ${data.better} regime`} value={inr(data[data.better!]!.total_tax)} sub="Cheaper of the two" badge={<StatusBadge label="Lower" tone="positive" />} />
-                <StatTile icon={Scale} tone="slate" label={`Tax, ${data.better === "new" ? "old" : "new"} regime`} value={inr(data[data.better === "new" ? "old" : "new"]!.total_tax)} sub={`${inr(data.saving)} more`} />
-                <StatTile icon={Landmark} tone="olive" label="Paid so far" value={inr(data.paid)} sub="TDS + advance tax" meter={{ value: chosen && chosen.total_tax ? Math.min(100, (100 * (data.paid ?? 0)) / chosen.total_tax) : 0, label: "Share of tax paid" }} />
-                <StatTile icon={CalendarClock} tone={data.remaining! > 0 ? "neg" : "teal"} label={data.remaining! >= 0 ? "Still to pay" : "Likely refund"} value={inr(Math.abs(data.remaining ?? 0))} sub={`on the ${data.chosen} regime`} />
+                <StatTile breakdown={regimeBd(data[data.better!])} icon={Scale} tone="teal" label={`Tax, ${data.better} regime`} value={inr(data[data.better!]!.total_tax)} sub="Cheaper of the two" badge={<StatusBadge label="Lower" tone="positive" />} />
+                <StatTile breakdown={regimeBd(data[data.better === "new" ? "old" : "new"])} icon={Scale} tone="slate" label={`Tax, ${data.better === "new" ? "old" : "new"} regime`} value={inr(data[data.better === "new" ? "old" : "new"]!.total_tax)} sub={`${inr(data.saving)} more`} />
+                <StatTile breakdown={calcBd("Paid so far", [{ label: "TDS deducted", value: Number(data.profile.tds_paid ?? 0), op: "+" }, { label: "Advance / self-assessment", value: Number(data.profile.advance_tax_paid ?? 0), op: "+" }], { label: "Paid", value: data.paid ?? 0 })} icon={Landmark} tone="olive" label="Paid so far" value={inr(data.paid)} sub="TDS + advance tax" meter={{ value: chosen && chosen.total_tax ? Math.min(100, (100 * (data.paid ?? 0)) / chosen.total_tax) : 0, label: "Share of tax paid" }} />
+                <StatTile breakdown={chosen ? calcBd(data.remaining! >= 0 ? "Still to pay" : "Likely refund", [{ label: `Tax, ${data.chosen} regime`, value: chosen.total_tax, op: "" }, { label: "Paid so far", value: data.paid ?? 0, op: "−" }], { label: data.remaining! >= 0 ? "Still to pay" : "Refund", value: Math.abs(data.remaining ?? 0) }) : null} icon={CalendarClock} tone={data.remaining! > 0 ? "neg" : "teal"} label={data.remaining! >= 0 ? "Still to pay" : "Likely refund"} value={inr(Math.abs(data.remaining ?? 0))} sub={`on the ${data.chosen} regime`} />
               </div>
               <div className="grid g-2 section">
                 {(["new", "old"] as const).map((k) => <RegimeCard key={k} r={data[k]!} best={data.better === k} />)}

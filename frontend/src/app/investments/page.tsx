@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { CalendarClock, Coins, Percent, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, PortfolioPerformanceChart } from "@/components/charts";
@@ -170,23 +171,23 @@ export default function InvestmentsPage() {
         ]}
       />
       <div className="grid g-5">
-        <StatTile icon={Wallet} tone="ink" label="Current value" value={inr(t?.current_value)} sub={t?.count ? `${t.count} holdings` : "No holdings yet"} />
-        <StatTile icon={Coins} tone="slate" label="You invested" value={inr(t?.invested)} sub="Total cost of current holdings" />
-        <StatTile
+        <StatTile breakdown={listBd("Current value, by type", (pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), amount: c.current_value, note: `${c.count} holding(s)` })), t?.current_value, "Insurance cover is never counted. ULIPs show only their fund value on Insurance.")} icon={Wallet} tone="ink" label="Current value" value={inr(t?.current_value)} sub={t?.count ? `${t.count} holdings` : "No holdings yet"} />
+        <StatTile breakdown={listBd("Invested, by type", (pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), amount: c.invested })), t?.invested)} icon={Coins} tone="slate" label="You invested" value={inr(t?.invested)} sub="Total cost of current holdings" />
+        <StatTile breakdown={t ? calcBd("Gain / loss", [{ label: "Current value", value: t.current_value, op: "" }, { label: "You invested", value: t.invested, op: "−" }, ...(pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), value: c.gain, op: "" as const, tone: c.gain >= 0 ? ("pos" as const) : ("neg" as const), note: "gain" }))], { label: "Gain / loss", value: t.gain }, { formula: "Current value − invested" }) : null}
           icon={(t?.gain ?? 0) >= 0 ? TrendingUp : TrendingDown}
           tone={(t?.gain ?? 0) >= 0 ? "teal" : "neg"}
           label="Gain / loss so far"
           value={<CurrencyDisplay value={t?.gain} signed colored />}
           sub="Not booked until you sell"
         />
-        <StatTile
+        <StatTile breakdown={t ? calcBd("Return", [{ label: "Gain / loss", value: t.gain, op: "" }, { label: "You invested", value: t.invested, op: "÷" }, ...(pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), value: c.return_pct ?? 0, pct: true, op: "" as const, tone: (c.return_pct ?? 0) >= 0 ? ("pos" as const) : ("neg" as const) }))], { label: "Return", value: t.return_pct ?? 0, pct: true }, { noBars: true, foot: "Simple return, not yearly (XIRR)." }) : null}
           icon={Percent}
           tone={t?.return_pct == null || t.return_pct >= 0 ? "olive" : "neg"}
           label="Return"
           value={<span className={t?.return_pct == null ? "" : t.return_pct >= 0 ? "pos" : "neg"}>{pctSigned(t?.return_pct)}</span>}
           sub="Gain ÷ amount invested"
         />
-        <StatTile
+        <StatTile breakdown={listBd("Monthly SIPs", (sips.data?.sips ?? []).filter((x) => x.status !== "paused" && x.status !== "stopped").map((x) => ({ label: x.name, amount: x.monthly_equivalent, note: `day ${x.day_of_month}` })), sips.data?.monthly_total, sips.data?.paused_count ? `${sips.data.paused_count} paused SIP(s) not counted.` : undefined)}
           icon={CalendarClock}
           tone="ochre"
           label="Monthly SIPs"

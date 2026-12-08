@@ -3032,6 +3032,61 @@ details[open] > :not(summary) { animation: swap-in 0.26s var(--ease-out) backwar
 /* v29.15: card-face actions always fully visible (they were dimmed until hover). */
 .cc-actions { opacity: 1; }
 
+/* ============================================================
+   v29.18 · Hover / tap breakdowns ("how this total adds up")
+   Excluded from the Insurance page by not wiring it there.
+   =================================================================== */
+.explain { position: relative; cursor: help; outline: none; border-radius: 6px; }
+.explain:not(.explain-block) { text-decoration: underline dotted color-mix(in srgb, var(--teal) 45%, transparent); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.explain-block { display: block; }
+.explain:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 30%, transparent); }
+.explain .st-value, .explain .kpi-value, .explain .value { transition: color 0.2s ease, transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.explain:hover .st-value, .explain:hover .kpi-value, .explain:hover .value, .explain.is-open .st-value, .explain.is-open .kpi-value, .explain.is-open .value { color: var(--teal); transform: translateY(-1px); }
+.ex-hint { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px; border-radius: 50%; font-size: 9.5px; font-weight: 700; font-style: italic; font-family: Georgia, serif; color: var(--teal); background: var(--teal-soft); vertical-align: 2px; opacity: 0.55; transition: opacity 0.2s, transform 0.25s; }
+.explain:hover .ex-hint, .explain.is-open .ex-hint, .card:hover .ex-hint { opacity: 1; transform: scale(1.12) rotate(-8deg); }
+
+.explain-pop {
+  position: fixed; z-index: 1200; width: min(340px, calc(100vw - 16px));
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+  border: 1px solid var(--border-strong); border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(22, 48, 41, 0.22), 0 2px 6px rgba(22, 48, 41, 0.08);
+  padding: 12px 14px 12px; font-size: 13px; color: var(--text);
+  opacity: 0; transform: translateY(6px) scale(0.96); transform-origin: top center; pointer-events: auto;
+}
+.explain-pop.above { transform-origin: bottom center; transform: translateY(-6px) scale(0.96); }
+.explain-pop.in { animation: exPop 0.26s cubic-bezier(0.2, 0.9, 0.25, 1.15) forwards; }
+.explain-pop::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; border-radius: 14px 14px 0 0; background: linear-gradient(90deg, var(--teal), var(--c6), var(--olive)); background-size: 200% 100%; animation: exSheen 2.4s linear infinite; }
+@keyframes exPop { to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes exSheen { to { background-position: -200% 0; } }
+.ex-title { font-weight: 650; font-size: 13.5px; color: var(--navy); margin: 2px 0 4px; }
+.ex-formula { font-size: 11.5px; color: var(--text-muted); background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: 8px; padding: 5px 8px; margin-bottom: 8px; }
+.ex-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ex-lines li, .ex-total { display: grid; grid-template-columns: 14px 1fr auto; column-gap: 6px; align-items: baseline; padding: 4px 2px; border-radius: 6px; opacity: 0; transform: translateX(-6px); animation: exLine 0.32s ease forwards; }
+.ex-lines li:hover { background: var(--surface-3); }
+@keyframes exLine { to { opacity: 1; transform: none; } }
+.ex-op { color: var(--text-muted); font-weight: 600; text-align: center; }
+.ex-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ex-note { display: block; font-size: 11px; color: var(--text-muted); }
+.ex-val { font-weight: 600; white-space: nowrap; }
+.ex-lines li.t-neg .ex-val { color: var(--negative); }
+.ex-lines li.t-pos .ex-val { color: var(--positive); }
+.ex-lines li.t-muted { color: var(--text-muted); }
+.ex-bar { grid-column: 2 / 4; height: 4px; margin-top: 3px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.ex-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--teal), var(--c6)); transform: scaleX(0); transform-origin: left; animation: exBar 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+.ex-bar i.minus { background: linear-gradient(90deg, var(--c2), var(--c8)); }
+@keyframes exBar { to { transform: scaleX(1); } }
+.ex-total { margin-top: 6px; padding-top: 8px; border-top: 1.5px solid var(--navy); font-weight: 700; font-size: 14px; color: var(--navy); border-radius: 0; }
+.ex-foot { margin-top: 8px; font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }
+@media (max-width: 720px) { .explain-pop { font-size: 13.5px; } }
+@media (prefers-reduced-motion: reduce) {
+  .explain-pop.in, .ex-lines li, .ex-total, .ex-bar i { animation-duration: 0.01ms !important; }
+  .explain-pop::before { animation: none; }
+}
+.page-anim[data-page="/insurance"] .explain { cursor: inherit; text-decoration: none; }
+.page-anim[data-page="/insurance"] .explain .st-value, .page-anim[data-page="/insurance"] .explain .kpi-value, .page-anim[data-page="/insurance"] .explain .value { color: inherit !important; transform: none !important; }
+.page-anim[data-page="/insurance"] .ex-hint { display: none; }
+=======
 /* ---------------------------------------------------------- v29.17 Ask Kosh */
 .ask-status {
   display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 9px 14px;
