@@ -195,3 +195,65 @@ def test_search(client):
     res = client.get("/api/search?q=zepto").json()
     assert res and res[0]["type"] == "transaction"
     assert any(r["type"] == "account" for r in client.get("/api/search?q=demo").json())
+
+
+def test_spend_paid_with_someones_money(client):
+    bank = _bank(client)
+    amma = post(client, "people", {"name": "Demo grandma"})
+    t = post(client, "transactions", {"txn_date": date.today().isoformat(), "description": "Groceries for home",
+                                      "amount": 1500, "txn_type": "expense", "category": "Groceries",
+                                      "funded_by_person_id": amma["id"], "account_id": bank["id"]})
+    # My spending, but my bank did not move, and I owe her 1,500.
+    assert client.get("/api/analytics/month-summary").json()["expenses"] == 1500
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 50000
+    people = {x["id"]: x for x in client.get("/api/analytics/people").json()}
+    assert people[amma["id"]]["payable"] == 1500
+    client.patch(f"/api/transactions/{t['id']}", json={"amount": 2000})
+    people = {x["id"]: x for x in client.get("/api/analytics/people").json()}
+    assert people[amma["id"]]["payable"] == 2000
+    client.delete(f"/api/transactions/{t['id']}")
+    people = {x["id"]: x for x in client.get("/api/analytics/people").json()}
+    assert people[amma["id"]]["payable"] == 0
+    exp = client.get("/api/money/expenses").json()
+    assert exp["total"] == 0
+
+
+def test_month_plan_subtracts_commitments_without_entering_them(client):
+    bank = _bank(client)
+    today = date.today()
+    post(client, "transactions", {"txn_date": today.replace(day=1).isoformat(), "description": "Salary",
+                                  "amount": 131000, "txn_type": "income", "category": "Salary", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": today.replace(day=1).isoformat(), "description": "Groceries",
+                                  "amount": 6000, "txn_type": "expense", "category": "Groceries", "account_id": bank["id"]})
+    post(client, "sips", {"name": "Demo index fund", "amount": 5000, "day_of_month": 28})
+    post(client, "recurring-deposits", {"name": "Demo RD", "monthly_amount": 2000, "day_of_month": 27,
+                                        "months_paid": 3, "months_paid_as_of": today.isoformat(), "tenure_months": 60})
+    plan = client.get("/api/money/plan").json()
+    assert plan["still_due"] == 7000
+    assert plan["left"] == 131000 - 6000 - 7000
+    ov = client.get("/api/analytics/overview").json()
+    assert ov["secondary"]["left_this_month"] == plan["left"]
+    # A SIP instalment recorded by hand is not counted twice.
+    post(client, "transactions", {"txn_date": today.replace(day=1).isoformat(), "description": "Index fund SIP",
+                                  "amount": 5000, "txn_type": "investment", "category": "Mutual fund SIP", "account_id": bank["id"]})
+    plan = client.get("/api/money/plan").json()
+    assert plan["still_due"] == 2000 and plan["left"] == 131000 - 6000 - 5000 - 2000
+    flow = client.get("/api/money/flow").json()
+    assert any(u["key"] == "due" and u["amount"] == 2000 for u in flow["uses"])
+    assert flow["kept"] == plan["left"]
+
+
+def test_close_card_removes_it_and_its_bank_limit(client):
+    g = post(client, "card-groups", {"bank": "Demo closing bank", "shared_limit": 50000})
+    c = post(client, "credit-cards", {"name": "Demo old card", "group_id": g["id"], "outstanding": 500})
+    g2 = post(client, "card-groups", {"bank": "Demo kept bank", "shared_limit": 100000})
+    post(client, "credit-cards", {"name": "Demo kept card", "group_id": g2["id"], "outstanding": 0})
+    assert client.post(f"/api/credit-cards/{c['id']}/close", json={}).status_code == 422  # still owes 500
+    client.patch(f"/api/credit-cards/{c['id']}", json={"outstanding": 0})
+    r = client.post(f"/api/credit-cards/{c['id']}/close", json={})
+    assert r.status_code == 200 and r.json()["archived"] is True
+    cs = client.get("/api/analytics/credit").json()
+    assert cs["totals"]["total_limit"] == 100000 and cs["totals"]["card_count"] == 1
+    assert cs["closed_cards"][0]["name"] == "Demo old card"
+    client.post(f"/api/credit-cards/{c['id']}/reopen", json={})
+    assert client.get("/api/analytics/credit").json()["totals"]["total_limit"] == 150000

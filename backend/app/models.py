@@ -155,6 +155,12 @@ class Transaction(TimestampMixin, Base):
     # v29.9: who was paid and how (UPI, card, cash...). Both optional.
     payee: Mapped[str | None] = mapped_column(String(120), nullable=True)
     payment_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # v29.10: paid with someone else's money (e.g. a parent paid for groceries).
+    # It is still the user's spending, moves no account of theirs, and adds the
+    # amount to what the user owes that person (a linked "borrowed" entry).
+    funded_by_person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("people.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 # --------------------------------------------------------------------------
@@ -319,6 +325,10 @@ class PersonEntry(TimestampMixin, Base):
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
     transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    # v29.10: the spend this person paid for (see Transaction.funded_by_person_id).
+    funded_txn_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )
 

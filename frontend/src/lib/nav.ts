@@ -7,6 +7,7 @@ import {
   Database,
   Flag,
   GitFork,
+  Receipt,
   ListChecks,
   ReceiptIndianRupee,
   Droplets,
@@ -39,6 +40,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/money-flow", label: "Where Money Went", icon: GitFork, description: "Every rupee in and where it went, month by month" },
       { href: "/close", label: "Month-end Close", icon: ListChecks, description: "Match bank balances, find unrecorded money, import statements" },
+      { href: "/expenses", label: "Expenses", icon: Receipt, description: "What you spent, by category, day and how you paid" },
       { href: "/transactions", label: "Transactions & Cash Flow", icon: ArrowLeftRight, description: "Income, spending, investments and transfers" },
       { href: "/accounts", label: "Accounts & Net Worth", icon: Wallet, description: "Balances, snapshots and net-worth history" },
       { href: "/budgets", label: "Goals & Budgets", icon: Target, description: "Financial goals and monthly spending limits" },

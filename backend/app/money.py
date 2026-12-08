@@ -173,6 +173,12 @@ def month_flow(db: Session, key: str | None = None, today: date | None = None) -
         add(sources, "gap:in", "Unexplained money in", "Unexplained", rec["untracked_in"],
             "Bank balances rose by more than the rows recorded")
 
+    # Commitments still due this month (SIPs, EMIs, premiums, bills not yet paid).
+    plan = month_plan(db, key, today)
+    if plan["still_due"] > 0:
+        add(uses, "due", "Still due this month", "Commitments", plan["still_due"],
+            "SIPs, RDs, EMIs, premiums and bills scheduled but not paid yet")
+
     total_in = sum(s["amount"] for s in sources.values())
     total_out = sum(u["amount"] for u in uses.values())
     kept = total_in - total_out
@@ -204,6 +210,7 @@ def month_flow(db: Session, key: str | None = None, today: date | None = None) -
         "reconciled_accounts": rec["reconciled_count"],
         "accounts_needing_balances": rec["missing_count"],
         "tracked_pct": rec["tracked_pct"],
+        "still_due": plan["still_due"],
     }
 
 
@@ -674,3 +681,190 @@ def search(db: Session, q: str, limit: int = 25) -> list[dict]:
 
 def col_value(o, col) -> str:
     return getattr(o, col.key)
+
+
+# ---------------------------------------------------------------------------
+# v29.10: the month's plan - what is left after every commitment
+# ---------------------------------------------------------------------------
+COMMIT_SOURCES = {"sip": "SIPs", "rd": "Recurring deposits", "loan": "Loan EMIs", "insurance": "Insurance premiums",
+                  "recurring": "Fixed bills (rent, fees…)", "repayment": "Repaying people"}
+
+
+def month_plan(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    """Income minus what's already spent minus every commitment still due this month.
+
+    Commitments come from what is already set up (SIPs, RDs, loans, premiums,
+    recurring bills, repayment plans): nothing has to be entered again each
+    month. A commitment already marked paid (or matched by a recorded row of the
+    same amount) is counted once, as the recorded row.
+    """
+    from .obligations import generate
+
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    txns = counted_transactions(db, start, end)
+    income = sum(t.amount for t in txns if t.txn_type == "income")
+    spent = sum(t.amount for t in txns if t.txn_type == "expense")
+    invested = sum(t.amount for t in txns if t.txn_type == "investment")
+    emis = sum(t.amount for t in txns if t.txn_type == "loan_payment")
+    repaid = sum(e.amount for e in db.scalars(select(m.PersonEntry).where(
+        m.PersonEntry.kind == "settlement_paid", m.PersonEntry.entry_date >= start, m.PersonEntry.entry_date <= end)))
+
+    # Every scheduled item due this month, with paid/unpaid from the marks.
+    items = generate(db, days=(end - start).days, today=start, lookback=0)
+    # Recorded investment / EMI / expense rows not linked to a mark can still be
+    # the same payment (added by hand): match by type and amount, once each.
+    linked = {x for x in db.scalars(select(m.ObligationMark.transaction_id))} | \
+        {x for x in db.scalars(select(m.LoanPayment.transaction_id))} | \
+        {x for x in db.scalars(select(m.PremiumPayment.transaction_id))}
+    pool: dict[str, list[float]] = defaultdict(list)
+    for t in txns:
+        if t.id not in linked:
+            pool[t.txn_type].append(round(t.amount, 2))
+    kind_type = {"sip": "investment", "rd": "investment", "loan": "loan_payment", "insurance": "expense",
+                 "recurring": "expense"}
+    rows = []
+    for it in items:
+        if it["source"] not in COMMIT_SOURCES:
+            continue  # card bills: the spends are counted when made; netting is shown on People
+        paid = it["status"] == "paid"
+        amt = round(it["amount"] or 0, 2)
+        if not paid:
+            bucket = pool.get(kind_type.get(it["source"], ""), [])
+            if amt in bucket:
+                bucket.remove(amt)
+                paid = True
+        rows.append({"source": it["source"], "group": COMMIT_SOURCES[it["source"]], "description": it["description"],
+                     "due_date": it["due_date"], "amount": amt, "paid": paid,
+                     "overdue": not paid and it["due_date"] < today.isoformat()})
+    still_due = sum(r["amount"] for r in rows if not r["paid"])
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(r["group"], {"group": r["group"], "total": 0.0, "paid": 0.0, "due": 0.0, "count": 0})
+        g["total"] += r["amount"]
+        g["count"] += 1
+        g["paid" if r["paid"] else "due"] += r["amount"]
+    sal = get_setting(db, "salary", {}) or {}
+    expected_salary = None
+    if not any(t.txn_type == "income" and (t.category or "") == "Salary" for t in txns) and sal.get("usual_amount") \
+            and end >= today:
+        expected_salary = float(sal["usual_amount"])
+    left = income - spent - invested - emis - repaid - still_due
+    return {
+        "month": key,
+        "income": r2(income),
+        "expected_salary": r2(expected_salary) if expected_salary else None,
+        "spent": r2(spent),
+        "invested": r2(invested),
+        "emis": r2(emis),
+        "repaid_people": r2(repaid),
+        "commitments_total": r2(sum(r["amount"] for r in rows)),
+        "commitments_paid": r2(sum(r["amount"] for r in rows if r["paid"])),
+        "still_due": r2(still_due),
+        "left": r2(left),
+        "left_if_salary": r2(left + expected_salary) if expected_salary else None,
+        "groups": [{k: (r2(v) if isinstance(v, float) else v) for k, v in g.items()} for g in groups.values()],
+        "items": sorted(rows, key=lambda r: (r["paid"], r["due_date"])),
+    }
+
+
+# ---------------------------------------------------------------------------
+# v29.10: Expenses page
+# ---------------------------------------------------------------------------
+def expenses_report(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    prev_key = month_key(add_months(start, -1))
+    pstart, pend = month_bounds(prev_key)
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    cards = {c.id: c.name for c in db.scalars(select(m.CreditCard))}
+
+    def spends(a, b):
+        return [t for t in counted_transactions(db, a, b) if t.txn_type == "expense"]
+
+    cur, prev = spends(start, end), spends(pstart, pend)
+    total, prev_total = sum(t.amount for t in cur), sum(t.amount for t in prev)
+    income = sum(t.amount for t in counted_transactions(db, start, end) if t.txn_type == "income")
+    days_in = (end - start).days + 1
+    days_gone = (min(today, end) - start).days + 1 if today >= start else 0
+
+    cats: dict[str, float] = defaultdict(float)
+    prev_cats: dict[str, float] = defaultdict(float)
+    for t in cur:
+        cats[t.category or "Uncategorised"] += t.amount
+    for t in prev:
+        prev_cats[t.category or "Uncategorised"] += t.amount
+
+    daily = [0.0] * days_in
+    for t in cur:
+        daily[(t.txn_date - start).days] += t.amount
+    pdays = (pend - pstart).days + 1
+    pdaily = [0.0] * pdays
+    for t in prev:
+        pdaily[(t.txn_date - pstart).days] += t.amount
+    cum, pcum, run, prun = [], [], 0.0, 0.0
+    for i in range(max(days_in, pdays)):
+        if i < days_in:
+            run += daily[i]
+        if i < pdays:
+            prun += pdaily[i]
+        cum.append({"day": i + 1,
+                    "this_month": r2(run) if i < days_in and (start + timedelta(days=i)) <= today else None,
+                    "last_month": r2(prun) if i < pdays else None})
+
+    def group(fn):
+        out: dict[str, float] = defaultdict(float)
+        for t in cur:
+            out[fn(t)] += t.amount
+        return [{"label": k, "amount": r2(v)} for k, v in sorted(out.items(), key=lambda kv: -kv[1])]
+
+    method_label = {"upi": "UPI", "card": "Credit card", "cash": "Cash", "netbanking": "Bank transfer",
+                    "auto_debit": "Auto-debit", "cheque": "Cheque", "other": "Other"}
+
+    def how(t):
+        if t.funded_by_person_id:
+            return f"Paid by {people.get(t.funded_by_person_id, 'someone')}"
+        if t.card_id:
+            return cards.get(t.card_id, "Credit card")
+        return method_label.get(t.payment_method or "", "Not set")
+
+    trend = []
+    for i in range(5, -1, -1):
+        ms = add_months(start, -i)
+        a, b = month_bounds(month_key(ms))
+        rows = spends(a, b)
+        trend.append({"month": month_key(ms), "total": r2(sum(t.amount for t in rows))})
+    top_cats = [c for c, _ in sorted(cats.items(), key=lambda kv: -kv[1])[:5]]
+    for row in trend:
+        a, b = month_bounds(row["month"])
+        rows = spends(a, b)
+        for c in top_cats:
+            row[c] = r2(sum(t.amount for t in rows if (t.category or "Uncategorised") == c))
+        row["Other"] = r2(row["total"] - sum(row[c] for c in top_cats))
+
+    funded = [t for t in cur if t.funded_by_person_id]
+    biggest = sorted(cur, key=lambda t: -t.amount)[:8]
+    return {
+        "month": key, "previous_month": prev_key,
+        "total": r2(total), "previous_total": r2(prev_total),
+        "change_pct": r2(100 * (total - prev_total) / prev_total) if prev_total else None,
+        "count": len(cur), "income": r2(income),
+        "pct_of_income": r2(100 * total / income) if income else None,
+        "per_day": r2(total / days_gone) if days_gone else None,
+        "projected": r2(total / days_gone * days_in) if days_gone and days_gone < days_in else None,
+        "days_gone": days_gone, "days_in_month": days_in,
+        "categories": [{"category": c, "amount": r2(a), "previous": r2(prev_cats.get(c, 0.0)),
+                        "change": r2(a - prev_cats.get(c, 0.0))} for c, a in sorted(cats.items(), key=lambda kv: -kv[1])],
+        "cumulative": cum,
+        "by_method": group(how),
+        "by_payee": group(lambda t: (t.payee or t.description or "Unknown").strip())[:10],
+        "by_scope": group(lambda t: "Shared / household" if t.scope == "shared" else "Personal"),
+        "trend": trend, "trend_series": top_cats + ["Other"],
+        "funded_by_others": {"total": r2(sum(t.amount for t in funded)),
+                             "people": [{"name": people.get(pid, "Someone"), "amount": r2(sum(t.amount for t in funded if t.funded_by_person_id == pid))}
+                                        for pid in {t.funded_by_person_id for t in funded}]},
+        "biggest": [{"id": t.id, "date": t.txn_date.isoformat(), "description": t.description, "category": t.category,
+                     "amount": r2(t.amount), "how": how(t)} for t in biggest],
+    }

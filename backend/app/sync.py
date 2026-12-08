@@ -35,19 +35,42 @@ def _account(db: Session, account_id: int | None) -> int | None:
 # ---------------------------------------------------------------------------
 def txn_before_update(db: Session, t: m.Transaction, data: dict) -> None:
     ledger.unapply(db, t)
+    _unlink_funded(db, t)
 
 
 def txn_before_commit(db: Session, t: m.Transaction, created: bool) -> None:
     if created and t.ledger_tracked is None:
         t.ledger_tracked = True
     ledger.apply(db, t)
+    _link_funded(db, t)
 
 
 def txn_before_delete(db: Session, t: m.Transaction) -> None:
     ledger.unapply(db, t)
+    _unlink_funded(db, t)
     # A mark that recorded this payment no longer stands.
     for mk in db.scalars(select(m.ObligationMark).where(m.ObligationMark.transaction_id == t.id)):
         db.delete(mk)
+
+
+def _funded_entry(db: Session, t: m.Transaction) -> m.PersonEntry | None:
+    return db.scalar(select(m.PersonEntry).where(m.PersonEntry.funded_txn_id == t.id))
+
+
+def _link_funded(db: Session, t: m.Transaction) -> None:
+    """A spend paid with someone's money: the user now owes them that amount."""
+    if not t.funded_by_person_id or t.status == "reversed" or _funded_entry(db, t) is not None:
+        return
+    db.add(m.PersonEntry(person_id=t.funded_by_person_id, entry_date=t.txn_date, kind="borrowed",
+                         amount=round(t.amount, 2), funded_txn_id=t.id,
+                         description=f"Paid for: {t.description}"))
+
+
+def _unlink_funded(db: Session, t: m.Transaction) -> None:
+    e = _funded_entry(db, t)
+    if e is not None:
+        db.delete(e)
+        db.flush()
 
 
 def account_before_update(db: Session, a: m.Account, data: dict) -> None:
@@ -309,3 +332,8 @@ def person_entry_before_commit(db: Session, e: m.PersonEntry, created: bool) -> 
 
 def person_entry_before_delete(db: Session, e: m.PersonEntry) -> None:
     unlink_person_entry(db, e)
+    if e.funded_txn_id:
+        # The spend stays; it simply no longer counts as owed to this person.
+        t = db.get(m.Transaction, e.funded_txn_id)
+        if t is not None:
+            t.funded_by_person_id = None

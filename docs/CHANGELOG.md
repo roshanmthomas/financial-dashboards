@@ -1,5 +1,13 @@
 # Changelog
 
+## 29.10.0 · 2026-12-08 · Expenses tab, someone else's money, true monthly balance, closing cards
+
+- **Expenses** (new page): spent this month vs last, a day, share of income, by category, running total vs last month, categories vs last month, how you paid (UPI, cards, cash, "Paid by <person>"), top payees, biggest spends (edit or delete in place) and a six-month trend.
+- **Paid with someone else's money** (e.g. a parent paid for groceries): Quick add → "Someone's money", or the transaction form. It counts as your spending, moves none of your accounts, and adds the amount to what you owe that person on People. Editing or deleting the spend updates that automatically.
+- **Monthly balance that includes commitments**: "Left this month" (Overview, Expenses, Where Money Went) = income − spends − SIPs, RDs, EMIs, premiums, fixed bills and repayments due this month, read from what is already set up. Nothing has to be entered each month; marking one paid, or adding the same amount yourself, counts it once.
+- **Money you owe / are owed**: "I owe someone" and "They owe me" buttons on People, and a new "Owe / lend" tab in Quick add (I owe, They owe me, I paid back, They paid me), with an optional bank account.
+- **Close a credit card**: Close on each card (needs zero outstanding and no active card EMIs). A closed card leaves every list, total and reminder; a bank whose cards are all closed stops counting its limit. Closed cards are listed with Reopen.
+
 ## 29.9.0 · 2026-12-07 · Every rupee: where money went, month-end close, leaks, tax
 
 - **Where Money Went** (new page): one picture per month from income (and money back from people) to every use: spends by category, SIPs, EMIs split into interest and principal, money lent, insurance, and an "Unexplained" band for money the bank balances say left but no row explains. Needs / wants / savings split against 50/30/20, and "Safe to spend until salary".

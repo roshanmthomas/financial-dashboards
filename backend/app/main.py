@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.9.0"
+APP_VERSION = "29.10.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -106,6 +106,11 @@ def v_transaction(d, db, obj):
     one_of(d.get("status"), m.TRANSACTION_STATUSES, "status")
     one_of(d.get("scope"), m.TRANSACTION_SCOPES, "scope")
     one_of(d.get("payment_method"), m.PAYMENT_METHODS, "payment_method")
+    if d.get("funded_by_person_id"):
+        require(db.get(m.Person, d["funded_by_person_id"]) is not None, "Unknown person")
+        require((d.get("txn_type") or (obj and obj.txn_type)) in ("expense", "investment"),
+                "Only a spend or an investment can be paid with someone else's money")
+        require(d.get("scope") != "for_person", "A spend can't be both paid by someone and paid for someone")
     if d.get("scope") == "for_person":
         require(d.get("person_id") or (obj and obj.person_id), "Pick the person this was paid for")
         require((d.get("txn_type") or (obj and obj.txn_type)) == "expense",
@@ -719,6 +724,34 @@ def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | Non
     return {"status": "paid", "friend_payments": friends_done, "emi_payments": emis_done}
 
 
+@app.post("/api/credit-cards/{card_id}/close")
+def card_close(card_id: int, closed_on: date | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    """Close a card: it leaves every list and total, its past spends stay in history."""
+    card = db.get(m.CreditCard, card_id)
+    if not card:
+        raise HTTPException(404, "Card not found")
+    require(abs(card.outstanding or 0) < 1,
+            f"{card.name} still shows ₹{card.outstanding:,.2f} outstanding. Pay it off (or correct the figure) before closing.")
+    emis = db.scalars(select(m.Loan).where(m.Loan.card_id == card.id, m.Loan.status == "active")).all()
+    require(not emis, "Active EMIs are on this card: " + ", ".join(ln.name for ln in emis) + ". Close or move them first.")
+    when = closed_on or date.today()
+    card.archived = True
+    card.outstanding, card.statement_due = 0.0, 0.0
+    card.notes = ((card.notes or "") + f"\nClosed on {when.isoformat()}.").strip()
+    db.commit()
+    return to_dict(card)
+
+
+@app.post("/api/credit-cards/{card_id}/reopen")
+def card_reopen(card_id: int, db: Session = Depends(get_db)):
+    card = db.get(m.CreditCard, card_id)
+    if not card:
+        raise HTTPException(404, "Card not found")
+    card.archived = False
+    db.commit()
+    return to_dict(card)
+
+
 @app.post("/api/loan-payments/{payment_id}/reverse")
 def loan_reverse(payment_id: int, db: Session = Depends(get_db)):
     p = db.get(m.LoanPayment, payment_id)
@@ -992,6 +1025,16 @@ def money_book_gap(month: str = Body(..., pattern=r"^\d{4}-\d{2}$"), account_id:
 @app.get("/api/money/leaks")
 def money_leaks(month: str | None = MONTH, db: Session = Depends(get_db)):
     return {**money.leaks(db, month), "true_cost": money.true_cost(db)}
+
+
+@app.get("/api/money/plan")
+def money_plan(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return money.month_plan(db, month)
+
+
+@app.get("/api/money/expenses")
+def money_expenses(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return money.expenses_report(db, month)
 
 
 @app.get("/api/money/safe-to-spend")

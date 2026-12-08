@@ -155,6 +155,8 @@ def main() -> int:
     post("transactions", {"account_id": sal["id"], "txn_date": iso(today - timedelta(days=2)), "description": "Late payment fee + GST", "amount": 1180, "txn_type": "expense", "category": "Bank charges & interest"})
     post("transactions", {"account_id": sal["id"], "txn_date": iso(today - timedelta(days=1)), "description": "Concert tickets for Friend A", "amount": 2400, "txn_type": "expense", "category": "Entertainment", "scope": "for_person", "person_id": p1["id"]})
     post("person-entries", {"person_id": p1["id"], "entry_date": iso(today - timedelta(days=1)), "kind": "settlement_received", "amount": 3000, "account_id": sal["id"], "description": "UPI from Friend A"})
+    gm = post("people", {"name": "Demo Grandma", "relationship_label": "Family"})
+    post("transactions", {"txn_date": iso(today - timedelta(days=1)), "description": "Vegetables and milk for home", "amount": 1850, "txn_type": "expense", "category": "Groceries", "scope": "shared", "funded_by_person_id": gm["id"]})
     stmt = "Date,Transaction Details,Amount,Type\n" + "\n".join(
         f"{(today - timedelta(days=k)).strftime('%d/%m/%Y')},{desc},{amt},Dr"
         for k, desc, amt in [(3, "DEMOMART GROCERY", 2140), (5, "SWIGGY DEMO", 640), (6, "UBER DEMO TRIP", 380), (8, "AMAZON DEMO", 2899), (9, "LOCAL SHOP 12", 450)])

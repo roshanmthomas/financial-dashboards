@@ -65,7 +65,8 @@ export default function PeoplePage() {
         actions={
           <>
             <button className="btn" onClick={() => pEd.create()}><Plus size={15} /> Add person</button>
-            <button className="btn primary" onClick={() => eEd.create()}><Plus size={15} /> Record entry</button>
+            <button className="btn" onClick={() => eEd.create({ kind: "lent" })}><Plus size={15} /> They owe me</button>
+            <button className="btn primary" onClick={() => eEd.create({ kind: "borrowed" })}><Plus size={15} /> I owe someone</button>
           </>
         }
       />

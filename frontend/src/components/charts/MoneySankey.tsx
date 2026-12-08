@@ -17,6 +17,7 @@ export const GROUP_COLORS: Record<string, string> = {
   Insurance: SERIES[6],
   Unexplained: OTHER,
   Kept: INK,
+  Commitments: SERIES[7],
 };
 export const colorOf = (group: string) => GROUP_COLORS[group] ?? OTHER;
 

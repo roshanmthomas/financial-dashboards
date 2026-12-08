@@ -1,5 +1,5 @@
 "use client";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, PiggyBank, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, PiggyBank, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, mutate, useApi } from "@/lib/api";
 import type { SalarySetting } from "@/lib/money";
@@ -8,22 +8,31 @@ import type { Row } from "@/lib/types";
 import { toast } from "./Toast";
 import { SlideIndicator, useActiveIndicator, useClosing, useSwipeDown } from "@/lib/motion";
 
-type Kind = "expense" | "income" | "investment" | "transfer";
+type Kind = "expense" | "income" | "investment" | "transfer" | "people";
 const KINDS: { value: Kind; label: string; icon: typeof ArrowUpRight }[] = [
   { value: "expense", label: "Expense", icon: ArrowUpRight },
   { value: "income", label: "Income", icon: ArrowDownLeft },
   { value: "investment", label: "Invest", icon: PiggyBank },
   { value: "transfer", label: "Transfer", icon: ArrowLeftRight },
+  { value: "people", label: "Owe / lend", icon: Users },
+];
+type PeopleKind = "borrowed" | "lent" | "settlement_paid" | "settlement_received";
+const PEOPLE_KINDS: { value: PeopleKind; label: string; hint: string }[] = [
+  { value: "borrowed", label: "I owe", hint: "You borrowed, or they paid for something of yours" },
+  { value: "lent", label: "They owe me", hint: "You lent money or paid for them" },
+  { value: "settlement_paid", label: "I paid back", hint: "You repaid what you owed" },
+  { value: "settlement_received", label: "They paid me", hint: "They repaid you" },
 ];
 
 const LS_LAST_ACCOUNT = "myfinance.v29.quickAddAccount";
 
-type Method = "upi" | "card" | "cash" | "netbanking";
+type Method = "upi" | "card" | "cash" | "netbanking" | "person";
 const METHODS: { value: Method; label: string }[] = [
   { value: "upi", label: "UPI" },
   { value: "card", label: "Card" },
   { value: "cash", label: "Cash" },
   { value: "netbanking", label: "Bank" },
+  { value: "person", label: "Someone's money" },
 ];
 
 /** Mobile-first bottom sheet for recording a transaction in a few taps. */
@@ -40,6 +49,8 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
   const [person, setPerson] = useState("");
   const [theirShare, setTheirShare] = useState("");
   const [suggested, setSuggested] = useState<string | null>(null);
+  const [funder, setFunder] = useState("");
+  const [peopleKind, setPeopleKind] = useState<PeopleKind>("borrowed");
   const [kind, setKind] = useState<Kind>("expense");
   const [kindRef, kindBox] = useActiveIndicator<HTMLDivElement>(kind);
   const [amount, setAmount] = useState("");
@@ -125,6 +136,34 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
     setError(null);
     const amt = Number(amount);
     if (!(amt > 0)) return setError("Enter an amount greater than zero");
+    if (kind === "people") {
+      if (!person) return setError("Pick the person");
+      setBusy(true);
+      try {
+        await mutate("/api/person-entries", "POST", {
+          person_id: Number(person),
+          entry_date: date,
+          kind: peopleKind,
+          amount: Math.round(amt * 100) / 100,
+          description: description.trim() || null,
+          account_id: account ? Number(account) : null,
+        });
+        const who = people.data?.find((p) => String(p.id) === person)?.name ?? "them";
+        toast(`${PEOPLE_KINDS.find((k) => k.value === peopleKind)!.label}: ₹${amt.toLocaleString("en-IN")} · ${who}`);
+        if (again) {
+          setAmount("");
+          setDescription("");
+          amountRef.current?.focus();
+        } else close();
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    const byPerson = (kind === "expense" || kind === "investment") && method === "person";
+    if (byPerson && !funder) return setError("Pick whose money paid for this");
     if (kind === "transfer" && !toAccount) return setError("Choose the account the money went to");
     if (kind === "transfer" && toAccount === account) return setError("Choose two different accounts");
     const onCard = kind !== "transfer" && kind !== "income" && method === "card";
@@ -141,8 +180,9 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
       description: description.trim() || cat || KINDS.find((k) => k.value === kind)!.label,
       category: cat,
       payee: kind === "expense" || kind === "income" ? description.trim() || null : null,
-      payment_method: kind === "transfer" ? null : method,
-      account_id: onCard ? null : account ? Number(account) : null,
+      payment_method: kind === "transfer" || method === "person" ? null : method,
+      funded_by_person_id: byPerson ? Number(funder) : null,
+      account_id: onCard || byPerson ? null : account ? Number(account) : null,
       card_id: onCard ? Number(card) : null,
       to_account_id: kind === "transfer" && toAccount ? Number(toAccount) : null,
       source: "quick_add",
@@ -236,7 +276,25 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : null}
-        {kind !== "transfer" && (
+        {kind === "people" && (
+          <>
+            <div className="qa-extra" role="group" aria-label="What happened">
+              {PEOPLE_KINDS.map((k) => (
+                <button key={k.value} type="button" className={`chip ${peopleKind === k.value ? "on" : ""}`} onClick={() => setPeopleKind(k.value)}>
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <div className="qa-hint">{PEOPLE_KINDS.find((k) => k.value === peopleKind)!.hint}. Shows on People &amp; Settlements; it is not income or spending.</div>
+            <select className="select" value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person">
+              <option value="">Who…</option>
+              {(people.data ?? []).filter((p) => !p.archived).map((p) => (
+                <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>
+              ))}
+            </select>
+          </>
+        )}
+        {kind !== "transfer" && kind !== "people" && (
           <div className="chip-row" aria-label="Category">
             {chips.map((c) => (
               <button key={c} type="button" className={`chip ${category === c ? "on" : ""}`} onClick={() => setCategory(category === c ? null : c)}>
@@ -247,20 +305,23 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="sheet-fields">
-          <input className="input" placeholder={kind === "expense" ? "Paid to (shop, app, person)" : kind === "income" ? "From (employer, person)" : "Note (optional)"} value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
+          <input className="input" placeholder={kind === "expense" ? "Paid to (shop, app, person)" : kind === "income" ? "From (employer, person)" : kind === "people" ? "What for (optional)" : "Note (optional)"} value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
           {suggested && !category && (
             <div className="qa-hint">
               Category: <button type="button" className="chip on" onClick={() => setCategory(suggested)}>{suggested}</button> (from the name; tap another above to change)
             </div>
           )}
-          {kind !== "transfer" && (
+          {kind !== "transfer" && kind !== "people" && (
             <div className="qa-extra" role="group" aria-label="Paid by">
-              {METHODS.filter((m) => kind === "expense" || m.value !== "card").map((m) => (
+              {METHODS.filter((m) => (kind === "expense" || m.value !== "card") && (kind !== "income" || m.value !== "person")).map((m) => (
                 <button key={m.value} type="button" className={`chip ${method === m.value ? "on" : ""}`} onClick={() => pickMethod(m.value)}>
                   {m.label}
                 </button>
               ))}
             </div>
+          )}
+          {method === "person" && (kind === "expense" || kind === "investment") && (
+            <div className="qa-hint">Counted as your spending, but no account of yours goes down. The amount is added to what you owe them on People &amp; Settlements.</div>
           )}
           {method === "cash" && !cashWallet && kind !== "transfer" && (
             <div className="qa-hint">
@@ -268,7 +329,14 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
             </div>
           )}
           <div className="sheet-grid">
-            {method === "card" && kind === "expense" ? (
+            {method === "person" && (kind === "expense" || kind === "investment") ? (
+              <select className="select" value={funder} onChange={(e) => setFunder(e.target.value)} aria-label="Whose money">
+                <option value="">Whose money…</option>
+                {(people.data ?? []).filter((p) => !p.archived).map((p) => (
+                  <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>
+                ))}
+              </select>
+            ) : method === "card" && kind === "expense" ? (
               <select className="select" value={card} onChange={(e) => setCard(e.target.value)} aria-label="Card">
                 <option value="">Which card…</option>
                 {liveCards.map((c) => (
@@ -277,7 +345,7 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
               </select>
             ) : (
             <select className="select" value={account} onChange={(e) => setAccount(e.target.value)} aria-label={kind === "transfer" ? "From account" : "Account"}>
-              <option value="">{kind === "transfer" ? "From account…" : "Account (optional)"}</option>
+              <option value="">{kind === "transfer" ? "From account…" : kind === "people" ? "Bank account (optional)" : "Account (optional)"}</option>
               {liveAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {String(a.name)}

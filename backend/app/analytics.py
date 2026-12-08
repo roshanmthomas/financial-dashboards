@@ -231,7 +231,11 @@ def people_balances(db: Session) -> list[dict]:
 # ---------------------------------------------------------------------------
 def credit_summary(db: Session) -> dict:
     groups = db.scalars(select(m.CardGroup)).all()
-    cards = db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False))).all()
+    all_cards = db.scalars(select(m.CreditCard)).all()
+    cards = [c for c in all_cards if not c.archived]
+    # v29.10: a bank whose cards are all closed no longer has a limit to count.
+    closed_groups = {c.group_id for c in all_cards} - {c.group_id for c in cards}
+    groups = [g for g in groups if g.id not in closed_groups]
     by_group: dict[int, list[m.CreditCard]] = defaultdict(list)
     for c in cards:
         by_group[c.group_id].append(c)
@@ -280,6 +284,7 @@ def credit_summary(db: Session) -> dict:
             "card_count": len(cards),
             "bank_count": len(groups),
         },
+        "closed_cards": [{"id": c.id, "name": c.name, "last4": c.last4, "notes": c.notes} for c in all_cards if c.archived],
     }
 
 
@@ -775,7 +780,14 @@ def overview(db: Session, today: date | None = None) -> dict:
         },
     }
     sips = sip_summary(db, today)
+    from .money import month_plan
+
+    plan = month_plan(db, this_m["month"], today)
     secondary = {
+        # v29.10: what is left after every commitment due this month, paid or not.
+        "left_this_month": plan["left"],
+        "still_due": plan["still_due"],
+        "commitments_total": plan["commitments_total"],
         "monthly_savings": this_m["savings"],
         "savings_rate": this_m["savings_rate"],
         "last_month_savings": last_m["savings"] if has_last else None,

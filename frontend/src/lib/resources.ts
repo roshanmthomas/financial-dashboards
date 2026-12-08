@@ -143,6 +143,14 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "card_id", label: "Credit card", type: "select", lookup: "credit-cards", hint: "For a spend on a card, pick the card and leave the account empty." },
           { name: "person_id", label: "Person (optional)", type: "select", lookup: "people" },
           {
+            name: "funded_by_person_id",
+            label: "Paid with this person's money",
+            type: "select",
+            lookup: "people",
+            showIf: (v) => v.txn_type === "expense" || v.txn_type === "investment",
+            hint: "e.g. Ammachi paid for groceries. Still your spending; no account of yours moves; you owe them this amount on People.",
+          },
+          {
             name: "deducted_at_source",
             label: "Already deducted from salary (e.g. EPF)",
             type: "checkbox",
@@ -277,8 +285,8 @@ export const RESOURCES: Record<string, Resource> = {
             required: true,
             default: "lent",
             options: [
-              { value: "lent", label: "I lent money (they owe me)" },
-              { value: "borrowed", label: "I borrowed money (I owe them)" },
+              { value: "lent", label: "I lent money / paid for them (they owe me)" },
+              { value: "borrowed", label: "I owe them (borrowed, or they paid for me)" },
               { value: "settlement_received", label: "Settlement received from them" },
               { value: "settlement_paid", label: "Settlement paid by me" },
               { value: "offset", label: "Offset (cancel what we owe each other)" },

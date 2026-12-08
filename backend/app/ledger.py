@@ -39,6 +39,8 @@ OUTFLOW_TYPES = {"expense", "investment", "loan_payment"}
 def _effects(db: Session, t: m.Transaction) -> dict[str, float]:
     if t.status != "cleared" or t.deducted_at_source or not t.amount:
         return {}
+    if t.funded_by_person_id:
+        return {}  # someone else's money: none of the user's accounts moved
     if t.source == "loan_mark_paid" and t.card_id:
         return {}  # card EMI: already part of the card outstanding
     out: dict[str, float] = {}
