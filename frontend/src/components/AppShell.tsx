@@ -84,22 +84,53 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
   );
 }
 
+type Hit = { type: string; id: number; title: string; subtitle: string; amount?: number; kind?: string; href: string };
+const HIT_LABEL: Record<string, string> = { transaction: "Transaction", account: "Account", card: "Card", person: "Person", loan: "Loan", policy: "Policy", holding: "Holding" };
+
 function GlobalSearch() {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const pages = useMemo(() => (q.trim() ? ALL_PAGES.filter((p) => p.label.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 5) : []), [q]);
+  const [hits, setHits] = useState<Hit[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pages = useMemo(() => (q.trim() ? ALL_PAGES.filter((p) => `${p.label} ${p.description}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 4) : []), [q]);
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      setHits([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      api<Hit[]>(`/api/search?q=${encodeURIComponent(term)}`).then(setHits).catch(() => setHits([]));
+    }, 220);
+    return () => clearTimeout(t);
+  }, [q]);
+  // "/" or Ctrl+K focuses search from anywhere.
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
+      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
   const go = (href: string) => {
     setOpen(false);
     setQ("");
     router.push(href);
   };
+  const things = hits.filter((h) => h.type !== "transaction").slice(0, 5);
+  const txns = hits.filter((h) => h.type === "transaction").slice(0, 6);
   return (
     <div className="global-search">
       <Search size={15} aria-hidden />
       <input
+        ref={inputRef}
         type="search"
-        placeholder="Search pages or transactions"
+        placeholder="Search anything: shop, ₹ amount, person"
         value={q}
         aria-label="Global search"
         onChange={(e) => {
@@ -109,21 +140,42 @@ function GlobalSearch() {
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && q.trim()) go(pages[0] && pages[0].label.toLowerCase() === q.trim().toLowerCase() ? pages[0].href : `/transactions?q=${encodeURIComponent(q.trim())}`);
+          if (e.key === "Enter" && q.trim()) go(pages[0] && pages[0].label.toLowerCase() === q.trim().toLowerCase() ? pages[0].href : things[0]?.href ?? `/transactions?q=${encodeURIComponent(q.trim())}`);
           if (e.key === "Escape") setOpen(false);
         }}
       />
       {open && q.trim() && (
-        <div className="popover" style={{ width: "100%" }}>
+        <div className="popover" style={{ width: "max(100%, 340px)" }}>
           <div className="popover-list">
+            {pages.length > 0 && <div className="search-group">Pages</div>}
             {pages.map((p) => (
               <a key={p.href} className="popover-item" href={p.href} onMouseDown={(e) => { e.preventDefault(); go(p.href); }}>
                 <span>{p.label}</span>
                 <span className="muted small">Page</span>
               </a>
             ))}
+            {things.length > 0 && <div className="search-group">Accounts, cards, people</div>}
+            {things.map((h) => (
+              <a key={`${h.type}-${h.id}`} className="popover-item" href={h.href} onMouseDown={(e) => { e.preventDefault(); go(h.href); }}>
+                <span style={{ minWidth: 0 }}>
+                  <span className="cell-main">{h.title}</span>
+                  <span className="cell-sub" style={{ display: "block" }}>{h.subtitle}</span>
+                </span>
+                <span className="muted small">{HIT_LABEL[h.type] ?? h.type}</span>
+              </a>
+            ))}
+            {txns.length > 0 && <div className="search-group">Transactions</div>}
+            {txns.map((h) => (
+              <a key={`t-${h.id}`} className="popover-item" href={h.href} onMouseDown={(e) => { e.preventDefault(); go(h.href); }}>
+                <span style={{ minWidth: 0 }}>
+                  <span className="cell-main" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{h.title}</span>
+                  <span className="cell-sub">{h.subtitle}</span>
+                </span>
+                <span className={`num ${h.kind === "income" ? "pos" : ""}`}>{inr(h.amount)}</span>
+              </a>
+            ))}
             <a className="popover-item" href="#" onMouseDown={(e) => { e.preventDefault(); go(`/transactions?q=${encodeURIComponent(q.trim())}`); }}>
-              <span>Search transactions for “{q.trim()}”</span>
+              <span>All transactions matching “{q.trim()}”</span>
             </a>
           </div>
         </div>

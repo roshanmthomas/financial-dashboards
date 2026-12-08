@@ -1,4 +1,5 @@
 "use client";
+import { useReceiveAccount } from "./ReceiveAccount";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/forms";
 import { toast } from "@/components/Toast";
@@ -49,6 +50,7 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loan?.id]);
   const [friends, setFriends] = useState<Record<number, boolean>>({});
+  const recvAcct = useReceiveAccount();
   const [emis, setEmis] = useState<Record<number, boolean>>({});
   const [interest, setInterest] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
@@ -89,6 +91,7 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
         amount: amt,
         from_account_id: account,
         friend_loan_ids: Object.entries(friends).filter(([, on]) => on).map(([id]) => Number(id)),
+        friend_account_id: recvAcct.accountId,
         emi_payments: Object.entries(emis)
           .filter(([, on]) => on)
           .map(([id]) => ({ loan_id: Number(id), interest_component: Number(interest[Number(id)] || 0) })),
@@ -198,6 +201,7 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
               </div>
             ))}
           </div>
+          {Object.values(friends).some(Boolean) && recvAcct.element}
         </>
       )}
       {error && <div className="field-error mt-1">{error}</div>}

@@ -146,6 +146,24 @@ def main() -> int:
         if i > 0:
             demo_snapshot(c, i, iso(last_day))
     demo_snapshot(c, 0, None)  # restore current balances
+
+    # v29.9 demo: repeat charges, a fee, a card statement, friend money, tax details.
+    for i in range(3):
+        d = add_months(month_start(today), -i).replace(day=4)
+        if d <= today:
+            post("transactions", {"account_id": sal["id"], "txn_date": iso(d), "description": "DEMOFLIX subscription", "payee": "Demoflix", "amount": 649, "txn_type": "expense", "category": "Subscriptions", "payment_method": "card"})
+    post("transactions", {"account_id": sal["id"], "txn_date": iso(today - timedelta(days=2)), "description": "Late payment fee + GST", "amount": 1180, "txn_type": "expense", "category": "Bank charges & interest"})
+    post("transactions", {"account_id": sal["id"], "txn_date": iso(today - timedelta(days=1)), "description": "Concert tickets for Friend A", "amount": 2400, "txn_type": "expense", "category": "Entertainment", "scope": "for_person", "person_id": p1["id"]})
+    post("person-entries", {"person_id": p1["id"], "entry_date": iso(today - timedelta(days=1)), "kind": "settlement_received", "amount": 3000, "account_id": sal["id"], "description": "UPI from Friend A"})
+    gm = post("people", {"name": "Demo Grandma", "relationship_label": "Family"})
+    post("transactions", {"txn_date": iso(today - timedelta(days=1)), "description": "Vegetables and milk for home", "amount": 1850, "txn_type": "expense", "category": "Groceries", "scope": "shared", "funded_by_person_id": gm["id"]})
+    stmt = "Date,Transaction Details,Amount,Type\n" + "\n".join(
+        f"{(today - timedelta(days=k)).strftime('%d/%m/%Y')},{desc},{amt},Dr"
+        for k, desc, amt in [(3, "DEMOMART GROCERY", 2140), (5, "SWIGGY DEMO", 640), (6, "UBER DEMO TRIP", 380), (8, "AMAZON DEMO", 2899), (9, "LOCAL SHOP 12", 450)])
+    c.post("/api/import/statement", json={"text": stmt, "card_id": c1["id"], "dry_run": False}).raise_for_status()
+    c.put("/api/settings/salary", json={"usual_amount": 168000, "salary_day": 1}).raise_for_status()
+    c.put("/api/settings/tax_profile", json={"gross_salary": 2400000, "tds_paid": 180000, "hra_exemption": 120000}).raise_for_status()
+    post("capital-gains", {"name": "Demo Flexi Cap Fund units", "asset_type": "equity_mf", "buy_date": "2022-05-10", "sell_date": iso(today - timedelta(days=20)), "cost": 150000, "sale_value": 232000})
     print(f"Demo database created at {target}")
     return 0
 

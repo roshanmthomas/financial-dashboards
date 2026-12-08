@@ -31,6 +31,9 @@ export type Overview = {
   >;
   secondary: {
     monthly_savings: number;
+    left_this_month?: number;
+    still_due?: number;
+    commitments_total?: number;
     savings_rate: number | null;
     last_month_savings: number | null;
     last_month_savings_rate: number | null;
@@ -116,6 +119,7 @@ export type Obligation = {
 };
 
 export type CreditSummary = {
+  closed_cards?: { id: number; name: string; last4: string | null; notes: string | null }[];
   groups: {
     id: number;
     bank: string;

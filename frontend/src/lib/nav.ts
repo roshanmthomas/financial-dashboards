@@ -6,6 +6,11 @@ import {
   CreditCard,
   Database,
   Flag,
+  GitFork,
+  Receipt,
+  ListChecks,
+  ReceiptIndianRupee,
+  Droplets,
 
   Landmark,
   LayoutDashboard,
@@ -33,9 +38,14 @@ export const NAV: NavGroup[] = [
   {
     label: "Money",
     items: [
+      { href: "/money-flow", label: "Where Money Went", icon: GitFork, description: "Every rupee in and where it went, month by month" },
+      { href: "/close", label: "Month-end Close", icon: ListChecks, description: "Match bank balances, find unrecorded money, import statements" },
+      { href: "/expenses", label: "Expenses", icon: Receipt, description: "What you spent, by category, day and how you paid" },
       { href: "/transactions", label: "Transactions & Cash Flow", icon: ArrowLeftRight, description: "Income, spending, investments and transfers" },
       { href: "/accounts", label: "Accounts & Net Worth", icon: Wallet, description: "Balances, snapshots and net-worth history" },
       { href: "/budgets", label: "Goals & Budgets", icon: Target, description: "Financial goals and monthly spending limits" },
+      { href: "/leaks", label: "Leaks & True Cost", icon: Droplets, description: "Repeat charges, fees, interest and spending spikes" },
+      { href: "/tax", label: "Tax", icon: ReceiptIndianRupee, description: "Tax year 2026-27: regimes, deductions and capital gains" },
     ],
   },
   {

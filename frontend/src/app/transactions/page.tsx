@@ -1,4 +1,5 @@
 "use client";
+import { useGlobalMonth } from "@/lib/month";
 import { ArrowDownCircle, ArrowUpCircle, Landmark, PiggyBank, Plus, Receipt, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CashFlowChart, HBarChart, SavingsRateChart, StackedBarChart, WaterfallChart } from "@/components/charts";
@@ -138,7 +139,7 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
       const d = String(t.txn_date);
       if (range.from && d < range.from) return false;
       if (range.to && d > range.to) return false;
-      if (needle && !`${t.description} ${t.category ?? ""} ${t.reference ?? ""} ${t.notes ?? ""}`.toLowerCase().includes(needle)) return false;
+      if (needle && !`${t.description} ${t.payee ?? ""} ${t.category ?? ""} ${t.reference ?? ""} ${t.notes ?? ""} ${t.amount}`.toLowerCase().includes(needle)) return false;
       return true;
     });
   }, [data, q, type, category, scope, account, range]);
@@ -315,7 +316,7 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
 
 function CashFlow() {
   const cf = useApi<CashflowMonth[]>("/api/analytics/cashflow?months=12");
-  const [month, setMonth] = useState(monthKey());
+  const [month, setMonth] = useGlobalMonth();
   const ms = useApi<MonthSummary>(`/api/analytics/month-summary?month=${month}`);
   const contrib = useApi<{ series: string[]; rows: Record<string, string | number>[] }>("/api/analytics/investment-contributions?months=12");
   const m = ms.data;

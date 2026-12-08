@@ -190,6 +190,13 @@ def people_balances(db: Session) -> list[dict]:
         agg[e.person_id][e.kind] += e.amount
         if e.person_id not in last or e.entry_date > last[e.person_id]:
             last[e.person_id] = e.entry_date
+    # v29.9: spends paid for someone (scope for_person) are money lent to them.
+    for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.scope == "for_person", m.Transaction.person_id.is_not(None),
+            m.Transaction.status != "reversed")):
+        agg[t.person_id]["lent"] += t.amount
+        if t.person_id not in last or t.txn_date > last[t.person_id]:
+            last[t.person_id] = t.txn_date
     out = []
     for p in people:
         a = agg[p.id]
@@ -224,7 +231,11 @@ def people_balances(db: Session) -> list[dict]:
 # ---------------------------------------------------------------------------
 def credit_summary(db: Session) -> dict:
     groups = db.scalars(select(m.CardGroup)).all()
-    cards = db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False))).all()
+    all_cards = db.scalars(select(m.CreditCard)).all()
+    cards = [c for c in all_cards if not c.archived]
+    # v29.10: a bank whose cards are all closed no longer has a limit to count.
+    closed_groups = {c.group_id for c in all_cards} - {c.group_id for c in cards}
+    groups = [g for g in groups if g.id not in closed_groups]
     by_group: dict[int, list[m.CreditCard]] = defaultdict(list)
     for c in cards:
         by_group[c.group_id].append(c)
@@ -273,6 +284,7 @@ def credit_summary(db: Session) -> dict:
             "card_count": len(cards),
             "bank_count": len(groups),
         },
+        "closed_cards": [{"id": c.id, "name": c.name, "last4": c.last4, "notes": c.notes} for c in all_cards if c.archived],
     }
 
 
@@ -499,6 +511,8 @@ def counted_transactions(db: Session, start: date | None = None, end: date | Non
         m.Transaction.status != "reversed",
         m.Transaction.deducted_at_source.is_(False),
         m.Transaction.txn_type != "transfer",
+        # Paid on someone else's behalf: money lent, not the user's spending.
+        m.Transaction.scope != "for_person",
     )
     if start:
         stmt = stmt.where(m.Transaction.txn_date >= start)
@@ -766,7 +780,14 @@ def overview(db: Session, today: date | None = None) -> dict:
         },
     }
     sips = sip_summary(db, today)
+    from .money import month_plan
+
+    plan = month_plan(db, this_m["month"], today)
     secondary = {
+        # v29.10: what is left after every commitment due this month, paid or not.
+        "left_this_month": plan["left"],
+        "still_due": plan["still_due"],
+        "commitments_total": plan["commitments_total"],
         "monthly_savings": this_m["savings"],
         "savings_rate": this_m["savings_rate"],
         "last_month_savings": last_m["savings"] if has_last else None,

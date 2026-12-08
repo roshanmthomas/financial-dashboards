@@ -134,6 +134,7 @@ function useLookupOptions(fields: Field[]) {
   const holdings = useApi<Row[]>(need.has("holdings") ? "/api/holdings" : null);
   const policies = useApi<Row[]>(need.has("insurance-policies") ? "/api/insurance-policies" : null);
   const loans = useApi<Row[]>(need.has("loans") ? "/api/loans" : null);
+  const cards = useApi<Row[]>(need.has("credit-cards") ? "/api/credit-cards" : null);
   const cats = useApi<Row[]>(needCats ? "/api/categories" : null);
   return useMemo(() => {
     const map = (rows: Row[] | undefined, label: (r: Row) => string): Option[] =>
@@ -146,10 +147,11 @@ function useLookupOptions(fields: Field[]) {
         holdings: map(holdings.data, (r) => String(r.name)),
         "insurance-policies": map(policies.data, (r) => String(r.name)),
         loans: map(loans.data, (r) => String(r.name)),
+        "credit-cards": map(cards.data, (r) => String(r.name)),
       } as Record<string, Option[]>,
       categories: (cats.data ?? []).filter((c) => !c.archived) as { name: string; kind: string }[] & Row[],
     };
-  }, [accounts.data, people.data, groups.data, holdings.data, policies.data, loans.data, cats.data]);
+  }, [accounts.data, people.data, groups.data, holdings.data, policies.data, loans.data, cards.data, cats.data]);
 }
 
 /* ----------------------------------------------------------- ResourceForm */

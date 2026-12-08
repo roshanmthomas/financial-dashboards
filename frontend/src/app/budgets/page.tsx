@@ -1,4 +1,5 @@
 "use client";
+import { useGlobalMonth } from "@/lib/month";
 import { Flag, Gauge, Plus, Target, Wallet, PiggyBank } from "lucide-react";
 import { Insight, joinList } from "@/components/Insight";
 import { Ring, StatTile } from "@/components/visuals";
@@ -18,7 +19,7 @@ export default function GoalsBudgetsPage() {
   const goals = useApi<Row[]>("/api/goals");
   const accounts = useApi<Row[]>("/api/accounts");
   const budgetsRaw = useApi<Row[]>("/api/budgets");
-  const [month, setMonth] = useState(monthKey());
+  const [month, setMonth] = useGlobalMonth();
   const b = useApi<BudgetData>(`/api/analytics/budgets?month=${month}`);
   const ms = useApi<MonthSummary>(`/api/analytics/month-summary?month=${month}`);
   const gEd = useResourceEditor("goals");

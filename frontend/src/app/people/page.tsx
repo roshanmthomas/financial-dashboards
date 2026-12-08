@@ -1,4 +1,5 @@
 "use client";
+import { useReceiveAccount } from "@/components/ReceiveAccount";
 import { ArrowDownLeft, ArrowUpRight, HandCoins, Plus, Scale, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
@@ -31,6 +32,7 @@ export default function PeoplePage() {
   const friendEmis = useApi<FriendEmi[]>("/api/analytics/friend-emis");
   const loanNames = useNameMap("/api/loans");
   const [receiving, setReceiving] = useState<FriendEmi | null>(null);
+  const recvAcct = useReceiveAccount();
   const names = useNameMap("/api/people");
   const pEd = useResourceEditor("people");
   const eEd = useResourceEditor("person-entries", (e) => `${KIND_LABEL[String(e.kind)]} ${inr(Number(e.amount))}`);
@@ -63,7 +65,8 @@ export default function PeoplePage() {
         actions={
           <>
             <button className="btn" onClick={() => pEd.create()}><Plus size={15} /> Add person</button>
-            <button className="btn primary" onClick={() => eEd.create()}><Plus size={15} /> Record entry</button>
+            <button className="btn" onClick={() => eEd.create({ kind: "lent" })}><Plus size={15} /> They owe me</button>
+            <button className="btn primary" onClick={() => eEd.create({ kind: "borrowed" })}><Plus size={15} /> I owe someone</button>
           </>
         }
       />
@@ -271,10 +274,12 @@ export default function PeoplePage() {
           message={
             <>
               Records <strong>{inr(receiving.monthly_share)}</strong> from {receiving.person_name} for the <strong>{receiving.loan_name}</strong> EMI due {fmtDate(receiving.next_due_date)}, dated today. To undo, delete the entry in the Ledger tab.
+              {recvAcct.element}
             </>
           }
           onConfirm={async () => {
-            await mutate(`/api/loans/${receiving.loan_id}/friend-paid`, "POST", { due_date: receiving.next_due_date });
+            await mutate(`/api/loans/${receiving.loan_id}/friend-paid`, "POST", { due_date: receiving.next_due_date, account_id: recvAcct.accountId });
+            recvAcct.remember();
             toast("Repayment recorded");
           }}
           onClose={() => setReceiving(null)}

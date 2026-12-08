@@ -1,4 +1,5 @@
 "use client";
+import { useReceiveAccount } from "@/components/ReceiveAccount";
 import { BadgePercent, CalendarRange, Check, HandCoins, Landmark, PiggyBank, Plus, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
@@ -26,6 +27,7 @@ export default function LoansPage() {
   const [paying, setPaying] = useState<LoanRow | null>(null);
   const [form, setForm] = useState<{ row: Row | null; summary?: LoanRow } | null>(null);
   const [friendPay, setFriendPay] = useState<LoanRow | null>(null);
+  const recvAcct = useReceiveAccount();
   const [reversing, setReversing] = useState<Row | null>(null);
   const active = (loans.data ?? []).filter((l) => l.status === "active");
   const totalOut = active.reduce((s, l) => s + l.outstanding_principal, 0);
@@ -287,10 +289,12 @@ export default function LoansPage() {
           message={
             <>
               Records <strong>{inr(friendPay.friend.monthly_share)}</strong> from {friendPay.friend.person_name} for the <strong>{friendPay.name}</strong> EMI due {fmtDate(friendPay.friend.next_due_date)}, dated today. What they owe goes down to {inr(Math.max(friendPay.friend.remaining - friendPay.friend.monthly_share, 0))}. You can undo it from the People ledger.
+              {recvAcct.element}
             </>
           }
           onConfirm={async () => {
-            await mutate(`/api/loans/${friendPay.id}/friend-paid`, "POST", { due_date: friendPay.friend!.next_due_date });
+            await mutate(`/api/loans/${friendPay.id}/friend-paid`, "POST", { due_date: friendPay.friend!.next_due_date, account_id: recvAcct.accountId });
+            recvAcct.remember();
             toast("Repayment recorded");
           }}
           onClose={() => setFriendPay(null)}

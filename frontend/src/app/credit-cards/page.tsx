@@ -1,14 +1,16 @@
 "use client";
 import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { DonutChart } from "@/components/charts";
+import { CardSpend } from "@/components/CardSpend";
 import { DataTable } from "@/components/DataTable";
-import { useResourceEditor } from "@/components/forms";
+import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
+import { toast } from "@/components/Toast";
 import { RowActions } from "@/components/RowActions";
 import { Alert, ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
 import { Agenda, RankBars, Ring, StatTile, ViewToggle, useViewMode } from "@/components/visuals";
 import { Insight, joinList } from "@/components/Insight";
-import { useApi } from "@/lib/api";
+import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, pct } from "@/lib/format";
 import type { CreditSummary, Obligation, Row } from "@/lib/types";
 
@@ -27,6 +29,7 @@ export default function CreditCardsPage() {
   const warn = (cs.data?.groups ?? []).filter((g) => g.level === "high" || g.level === "elevated");
   const obs = useApi<Obligation[]>("/api/obligations/upcoming?days=45");
   const [view, setView] = useViewMode("cards");
+  const [closing, setClosing] = useState<{ id: number; name: string; outstanding: number | null } | null>(null);
   const groupsList = cs.data?.groups ?? [];
   const allCards = useMemo(() => groupsList.flatMap((g) => g.cards.map((c) => ({ ...c, bank: g.bank }))), [groupsList]);
   const dues = (obs.data ?? []).filter((o) => o.source === "card" && o.status !== "paid").sort((a, b) => a.due_date.localeCompare(b.due_date));
@@ -136,6 +139,9 @@ export default function CreditCardsPage() {
           </ChartCard>
         </div>
       )}
+      <div className="section">
+        <CardSpend />
+      </div>
       {groupsList.length > 0 && (
         <div className="flex between section" style={{ marginBottom: 4 }}>
           <span className="muted small">Each bank&apos;s cards share one limit</span>
@@ -178,7 +184,7 @@ export default function CreditCardsPage() {
                           <div className="flex" style={{ gap: 4, alignItems: "center" }}>
                             {rawCard(c.id) && (
                               <div className="cc-actions">
-                                <RowActions onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} />
+                                <RowActions extra={<button className="btn ghost sm" onClick={() => setClosing({ id: c.id, name: c.name, outstanding: c.outstanding })} title="Close this card">Close</button>} onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} />
                               </div>
                             )}
                             <span className="cc-chip" aria-hidden />
@@ -221,7 +227,7 @@ export default function CreditCardsPage() {
                     { key: "outstanding", header: "Outstanding", align: "right", render: (c) => inr(c.outstanding) },
                     { key: "share_of_group_pct", header: "Share", align: "right", render: (c) => pct(c.share_of_group_pct, 0) },
                     { key: "outstanding_as_of", header: "As of", render: (c) => <span className="muted nowrap">{fmtDate(c.outstanding_as_of, true)}</span> },
-                    { key: "actions", header: "", align: "right", render: (c) => (rawCard(c.id) ? <RowActions onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} /> : null) },
+                    { key: "actions", header: "", align: "right", render: (c) => (rawCard(c.id) ? <RowActions extra={<button className="btn sm" onClick={() => setClosing({ id: c.id, name: c.name, outstanding: c.outstanding })}>Close card</button>} onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} /> : null) },
                   ]}
                 />
               )}
@@ -229,6 +235,36 @@ export default function CreditCardsPage() {
           </div>
         </div>
       ))}
+      {(cs.data?.closed_cards ?? []).length > 0 && (
+        <div className="section">
+          <SectionTitle title="Closed cards" eyebrow="Not counted anywhere; past spends stay in history" />
+          <div className="chip-row">
+            {cs.data!.closed_cards!.map((c) => (
+              <span key={c.id} className="chip static">
+                {c.name}{c.last4 ? ` ••${c.last4}` : ""}{" "}
+                <button className="btn ghost sm" onClick={async () => { try { await mutate(`/api/credit-cards/${c.id}/reopen`, "POST", {}); toast(`${c.name} reopened`); } catch (e) { toast((e as Error).message, "error"); } }}>Reopen</button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {closing && (
+        <ConfirmationDialog
+          title={`Close ${closing.name}?`}
+          confirmLabel="Close card"
+          message={
+            <>
+              <p style={{ marginTop: 0 }}>The card leaves every list, total and bill reminder. If it was the bank&apos;s last card, that bank&apos;s limit stops counting too. Past spends on it stay in your history, and you can reopen it below.</p>
+              {Math.abs(closing.outstanding ?? 0) >= 1 && <p className="neg" style={{ marginBottom: 0 }}>It still shows {inr(closing.outstanding)} outstanding. Pay it off or set the outstanding to 0 first.</p>}
+            </>
+          }
+          onConfirm={async () => {
+            await mutate(`/api/credit-cards/${closing.id}/close`, "POST", {});
+            toast(`${closing.name} closed`);
+          }}
+          onClose={() => setClosing(null)}
+        />
+      )}
       {gEd.element}
       {cEd.element}
     </>

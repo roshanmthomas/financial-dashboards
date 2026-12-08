@@ -1,0 +1,870 @@
+"""Where every rupee went (v29.9).
+
+Everything here is computed from rows the user entered or imported. Nothing is
+estimated unless the output says so (``estimated: True``).
+
+* month_flow       - income and other money in, and every use of it, for one month
+* reconcile        - per bank account: opening + money in - money out vs actual
+                     closing balance; the gap is money Kosh has no record of
+* leaks            - subscriptions, fees and interest, spending spikes, overdue items
+* true_cost        - loan EMIs split into interest (a cost) and principal (saving),
+                     insurance cover vs ULIP premiums, card charges
+* safe_to_spend    - spendable bank money minus every bill due before next salary
+* spend_buckets    - needs / wants / savings for a month
+* search           - one box across transactions, accounts, cards, people...
+"""
+from __future__ import annotations
+
+import json
+import re
+import statistics
+from collections import defaultdict
+from datetime import date, timedelta
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from . import models as m
+from .analytics import (
+    add_months,
+    clamp_day,
+    counted_transactions,
+    month_bounds,
+    month_key,
+    month_start,
+    r2,
+)
+
+SPENDABLE_KINDS = {"savings", "current", "cash", "wallet"}
+FEE_RE = re.compile(
+    r"finance charge|late (payment )?fee|late charge|interest charge|annual fee|joining fee|overlimit|"
+    r"over limit|penal|bounce|gst on|cash advance fee|min(imum)? balance|non[- ]maintenance|forex markup|"
+    r"bank charges|charges & interest",
+    re.I,
+)
+
+# Fixed costs that repeat on purpose: never listed as "repeat charges to cancel".
+FIXED_NOT_LEAKS = {"Rent", "Insurance premium", "Taxes", "Family support", "Education"}
+
+# Default needs / wants split (the user can override it in settings "spend_buckets").
+DEFAULT_BUCKETS = {
+    "needs": ["Rent", "Utilities", "Groceries", "Health", "Transport", "Fuel", "Education", "Insurance premium",
+              "Taxes", "Household", "Bank charges & interest", "Family support"],
+    "wants": ["Dining", "Shopping", "Entertainment", "Travel", "Personal care", "Gifts", "Subscriptions"],
+}
+
+
+def get_setting(db: Session, key: str, default=None):
+    row = db.get(m.Setting, key)
+    if row is None:
+        return default
+    try:
+        return json.loads(row.value)
+    except ValueError:
+        return default
+
+
+def put_setting(db: Session, key: str, value) -> None:
+    row = db.get(m.Setting, key)
+    if row is None:
+        db.add(m.Setting(key=key, value=json.dumps(value)))
+    else:
+        row.value = json.dumps(value)
+
+
+def _key(key: str | None, today: date) -> str:
+    return key or month_key(today)
+
+
+# ---------------------------------------------------------------------------
+# Loan EMIs: interest vs principal
+# ---------------------------------------------------------------------------
+def _loan_split(db: Session) -> dict[int, dict]:
+    """transaction id -> what that EMI paid (interest, principal, whose loan)."""
+    loans = {ln.id: ln for ln in db.scalars(select(m.Loan))}
+    out = {}
+    for p in db.scalars(select(m.LoanPayment).where(m.LoanPayment.status == "paid",
+                                                    m.LoanPayment.transaction_id.is_not(None))):
+        ln = loans.get(p.loan_id)
+        out[p.transaction_id] = {
+            "interest": p.interest_component or 0.0,
+            "principal": p.principal_component or 0.0,
+            "loan": ln.name if ln else "Loan",
+            "for_person": bool(ln and ln.for_person_id),
+        }
+    return out
+
+
+def _premium_types(db: Session) -> dict[int, str]:
+    """transaction id -> policy type, for premiums paid in the app."""
+    types = {p.id: p.policy_type for p in db.scalars(select(m.InsurancePolicy))}
+    return {pp.transaction_id: types.get(pp.policy_id, "other")
+            for pp in db.scalars(select(m.PremiumPayment).where(m.PremiumPayment.transaction_id.is_not(None)))}
+
+
+# ---------------------------------------------------------------------------
+# Money flow for one month
+# ---------------------------------------------------------------------------
+def month_flow(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    loan_split = _loan_split(db)
+    prem = _premium_types(db)
+
+    sources: dict[str, dict] = {}
+    uses: dict[str, dict] = {}
+
+    def add(bucket: dict, k: str, label: str, group: str, amt: float, note: str | None = None):
+        if amt <= 0:
+            return
+        row = bucket.setdefault(k, {"key": k, "label": label, "group": group, "amount": 0.0, "count": 0,
+                                    "note": note})
+        row["amount"] += amt
+        row["count"] += 1
+
+    for t in counted_transactions(db, start, end):
+        cat = t.category or "Uncategorised"
+        if t.txn_type == "income":
+            add(sources, f"inc:{cat}", cat, "Income", t.amount)
+        elif t.txn_type == "expense":
+            if cat == "Insurance premium" and prem.get(t.id) == "ulip":
+                add(uses, "exp:ULIP premium", "ULIP premium (cover + investment)", "Insurance", t.amount)
+            elif cat == "Insurance premium":
+                add(uses, "exp:Insurance cover", "Insurance cover", "Insurance", t.amount)
+            elif FEE_RE.search(f"{t.description} {cat}"):
+                add(uses, "exp:Fees", "Fees, interest & charges", "Leaks", t.amount)
+            else:
+                add(uses, f"exp:{cat}", cat, "Spending", t.amount)
+        elif t.txn_type == "investment":
+            add(uses, f"inv:{cat}", cat, "Investing", t.amount)
+        elif t.txn_type == "loan_payment":
+            sp = loan_split.get(t.id)
+            if sp and sp["for_person"]:
+                add(uses, "loan:friends", "EMIs for friends (they repay you)", "People", t.amount)
+            elif sp and (sp["interest"] or sp["principal"]):
+                add(uses, "loan:interest", "Loan interest", "Debt cost", sp["interest"])
+                add(uses, "loan:principal", "Loan principal (your saving)", "Debt repaid", sp["principal"])
+            else:
+                add(uses, "loan:emi", "Loan EMIs (split not recorded)", "Debt repaid", t.amount)
+
+    # Paid on someone's behalf, lent, repaid, got back.
+    for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.scope == "for_person", m.Transaction.status != "reversed",
+            m.Transaction.txn_date >= start, m.Transaction.txn_date <= end)):
+        add(uses, "ppl:paid_for", "Paid for others", "People", t.amount)
+    for e in db.scalars(select(m.PersonEntry).where(m.PersonEntry.entry_date >= start,
+                                                    m.PersonEntry.entry_date <= end)):
+        if e.kind == "lent":
+            add(uses, "ppl:lent", "Lent to people", "People", e.amount)
+        elif e.kind == "settlement_paid":
+            add(uses, "ppl:repaid", "Repaid to people", "People", e.amount)
+        elif e.kind == "settlement_received":
+            add(sources, "ppl:back", "Got back from people", "People", e.amount)
+        elif e.kind == "borrowed":
+            add(sources, "ppl:borrowed", "Borrowed from people", "People", e.amount)
+
+    # What the bank balances say that no row explains.
+    rec = reconcile(db, key, today)
+    if rec["untracked_out"] > 0:
+        add(uses, "gap:out", "Unexplained (not recorded)", "Unexplained", rec["untracked_out"],
+            "Bank balances fell by more than the rows recorded")
+    if rec["untracked_in"] > 0:
+        add(sources, "gap:in", "Unexplained money in", "Unexplained", rec["untracked_in"],
+            "Bank balances rose by more than the rows recorded")
+
+    # Commitments still due this month (SIPs, EMIs, premiums, bills not yet paid).
+    plan = month_plan(db, key, today)
+    if plan["still_due"] > 0:
+        add(uses, "due", "Still due this month", "Commitments", plan["still_due"],
+            "SIPs, RDs, EMIs, premiums and bills scheduled but not paid yet")
+
+    total_in = sum(s["amount"] for s in sources.values())
+    total_out = sum(u["amount"] for u in uses.values())
+    kept = total_in - total_out
+    if kept > 0.5:
+        add(uses, "kept", "Kept in the bank", "Kept", kept)
+    elif kept < -0.5:
+        add(sources, "drawn", "Taken from savings", "Savings", -kept)
+
+    def finish(rows):
+        out = sorted(rows.values(), key=lambda r: -r["amount"])
+        for r in out:
+            r["amount"] = r2(r["amount"])
+        return out
+
+    groups: dict[str, float] = defaultdict(float)
+    for u in uses.values():
+        groups[u["group"]] += u["amount"]
+    salary_recorded = any(s["key"] == "inc:Salary" for s in sources.values())
+    return {
+        "month": key,
+        "sources": finish(sources),
+        "uses": finish(uses),
+        "groups": [{"group": g, "amount": r2(a)} for g, a in sorted(groups.items(), key=lambda kv: -kv[1])],
+        "total_in": r2(total_in),
+        "total_out": r2(total_out),
+        "kept": r2(max(kept, 0.0)),
+        "from_savings": r2(max(-kept, 0.0)),
+        "salary_recorded": salary_recorded,
+        "reconciled_accounts": rec["reconciled_count"],
+        "accounts_needing_balances": rec["missing_count"],
+        "tracked_pct": rec["tracked_pct"],
+        "still_due": plan["still_due"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reconciliation (month-end close)
+# ---------------------------------------------------------------------------
+def _snap(db: Session, account_id: int, on: date) -> m.AccountSnapshot | None:
+    return db.scalar(select(m.AccountSnapshot).where(m.AccountSnapshot.account_id == account_id,
+                                                     m.AccountSnapshot.snapshot_date == on))
+
+
+def _opening(db: Session, a: m.Account, start: date) -> tuple[float | None, date | None, str]:
+    """Balance at the end of the day before ``start``."""
+    s = db.scalar(select(m.AccountSnapshot).where(
+        m.AccountSnapshot.account_id == a.id,
+        m.AccountSnapshot.snapshot_date < start,
+        m.AccountSnapshot.snapshot_date >= start - timedelta(days=5),
+    ).order_by(m.AccountSnapshot.snapshot_date.desc()))
+    if s:
+        return s.balance, s.snapshot_date, "snapshot"
+    return None, None, "missing"
+
+
+def _closing(db: Session, a: m.Account, start: date, end: date, today: date) -> tuple[float | None, date | None, str]:
+    s = _snap(db, a.id, end)
+    if s:
+        return s.balance, end, "snapshot"
+    as_of = a.balance_as_of
+    if as_of and start <= as_of <= end:
+        return a.current_balance or 0.0, as_of, "current balance"
+    if start <= today <= end and as_of is None:
+        return a.current_balance or 0.0, today, "current balance"
+    return None, None, "missing"
+
+
+def _account_flows(db: Session, account_id: int, after: date, upto: date) -> tuple[float, float, int]:
+    """Money in and out of an account for rows dated after ``after`` up to ``upto``."""
+    rows = db.scalars(select(m.Transaction).where(
+        or_(m.Transaction.account_id == account_id, m.Transaction.to_account_id == account_id),
+        m.Transaction.status == "cleared",
+        m.Transaction.deducted_at_source.is_(False),
+        m.Transaction.txn_date > after, m.Transaction.txn_date <= upto,
+    )).all()
+    i = o = 0.0
+    for t in rows:
+        if t.to_account_id == account_id and t.txn_type == "transfer":
+            i += t.amount
+        if t.account_id == account_id:
+            if t.txn_type == "income":
+                i += t.amount
+            elif t.card_id and t.txn_type != "transfer" and t.source == "loan_mark_paid":
+                continue  # card EMI: paid inside the card bill, not from the bank
+            else:
+                o += t.amount
+    return i, o, len(rows)
+
+
+def reconcile(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    rows = []
+    for a in db.scalars(select(m.Account).where(m.Account.archived.is_(False)).order_by(m.Account.name)):
+        if a.kind not in SPENDABLE_KINDS:
+            continue
+        ob, ob_date, ob_src = _opening(db, a, start)
+        cb, cb_date, cb_src = _closing(db, a, start, end, today)
+        row = {
+            "account_id": a.id, "name": a.name, "kind": a.kind, "institution": a.institution,
+            "opening": r2(ob), "opening_date": ob_date.isoformat() if ob_date else None, "opening_source": ob_src,
+            "closing": r2(cb), "closing_date": cb_date.isoformat() if cb_date else None, "closing_source": cb_src,
+            "money_in": None, "money_out": None, "expected": None, "gap": None, "rows": 0, "status": "missing",
+        }
+        if ob is not None and cb is not None:
+            i, o, n = _account_flows(db, a.id, ob_date, cb_date)
+            expected = ob + i - o
+            gap = expected - cb  # > 0: money left the account that no row explains
+            row.update(money_in=r2(i), money_out=r2(o), expected=r2(expected), gap=r2(gap), rows=n,
+                       status="ok" if abs(gap) < 1 else ("untracked_out" if gap > 0 else "untracked_in"))
+        rows.append(row)
+    done = [r for r in rows if r["status"] != "missing"]
+    out_gap = sum(r["gap"] for r in done if r["gap"] and r["gap"] > 0)
+    in_gap = -sum(r["gap"] for r in done if r["gap"] and r["gap"] < 0)
+    moved = sum((r["money_out"] or 0) for r in done)
+    tracked_pct = r2(100 * moved / (moved + out_gap)) if (moved + out_gap) > 0 else None
+    return {
+        "month": key, "start": start.isoformat(), "end": end.isoformat(),
+        "is_current": start <= today <= end,
+        "accounts": rows,
+        "untracked_out": r2(out_gap), "untracked_in": r2(in_gap),
+        "reconciled_count": len(done), "missing_count": len(rows) - len(done),
+        "tracked_pct": tracked_pct,
+    }
+
+
+def save_balances(db: Session, key: str, balances: list[dict]) -> None:
+    """Store opening (end of previous month) and closing (month end) balances as snapshots."""
+    start, end = month_bounds(key)
+    for b in balances:
+        aid = int(b["account_id"])
+        if db.get(m.Account, aid) is None:
+            continue
+        for field, on in (("opening", start - timedelta(days=1)), ("closing", end)):
+            if b.get(field) is None:
+                continue
+            s = _snap(db, aid, on)
+            if s is None:
+                db.add(m.AccountSnapshot(account_id=aid, snapshot_date=on, balance=float(b[field]),
+                                         notes="Month-end close"))
+            else:
+                s.balance = float(b[field])
+
+
+def book_gap(db: Session, key: str, account_id: int, today: date | None = None) -> m.Transaction | None:
+    """Record an account's unexplained gap as one row so the month adds up.
+
+    The row is not ledger-tracked: the balance the user entered is already right.
+    """
+    rec = reconcile(db, key, today)
+    row = next((r for r in rec["accounts"] if r["account_id"] == account_id), None)
+    if not row or row["gap"] is None or abs(row["gap"]) < 1:
+        return None
+    gap = row["gap"]
+    t = m.Transaction(
+        txn_date=date.fromisoformat(row["closing_date"]),
+        description=f"{row['name']}: not recorded in {key}",
+        amount=round(abs(gap), 2),
+        txn_type="expense" if gap > 0 else "income",
+        category="Untracked spending" if gap > 0 else "Untracked money in",
+        account_id=account_id, source="reconcile", ledger_tracked=False,
+        notes="Booked from Month-end close: the bank balance moved by this much more than the rows recorded.",
+    )
+    db.add(t)
+    return t
+
+
+def close_checklist(db: Session, key: str | None = None, today: date | None = None) -> list[dict]:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    txns = counted_transactions(db, start, end)
+    salary = [t for t in txns if t.txn_type == "income" and (t.category or "").lower() == "salary"]
+    uncategorised = [t for t in txns if not t.category]
+    rec = reconcile(db, key, today)
+    snap = db.scalar(select(m.NetWorthSnapshot).where(m.NetWorthSnapshot.snapshot_date >= start,
+                                                      m.NetWorthSnapshot.snapshot_date <= end))
+    from .obligations import generate
+
+    overdue = [o for o in generate(db, days=0, today=today) if o["status"] == "overdue"]
+    return [
+        {"id": "salary", "label": "Salary recorded", "done": bool(salary),
+         "detail": f"₹{sum(t.amount for t in salary):,.0f} recorded" if salary else "Add this month's take-home salary"},
+        {"id": "balances", "label": "Bank balances entered", "done": rec["missing_count"] == 0 and rec["reconciled_count"] > 0,
+         "detail": f"{rec['missing_count']} account(s) need an opening or closing balance" if rec["missing_count"]
+         else "All accounts have balances"},
+        {"id": "gaps", "label": "Every rupee explained", "done": rec["reconciled_count"] > 0 and rec["untracked_out"] < 1
+         and rec["untracked_in"] < 1,
+         "detail": f"₹{rec['untracked_out']:,.0f} out and ₹{rec['untracked_in']:,.0f} in not recorded"},
+        {"id": "categories", "label": "Every row has a category", "done": not uncategorised,
+         "detail": f"{len(uncategorised)} row(s) without a category" if uncategorised else "All categorised"},
+        {"id": "overdue", "label": "Nothing overdue", "done": not overdue,
+         "detail": ", ".join(o["description"] for o in overdue[:4]) if overdue else "All bills and EMIs marked"},
+        {"id": "snapshot", "label": "Net-worth snapshot saved", "done": snap is not None,
+         "detail": f"Saved {snap.snapshot_date.isoformat()}" if snap else "Save one on the last day of the month"},
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Leaks
+# ---------------------------------------------------------------------------
+def _norm(text: str) -> str:
+    text = re.sub(r"[^a-z ]+", " ", (text or "").lower())
+    words = [w for w in text.split() if len(w) > 2 and w not in {"upi", "pos", "the", "payment", "txn", "ref", "for"}]
+    return " ".join(words[:3])
+
+
+def recurring_spends(db: Session, today: date, months: int = 6) -> list[dict]:
+    first = add_months(month_start(today), -(months - 1))
+    groups: dict[str, list[m.Transaction]] = defaultdict(list)
+    for t in counted_transactions(db, first, today):
+        if t.txn_type != "expense" or (t.category or "") in FIXED_NOT_LEAKS:
+            continue
+        k = _norm(t.payee or t.description)
+        if k:
+            groups[k].append(t)
+    out = []
+    for k, rows in groups.items():
+        months_seen = {month_key(t.txn_date) for t in rows}
+        if len(months_seen) < 2:
+            continue
+        amts = [t.amount for t in rows]
+        if max(amts) > 1.35 * min(amts):
+            continue  # not a fixed charge
+        rows.sort(key=lambda t: t.txn_date)
+        out.append({
+            "name": rows[-1].payee or rows[-1].description,
+            "category": rows[-1].category,
+            "monthly": r2(statistics.mean(amts) * len(rows) / max(len(months_seen), 1)),
+            "yearly": r2(statistics.mean(amts) * len(rows) / max(len(months_seen), 1) * 12),
+            "months_seen": len(months_seen),
+            "last_date": rows[-1].txn_date.isoformat(),
+            "last_amount": r2(rows[-1].amount),
+        })
+    return sorted(out, key=lambda r: -r["monthly"])
+
+
+def leaks(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    items = []
+
+    subs = recurring_spends(db, min(end, today))
+    for o in db.scalars(select(m.RecurringObligation).where(m.RecurringObligation.active.is_(True),
+                                                            m.RecurringObligation.kind == "subscription")):
+        if not any(_norm(o.name) == _norm(s["name"]) for s in subs):
+            from .analytics import monthly_equivalent
+            mo = monthly_equivalent(o.amount, o.frequency)
+            subs.append({"name": o.name, "category": "Subscriptions", "monthly": r2(mo), "yearly": r2(mo * 12),
+                         "months_seen": None, "last_date": None, "last_amount": r2(o.amount)})
+    if subs:
+        items.append({"kind": "subscriptions", "severity": "info", "title": "Repeat charges",
+                      "detail": f"{len(subs)} charge(s) repeat every month: about ₹{sum(s['monthly'] for s in subs):,.0f} a month, "
+                                f"₹{sum(s['yearly'] for s in subs):,.0f} a year. Cancel what you don't use.",
+                      "amount": r2(sum(s["monthly"] for s in subs)), "rows": subs})
+
+    # Fees, interest and penalties over the last 12 months.
+    fees = [t for t in counted_transactions(db, add_months(start, -11), end)
+            if t.txn_type == "expense" and FEE_RE.search(f"{t.description} {t.category or ''}")]
+    loan_interest = sum(p.interest_component or 0 for p in db.scalars(select(m.LoanPayment).where(
+        m.LoanPayment.status == "paid", m.LoanPayment.payment_date >= add_months(start, -11),
+        m.LoanPayment.payment_date <= end)))
+    if fees:
+        items.append({"kind": "fees", "severity": "warning", "title": "Fees, interest and penalties",
+                      "detail": f"₹{sum(t.amount for t in fees):,.0f} in the last 12 months. Paying cards in full by the "
+                                f"due date avoids most of it.",
+                      "amount": r2(sum(t.amount for t in fees)),
+                      "rows": [{"name": t.description, "date": t.txn_date.isoformat(), "amount": r2(t.amount)}
+                               for t in sorted(fees, key=lambda t: t.txn_date, reverse=True)[:12]]})
+
+    # Spending spikes: this month's category vs the average of the 3 before it.
+    cur: dict[str, float] = defaultdict(float)
+    prev: dict[str, float] = defaultdict(float)
+    for t in counted_transactions(db, add_months(start, -3), end):
+        if t.txn_type != "expense":
+            continue
+        if t.txn_date >= start:
+            cur[t.category or "Uncategorised"] += t.amount
+        else:
+            prev[t.category or "Uncategorised"] += t.amount
+    spikes = []
+    for cat, amt in cur.items():
+        avg = prev.get(cat, 0.0) / 3
+        if avg > 0 and amt > 1.3 * avg and amt - avg >= 1000:
+            spikes.append({"name": cat, "amount": r2(amt), "average": r2(avg), "extra": r2(amt - avg),
+                           "pct": r2(100 * (amt - avg) / avg)})
+    if spikes:
+        spikes.sort(key=lambda s: -s["extra"])
+        items.append({"kind": "spikes", "severity": "warning", "title": "Spending above your usual",
+                      "detail": f"{len(spikes)} categor{'y is' if len(spikes) == 1 else 'ies are'} over 30% above the "
+                                f"3-month average: ₹{sum(s['extra'] for s in spikes):,.0f} extra.",
+                      "amount": r2(sum(s["extra"] for s in spikes)), "rows": spikes})
+
+    # Small spends add up.
+    small = [t for t in counted_transactions(db, start, end) if t.txn_type == "expense" and t.amount < 300]
+    if len(small) >= 8:
+        items.append({"kind": "small", "severity": "info", "title": "Small spends add up",
+                      "detail": f"{len(small)} spends under ₹300 this month came to ₹{sum(t.amount for t in small):,.0f}.",
+                      "amount": r2(sum(t.amount for t in small)), "rows": []})
+
+    from .obligations import generate
+
+    overdue = [o for o in generate(db, days=0, today=today) if o["status"] == "overdue"]
+    if overdue:
+        items.append({"kind": "overdue", "severity": "error", "title": "Overdue: late fees and interest risk",
+                      "detail": "Pay or mark these paid. An unpaid card bill starts finance charges of about 3-3.75% "
+                                "a month on the whole balance.",
+                      "amount": r2(sum(o["amount"] or 0 for o in overdue)),
+                      "rows": [{"name": o["description"], "date": o["due_date"], "amount": o["amount"]} for o in overdue]})
+    lapsed = db.scalars(select(m.InsurancePolicy).where(m.InsurancePolicy.status == "lapsed")).all()
+    if lapsed:
+        items.append({"kind": "lapsed", "severity": "error", "title": "Lapsed insurance",
+                      "detail": "Premiums paid so far may be wasted and the cover is gone. Revive or surrender on purpose.",
+                      "amount": None, "rows": [{"name": p.name, "date": None, "amount": p.premium_amount} for p in lapsed]})
+    return {"month": key, "items": items, "loan_interest_12m": r2(loan_interest)}
+
+
+# ---------------------------------------------------------------------------
+# True cost
+# ---------------------------------------------------------------------------
+def true_cost(db: Session, today: date | None = None) -> dict:
+    today = today or date.today()
+    since = add_months(month_start(today), -11)
+    loans = []
+    for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active").order_by(m.Loan.name)):
+        pays = db.scalars(select(m.LoanPayment).where(m.LoanPayment.loan_id == ln.id, m.LoanPayment.status == "paid",
+                                                      m.LoanPayment.payment_date >= since)).all()
+        est = (ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 1200 if ln.interest_rate else None
+        loans.append({
+            "id": ln.id, "name": ln.name, "emi": ln.emi_amount, "rate": ln.interest_rate,
+            "for_person": bool(ln.for_person_id),
+            "interest_12m": r2(sum(p.interest_component or 0 for p in pays)),
+            "principal_12m": r2(sum(p.principal_component or 0 for p in pays)),
+            "payments_12m": len(pays),
+            # This month's EMI, split by the outstanding x rate / 12 (an estimate).
+            "est_interest_now": r2(min(est, ln.emi_amount or est)) if est is not None else None,
+            "est_principal_now": r2(max((ln.emi_amount or 0) - est, 0)) if est is not None and ln.emi_amount else None,
+        })
+    cover = ulip = 0.0
+    for p in db.scalars(select(m.InsurancePolicy).where(m.InsurancePolicy.status == "active")):
+        from .analytics import monthly_equivalent
+
+        yearly = monthly_equivalent(p.premium_amount or 0, p.premium_frequency) * 12
+        if p.policy_type == "ulip":
+            ulip += yearly
+        else:
+            cover += yearly
+    fees = sum(t.amount for t in counted_transactions(db, since, today)
+               if t.txn_type == "expense" and FEE_RE.search(f"{t.description} {t.category or ''}"))
+    return {
+        "loans": loans,
+        "insurance_cover_yearly": r2(cover),
+        "ulip_premium_yearly": r2(ulip),
+        "fees_12m": r2(fees),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Safe to spend
+# ---------------------------------------------------------------------------
+def _next_salary(db: Session, today: date) -> tuple[date, str]:
+    sal = get_setting(db, "salary", {}) or {}
+    day = sal.get("salary_day")
+    source = "your salary day"
+    if not day:
+        last = db.scalar(select(m.Transaction).where(m.Transaction.txn_type == "income",
+                                                     m.Transaction.category == "Salary")
+                         .order_by(m.Transaction.txn_date.desc()))
+        if last:
+            day, source = last.txn_date.day, "the day your last salary came in"
+    if not day:
+        return add_months(month_start(today), 1), "the 1st (set your salary day)"
+    d = clamp_day(today.year, today.month, int(day))
+    if d <= today:
+        nxt = add_months(month_start(today), 1)
+        d = clamp_day(nxt.year, nxt.month, int(day))
+    return d, source
+
+
+def safe_to_spend(db: Session, today: date | None = None) -> dict:
+    today = today or date.today()
+    pay_day, pay_src = _next_salary(db, today)
+    accounts = [a for a in db.scalars(select(m.Account).where(m.Account.archived.is_(False)))
+                if a.kind in SPENDABLE_KINDS and a.include_in_networth and not a.is_emergency_fund]
+    cash = sum(a.current_balance or 0 for a in accounts)
+    from .obligations import generate
+
+    days = (pay_day - today).days
+    dues = [o for o in generate(db, days=max(days - 1, 0), today=today)
+            if o["status"] != "paid" and o["due_date"] < pay_day.isoformat()]
+    due_total = sum(o["amount"] or 0 for o in dues)
+    from .loan_schedule import friend_rows
+
+    expected_back = 0.0
+    for fr in friend_rows(db):
+        for d in fr.get("pending_due_dates", []):
+            if d < pay_day.isoformat():
+                expected_back += fr.get("monthly_share") or 0
+    safe = cash - due_total
+    stale = [a.name for a in accounts if not a.balance_as_of or (today - a.balance_as_of).days > 7]
+    return {
+        "today": today.isoformat(),
+        "next_salary": pay_day.isoformat(), "next_salary_source": pay_src, "days_left": days,
+        "spendable": r2(cash), "accounts": [{"id": a.id, "name": a.name, "balance": r2(a.current_balance)} for a in accounts],
+        "dues": [{"description": o["description"], "due_date": o["due_date"], "amount": o["amount"], "status": o["status"]}
+                 for o in dues],
+        "due_total": r2(due_total),
+        "safe": r2(safe),
+        "per_day": r2(safe / days) if days > 0 and safe > 0 else 0.0,
+        "expected_from_friends": r2(expected_back),
+        "stale_balances": stale,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Needs / wants / savings
+# ---------------------------------------------------------------------------
+def spend_buckets(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    cfg = get_setting(db, "spend_buckets", None) or DEFAULT_BUCKETS
+    needs = {c.lower() for c in cfg.get("needs", [])}
+    wants = {c.lower() for c in cfg.get("wants", [])}
+    split = _loan_split(db)
+    b = {"needs": 0.0, "wants": 0.0, "savings": 0.0, "unsorted": 0.0}
+    cats: dict[str, dict[str, float]] = {k: defaultdict(float) for k in b}
+    income = 0.0
+    for t in counted_transactions(db, start, end):
+        cat = t.category or "Uncategorised"
+        if t.txn_type == "income":
+            income += t.amount
+            continue
+        if t.txn_type == "investment":
+            k = "savings"
+        elif t.txn_type == "loan_payment":
+            sp = split.get(t.id)
+            if sp and (sp["interest"] or sp["principal"]):
+                b["needs"] += sp["interest"]
+                cats["needs"]["Loan interest"] += sp["interest"]
+                b["savings"] += sp["principal"]
+                cats["savings"]["Loan principal"] += sp["principal"]
+                continue
+            k = "needs"
+        elif cat.lower() in needs:
+            k = "needs"
+        elif cat.lower() in wants:
+            k = "wants"
+        else:
+            k = "unsorted"
+        b[k] += t.amount
+        cats[k][cat] += t.amount
+    return {
+        "month": key, "income": r2(income),
+        "buckets": [{"bucket": k, "amount": r2(v), "pct_of_income": r2(100 * v / income) if income else None,
+                     "target_pct": {"needs": 50, "wants": 30, "savings": 20}.get(k),
+                     "categories": [{"category": c, "amount": r2(a)} for c, a in sorted(cats[k].items(), key=lambda kv: -kv[1])]}
+                    for k, v in b.items()],
+        "config": cfg,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Search
+# ---------------------------------------------------------------------------
+def search(db: Session, q: str, limit: int = 25) -> list[dict]:
+    q = (q or "").strip()
+    if len(q) < 2:
+        return []
+    like = f"%{q}%"
+    out: list[dict] = []
+    amt = None
+    try:
+        amt = float(q.replace(",", "").replace("₹", ""))
+    except ValueError:
+        pass
+    conds = [m.Transaction.description.ilike(like), m.Transaction.category.ilike(like),
+             m.Transaction.payee.ilike(like), m.Transaction.notes.ilike(like), m.Transaction.reference.ilike(like)]
+    if amt is not None:
+        conds.append(m.Transaction.amount == amt)
+    for t in db.scalars(select(m.Transaction).where(or_(*conds)).order_by(m.Transaction.txn_date.desc()).limit(limit)):
+        out.append({"type": "transaction", "id": t.id, "title": t.description,
+                    "subtitle": f"{t.txn_date.isoformat()} · {t.category or t.txn_type}", "amount": t.amount,
+                    "kind": t.txn_type, "href": f"/transactions?q={q}"})
+    simple = [
+        (m.Account, m.Account.name, "account", "/accounts", lambda o: o.institution or o.kind),
+        (m.CreditCard, m.CreditCard.name, "card", "/credit-cards", lambda o: f"Outstanding ₹{o.outstanding or 0:,.0f}"),
+        (m.Person, m.Person.name, "person", "/people", lambda o: o.relationship_label or "Person"),
+        (m.Loan, m.Loan.name, "loan", "/loans", lambda o: f"EMI ₹{o.emi_amount or 0:,.0f}"),
+        (m.InsurancePolicy, m.InsurancePolicy.name, "policy", "/insurance", lambda o: o.insurer or o.policy_type),
+        (m.Holding, m.Holding.name, "holding", "/investments", lambda o: o.broker_or_amc or o.asset_class),
+    ]
+    for model, col, typ, href, sub in simple:
+        for o in db.scalars(select(model).where(col.ilike(like)).limit(6)):
+            out.insert(0, {"type": typ, "id": o.id, "title": col_value(o, col), "subtitle": sub(o), "href": href})
+    return out
+
+
+def col_value(o, col) -> str:
+    return getattr(o, col.key)
+
+
+# ---------------------------------------------------------------------------
+# v29.10: the month's plan - what is left after every commitment
+# ---------------------------------------------------------------------------
+COMMIT_SOURCES = {"sip": "SIPs", "rd": "Recurring deposits", "loan": "Loan EMIs", "insurance": "Insurance premiums",
+                  "recurring": "Fixed bills (rent, fees…)", "repayment": "Repaying people"}
+
+
+def month_plan(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    """Income minus what's already spent minus every commitment still due this month.
+
+    Commitments come from what is already set up (SIPs, RDs, loans, premiums,
+    recurring bills, repayment plans): nothing has to be entered again each
+    month. A commitment already marked paid (or matched by a recorded row of the
+    same amount) is counted once, as the recorded row.
+    """
+    from .obligations import generate
+
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    txns = counted_transactions(db, start, end)
+    income = sum(t.amount for t in txns if t.txn_type == "income")
+    spent = sum(t.amount for t in txns if t.txn_type == "expense")
+    invested = sum(t.amount for t in txns if t.txn_type == "investment")
+    emis = sum(t.amount for t in txns if t.txn_type == "loan_payment")
+    repaid = sum(e.amount for e in db.scalars(select(m.PersonEntry).where(
+        m.PersonEntry.kind == "settlement_paid", m.PersonEntry.entry_date >= start, m.PersonEntry.entry_date <= end)))
+
+    # Every scheduled item due this month, with paid/unpaid from the marks.
+    items = generate(db, days=(end - start).days, today=start, lookback=0)
+    # Recorded investment / EMI / expense rows not linked to a mark can still be
+    # the same payment (added by hand): match by type and amount, once each.
+    linked = {x for x in db.scalars(select(m.ObligationMark.transaction_id))} | \
+        {x for x in db.scalars(select(m.LoanPayment.transaction_id))} | \
+        {x for x in db.scalars(select(m.PremiumPayment.transaction_id))}
+    pool: dict[str, list[float]] = defaultdict(list)
+    for t in txns:
+        if t.id not in linked:
+            pool[t.txn_type].append(round(t.amount, 2))
+    kind_type = {"sip": "investment", "rd": "investment", "loan": "loan_payment", "insurance": "expense",
+                 "recurring": "expense"}
+    rows = []
+    for it in items:
+        if it["source"] not in COMMIT_SOURCES:
+            continue  # card bills: the spends are counted when made; netting is shown on People
+        paid = it["status"] == "paid"
+        amt = round(it["amount"] or 0, 2)
+        if not paid:
+            bucket = pool.get(kind_type.get(it["source"], ""), [])
+            if amt in bucket:
+                bucket.remove(amt)
+                paid = True
+        rows.append({"source": it["source"], "group": COMMIT_SOURCES[it["source"]], "description": it["description"],
+                     "due_date": it["due_date"], "amount": amt, "paid": paid,
+                     "overdue": not paid and it["due_date"] < today.isoformat()})
+    still_due = sum(r["amount"] for r in rows if not r["paid"])
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(r["group"], {"group": r["group"], "total": 0.0, "paid": 0.0, "due": 0.0, "count": 0})
+        g["total"] += r["amount"]
+        g["count"] += 1
+        g["paid" if r["paid"] else "due"] += r["amount"]
+    sal = get_setting(db, "salary", {}) or {}
+    expected_salary = None
+    if not any(t.txn_type == "income" and (t.category or "") == "Salary" for t in txns) and sal.get("usual_amount") \
+            and end >= today:
+        expected_salary = float(sal["usual_amount"])
+    left = income - spent - invested - emis - repaid - still_due
+    return {
+        "month": key,
+        "income": r2(income),
+        "expected_salary": r2(expected_salary) if expected_salary else None,
+        "spent": r2(spent),
+        "invested": r2(invested),
+        "emis": r2(emis),
+        "repaid_people": r2(repaid),
+        "commitments_total": r2(sum(r["amount"] for r in rows)),
+        "commitments_paid": r2(sum(r["amount"] for r in rows if r["paid"])),
+        "still_due": r2(still_due),
+        "left": r2(left),
+        "left_if_salary": r2(left + expected_salary) if expected_salary else None,
+        "groups": [{k: (r2(v) if isinstance(v, float) else v) for k, v in g.items()} for g in groups.values()],
+        "items": sorted(rows, key=lambda r: (r["paid"], r["due_date"])),
+    }
+
+
+# ---------------------------------------------------------------------------
+# v29.10: Expenses page
+# ---------------------------------------------------------------------------
+def expenses_report(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    prev_key = month_key(add_months(start, -1))
+    pstart, pend = month_bounds(prev_key)
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    cards = {c.id: c.name for c in db.scalars(select(m.CreditCard))}
+
+    def spends(a, b):
+        return [t for t in counted_transactions(db, a, b) if t.txn_type == "expense"]
+
+    cur, prev = spends(start, end), spends(pstart, pend)
+    total, prev_total = sum(t.amount for t in cur), sum(t.amount for t in prev)
+    income = sum(t.amount for t in counted_transactions(db, start, end) if t.txn_type == "income")
+    days_in = (end - start).days + 1
+    days_gone = (min(today, end) - start).days + 1 if today >= start else 0
+
+    cats: dict[str, float] = defaultdict(float)
+    prev_cats: dict[str, float] = defaultdict(float)
+    for t in cur:
+        cats[t.category or "Uncategorised"] += t.amount
+    for t in prev:
+        prev_cats[t.category or "Uncategorised"] += t.amount
+
+    daily = [0.0] * days_in
+    for t in cur:
+        daily[(t.txn_date - start).days] += t.amount
+    pdays = (pend - pstart).days + 1
+    pdaily = [0.0] * pdays
+    for t in prev:
+        pdaily[(t.txn_date - pstart).days] += t.amount
+    cum, pcum, run, prun = [], [], 0.0, 0.0
+    for i in range(max(days_in, pdays)):
+        if i < days_in:
+            run += daily[i]
+        if i < pdays:
+            prun += pdaily[i]
+        cum.append({"day": i + 1,
+                    "this_month": r2(run) if i < days_in and (start + timedelta(days=i)) <= today else None,
+                    "last_month": r2(prun) if i < pdays else None})
+
+    def group(fn):
+        out: dict[str, float] = defaultdict(float)
+        for t in cur:
+            out[fn(t)] += t.amount
+        return [{"label": k, "amount": r2(v)} for k, v in sorted(out.items(), key=lambda kv: -kv[1])]
+
+    method_label = {"upi": "UPI", "card": "Credit card", "cash": "Cash", "netbanking": "Bank transfer",
+                    "auto_debit": "Auto-debit", "cheque": "Cheque", "other": "Other"}
+
+    def how(t):
+        if t.funded_by_person_id:
+            return f"Paid by {people.get(t.funded_by_person_id, 'someone')}"
+        if t.card_id:
+            return cards.get(t.card_id, "Credit card")
+        return method_label.get(t.payment_method or "", "Not set")
+
+    trend = []
+    for i in range(5, -1, -1):
+        ms = add_months(start, -i)
+        a, b = month_bounds(month_key(ms))
+        rows = spends(a, b)
+        trend.append({"month": month_key(ms), "total": r2(sum(t.amount for t in rows))})
+    top_cats = [c for c, _ in sorted(cats.items(), key=lambda kv: -kv[1])[:5]]
+    for row in trend:
+        a, b = month_bounds(row["month"])
+        rows = spends(a, b)
+        for c in top_cats:
+            row[c] = r2(sum(t.amount for t in rows if (t.category or "Uncategorised") == c))
+        row["Other"] = r2(row["total"] - sum(row[c] for c in top_cats))
+
+    funded = [t for t in cur if t.funded_by_person_id]
+    biggest = sorted(cur, key=lambda t: -t.amount)[:8]
+    return {
+        "month": key, "previous_month": prev_key,
+        "total": r2(total), "previous_total": r2(prev_total),
+        "change_pct": r2(100 * (total - prev_total) / prev_total) if prev_total else None,
+        "count": len(cur), "income": r2(income),
+        "pct_of_income": r2(100 * total / income) if income else None,
+        "per_day": r2(total / days_gone) if days_gone else None,
+        "projected": r2(total / days_gone * days_in) if days_gone and days_gone < days_in else None,
+        "days_gone": days_gone, "days_in_month": days_in,
+        "categories": [{"category": c, "amount": r2(a), "previous": r2(prev_cats.get(c, 0.0)),
+                        "change": r2(a - prev_cats.get(c, 0.0))} for c, a in sorted(cats.items(), key=lambda kv: -kv[1])],
+        "cumulative": cum,
+        "by_method": group(how),
+        "by_payee": group(lambda t: (t.payee or t.description or "Unknown").strip())[:10],
+        "by_scope": group(lambda t: "Shared / household" if t.scope == "shared" else "Personal"),
+        "trend": trend, "trend_series": top_cats + ["Other"],
+        "funded_by_others": {"total": r2(sum(t.amount for t in funded)),
+                             "people": [{"name": people.get(pid, "Someone"), "amount": r2(sum(t.amount for t in funded if t.funded_by_person_id == pid))}
+                                        for pid in {t.funded_by_person_id for t in funded}]},
+        "biggest": [{"id": t.id, "date": t.txn_date.isoformat(), "description": t.description, "category": t.category,
+                     "amount": r2(t.amount), "how": how(t)} for t in biggest],
+    }

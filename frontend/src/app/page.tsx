@@ -22,6 +22,7 @@ import { ObligationList, RecentTransactions } from "@/components/domain";
 import { openQuickAdd } from "@/components/AppShell";
 import { ConfirmationDialog } from "@/components/forms";
 import { toast } from "@/components/Toast";
+import { EveryRupeeRow } from "@/components/EveryRupee";
 import { Insight } from "@/components/Insight";
 import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, Sparkline, StatLine, TrendIndicator } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
@@ -161,9 +162,12 @@ export default function OverviewPage() {
       <div className="grid g-4 section">
         <KPICard title="Monthly Income" icon={ArrowDownCircle} tone="teal" accent="teal" value={k?.monthly_income.value} comparison={k?.monthly_income.comparison} spark={k?.monthly_income.spark} loading={loading} note={k?.monthly_income.comparison ? `${mtd} vs last month` : mtd} />
         <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" accent="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} vs last month` : mtd} />
-        <KPICard title="Monthly Savings" icon={PiggyBank} tone="navy" accent="navy" value={s?.monthly_savings} loading={loading} note={isNum(s?.last_month_savings) ? `Last month ${inr(s!.last_month_savings)}` : "Income − spend − investing − EMIs"} />
+        <KPICard title="Left this month" icon={PiggyBank} tone="navy" accent="navy" value={s?.left_this_month ?? s?.monthly_savings} loading={loading} note={s?.still_due ? <>After {inr(s.still_due)} of SIPs, EMIs and bills still due · <Link href="/money-flow">see</Link></> : "Income − spends − SIPs, RDs, EMIs, premiums"} />
         <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Last month ${pct(s!.last_month_savings_rate)}` : "Share of income kept"} />
       </div>
+
+      {/* v29.9: every rupee */}
+      <EveryRupeeRow />
 
       {/* B. Secondary KPIs */}
       <div className="grid g-5 section">
