@@ -456,3 +456,81 @@ def test_paid_card_bill_moves_to_last_paid_and_current_due_is_next_bill(client):
     row = next(c for g in client.get("/api/analytics/credit").json()["groups"] for c in g["cards"] if c["id"] == card["id"])
     assert row["last_paid"]["amount"] == 2500 and row["last_paid"]["due_date"] == due
     assert row["current_due"]["due_date"] > due and row["current_due"]["basis"] == "cycle_so_far"
+
+
+# ---------------------------------------------------------------------------
+# v29.16: recorded rows count as paid everywhere; one "saved"; same-day compare
+# ---------------------------------------------------------------------------
+def test_recorded_emi_and_rent_count_as_paid_on_every_page(client):
+    bank = _bank(client, 200000)
+    today = date.today()
+    emi_day = today.day  # due today, so it is listed until matched
+    start = date(today.year - 1, today.month, 1).isoformat()
+    loan = post(client, "loans", {"name": "Demo car loan", "principal": 500000, "outstanding_principal": 400000,
+                                  "interest_rate": 9.0, "emi_amount": 10400, "emi_day": emi_day,
+                                  "start_date": start, "tenure_months": 60, "account_id": bank["id"]})
+    post(client, "recurring-obligations", {"name": "Demo rent", "kind": "rent", "amount": 20000,
+                                           "next_due_date": today.replace(day=min(28, max(today.day, 1))).isoformat()})
+    obs = client.get("/api/obligations/upcoming?days=40").json()
+    due_now = [o for o in obs if o["source"] == "loan" and o["due_date"] == today.isoformat()]
+    assert due_now and due_now[0]["status"] != "paid"
+    # Recorded by hand (not through Mark paid): EMI and rent.
+    emi = post(client, "transactions", {"txn_date": today.isoformat(), "description": "Car EMI", "amount": 10400,
+                                        "txn_type": "loan_payment", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": today.replace(day=1).isoformat(), "description": "Rent", "amount": 20000,
+                                  "txn_type": "expense", "category": "Rent", "account_id": bank["id"]})
+    obs = client.get("/api/obligations/upcoming?days=40").json()
+    this = {(o["source"], o["due_date"]): o for o in obs}
+    assert (("loan", today.isoformat()) not in this) or this[("loan", today.isoformat())]["status"] == "paid"
+    rent = [o for o in obs if o["source"] == "recurring" and o["due_date"][:7] == today.isoformat()[:7]]
+    assert rent and rent[0]["status"] == "paid" and rent[0]["matched"]
+    safe = client.get("/api/money/safe-to-spend").json()
+    assert not any("Demo rent" == d["description"] and d["due_date"][:7] == today.isoformat()[:7] for d in safe["dues"])
+    # Loans page: the EMI is not overdue / next; it waits to be linked.
+    lr = next(r for r in client.get("/api/analytics/loans").json() if r["id"] == loan["id"])
+    assert lr["next_due_date"] != today.isoformat()
+    assert lr["recorded_emis"] and lr["recorded_emis"][0]["transaction_id"] == emi["id"]
+    before = client.get(f"/api/accounts/{bank['id']}").json()["current_balance"]
+    out = post(client, f"loans/{loan['id']}/link-payment", {"due_date": today.isoformat(), "transaction_id": emi["id"]})
+    assert out["outstanding_principal"] < 400000
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == before  # nothing recorded twice
+    lr = next(r for r in client.get("/api/analytics/loans").json() if r["id"] == loan["id"])
+    assert lr["payments_count"] == 1 and not lr["recorded_emis"]
+    assert lr["interest_estimate"]["interest_to_date"] > 0
+    # "Not this payment" keeps the rent due.
+    post(client, "obligations/mark", {"source": "recurring", "source_id": rent[0]["source_id"],
+                                      "due_date": rent[0]["due_date"], "status": "not_matched"})
+    obs = client.get("/api/obligations/upcoming?days=40").json()
+    rent = [o for o in obs if o["source"] == "recurring" and o["due_date"][:7] == today.isoformat()[:7]]
+    assert rent and rent[0]["status"] != "paid"
+
+
+def test_saved_never_counts_money_that_left_unrecorded(client):
+    today = date.today()
+    first = today.replace(day=1)
+    bank = post(client, "accounts", {"name": "Demo bank", "kind": "savings", "current_balance": 10000,
+                                     "balance_as_of": (first - timedelta(days=1)).isoformat()})
+    post(client, "transactions", {"txn_date": first.isoformat(), "description": "Salary", "amount": 100000,
+                                  "txn_type": "income", "category": "Salary", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": first.isoformat(), "description": "SIP", "amount": 20000,
+                                  "txn_type": "investment", "category": "Mutual fund SIP", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": first.isoformat(), "description": "Food", "amount": 10000,
+                                  "txn_type": "expense", "category": "Dining", "account_id": bank["id"]})
+    s = client.get("/api/analytics/month-summary").json()
+    assert s["savings"] == 20000 + 70000 and s["savings_rate"] == 90.0
+    # The bank shows only ₹30,000 more than it started with, not ₹70,000.
+    post(client, "money/close/balances", {"month": month_key(today), "balances": [
+        {"account_id": bank["id"], "opening": 10000, "closing": 40000}]})
+    s = client.get("/api/analytics/month-summary").json()
+    assert s["unexplained_out"] == 40000
+    assert s["savings"] == 20000 + 30000 and s["savings_rate"] == 50.0
+    assert client.get("/api/money/flow").json()["saved"]["saved"] == 50000
+
+
+def test_budget_counts_every_spend_in_its_category(client):
+    today = date.today()
+    post(client, "budgets", {"category": "Rent", "monthly_amount": 30000, "scope": "shared"})
+    post(client, "transactions", {"txn_date": today.isoformat(), "description": "Rent", "amount": 25000,
+                                  "txn_type": "expense", "category": "Rent", "scope": "personal"})
+    b = client.get("/api/analytics/budgets").json()
+    assert b["rows"][0]["actual"] == 25000

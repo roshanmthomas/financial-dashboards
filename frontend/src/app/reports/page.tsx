@@ -73,7 +73,7 @@ function MonthlyReport() {
                 tone={m.savings < 0 ? "neg" : "teal"}
                 headline={
                   <>
-                    In {mon} you earned <b>{inr(m.income)}</b> and kept <b className={m.savings >= 0 ? "pos" : "neg"}>{inr(m.savings)}</b>
+                    In {mon} you earned <b>{inr(m.income)}</b> and saved <b className={m.savings >= 0 ? "pos" : "neg"}>{inr(m.savings)}</b>
                     {m.savings_rate != null && <> ({pct(m.savings_rate, 0)})</>}.
                     {" "}Spending was {inr(m.expenses)}
                     {d != null && Math.abs(d) >= 1 ? <>, <b className={d <= 0 ? "pos" : "neg"}>{inr(Math.abs(d))} {d <= 0 ? "less" : "more"}</b> than the month before</> : null}
@@ -83,7 +83,6 @@ function MonthlyReport() {
                 facts={[
                   m.investment > 0 && { label: "Invested", value: inr(m.investment) },
                   m.loan_payment > 0 && { label: "Loan payments", value: inr(m.loan_payment) },
-                  m.expense_shared > 0 && { label: "Shared spending", value: inr(m.expense_shared) },
                 ]}
               />
             );
@@ -97,11 +96,11 @@ function MonthlyReport() {
             <ChartCard title="Summary" subtitle={`${m.txn_count} transactions`}>
               <div className="stat-list">
                 <StatLine label="Income" value={inr(m.income)} sub={delta(m.income, prev?.income) != null ? `${inrDelta(delta(m.income, prev?.income))} vs prior` : undefined} />
-                <StatLine label="Personal expenses" value={`− ${inr(m.expense_personal)}`} />
-                <StatLine label="Shared expenses" value={`− ${inr(m.expense_shared)}`} />
+                <StatLine label="Expenses" value={`− ${inr(m.expenses)}`} />
                 <StatLine label="Investment contributions" value={`− ${inr(m.investment)}`} />
                 <StatLine label="Loan payments" value={`− ${inr(m.loan_payment)}`} />
-                <StatLine total label="Savings" value={<CurrencyDisplay value={m.savings} colored />} />
+                <StatLine label="Left after all of the above" value={<CurrencyDisplay value={m.cash_left ?? m.savings} colored />} />
+                <StatLine total label="Saved" value={<CurrencyDisplay value={m.savings} colored />} sub="Invested + loan principal + kept in the bank" />
                 <StatLine label="Savings rate" value={pct(m.savings_rate)} />
               </div>
             </ChartCard>
@@ -208,8 +207,6 @@ function ExpenseReport() {
             columns={[
               { key: "category", header: "Category", render: (r) => <span className="cell-main">{r.category}</span> },
               { key: "total", header: "Total", align: "right", render: (r) => inr(r.total) },
-              { key: "personal", header: "Personal", align: "right", render: (r) => inr(r.personal) },
-              { key: "shared", header: "Shared", align: "right", render: (r) => inr(r.shared) },
               { key: "monthly_avg", header: "Monthly avg", align: "right", render: (r) => inr(r.monthly_avg) },
               { key: "share_pct", header: "Share", align: "right", render: (r) => pct(r.share_pct) },
               { key: "count", header: "Txns", align: "right", render: (r) => String(r.count) },

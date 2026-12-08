@@ -139,3 +139,27 @@ def loan_extras(ln: m.Loan, card: m.CreditCard | None, today: date) -> dict:
         "remaining_months": remaining,
         "emis_done": (len(dates) - remaining) if dates else None,
     }
+
+
+def interest_estimate(ln: m.Loan, card: m.CreditCard | None, today: date) -> dict | None:
+    """Interest paid so far and still to pay, from the loan's own schedule (v29.16).
+
+    Amortises the original principal at the stated rate with the stated EMI over
+    the schedule's dates, so the true cost of a loan shows even when no EMI was
+    marked paid in Kosh. An estimate: lenders round and may reset rates.
+    """
+    dates = schedule(ln, card)
+    if not dates or not ln.interest_rate or not ln.emi_amount or not ln.principal:
+        return None
+    r = ln.interest_rate / 1200
+    bal, done, left = float(ln.principal), 0.0, 0.0
+    for d in dates:
+        if bal <= 0.005:
+            break
+        i = bal * r
+        bal -= min(ln.emi_amount - i, bal)
+        if d < today:
+            done += i
+        else:
+            left += i
+    return {"interest_to_date": r2(done), "interest_left": r2(left), "interest_total": r2(done + left)}

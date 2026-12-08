@@ -27,7 +27,7 @@ export default function MoneyFlowPage() {
   const buckets = useApi<Buckets>(`/api/money/buckets?month=${month}`).data;
   const gap = data?.uses.find((u) => u.key === "gap:out")?.amount ?? 0;
   const spent = data ? data.uses.filter((u) => ["Spending", "Leaks", "Insurance", "Debt cost"].includes(u.group)).reduce((s, u) => s + u.amount, 0) : 0;
-  const saved = data ? data.uses.filter((u) => ["Investing", "Debt repaid"].includes(u.group)).reduce((s, u) => s + u.amount, 0) + data.kept : 0;
+  const saved = data ? (data.saved?.saved ?? data.uses.filter((u) => ["Investing", "Debt repaid"].includes(u.group)).reduce((s, u) => s + u.amount, 0) + data.kept) : 0;
   const empty = data && data.total_in === 0 && data.total_out === 0;
 
   return (
@@ -70,7 +70,7 @@ export default function MoneyFlowPage() {
           <div className="grid g-4 section">
             <StatTile icon={ArrowDownLeft} tone="teal" label="Money in" value={inr(data.total_in)} sub={`${data.sources.length} source${data.sources.length === 1 ? "" : "s"}`} />
             <StatTile icon={ArrowUpRight} tone="ochre" label="Spent" value={inr(spent)} sub={data.total_in ? `${pct((100 * spent) / data.total_in, 0)} of money in` : undefined} />
-            <StatTile icon={PiggyBank} tone="olive" label="Saved, invested, repaid" value={inr(saved)} sub="Includes what stayed in the bank" />
+            <StatTile icon={PiggyBank} tone="olive" label="Saved" value={inr(saved)} sub="Invested + loan principal + kept in the bank" />
             <StatTile icon={CircleHelp} tone={gap > 0 ? "neg" : "slate"} label="Not recorded" value={inr(gap)} sub={<Link href="/close">Find it on Month-end Close</Link>} />
           </div>
 

@@ -80,11 +80,13 @@ def test_cash_flow_excludes_transfers_reversed_and_deducted_at_source(client):
     post(client, "transactions", {**base, "description": "Voided", "amount": 9999, "txn_type": "expense", "status": "reversed"})
     s = client.get(f"/api/analytics/month-summary?month={month_key(today)}").json()
     assert s["income"] == 100000
-    assert s["expense_personal"] == 5000 and s["expense_shared"] == 25000
+    assert s["expenses"] == 30000
     assert s["investment"] == 20000  # EPF deducted at source not deducted again
     assert s["loan_payment"] == 10000
-    assert s["savings"] == 100000 - 30000 - 20000 - 10000
-    assert s["savings_rate"] == 40.0
+    assert s["cash_left"] == 100000 - 30000 - 20000 - 10000
+    # v29.16: saved = invested + loan principal (unknown here: no loan) + kept in the bank
+    assert s["savings"] == 20000 + 40000
+    assert s["savings_rate"] == 60.0
 
 
 def test_transfer_requires_destination(client):

@@ -58,7 +58,6 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
   const [category, setCategory] = useState<string | null>(null);
   const [account, setAccount] = useState<string>("");
   const [toAccount, setToAccount] = useState<string>("");
-  const [shared, setShared] = useState(false);
   const [date, setDate] = useState(todayISO());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -191,7 +190,7 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
     try {
       const mine = Math.round((amt - share) * 100) / 100;
       if (mine > 0)
-        await mutate("/api/transactions", "POST", { ...base, amount: mine, scope: kind === "expense" && shared ? "shared" : "personal" });
+        await mutate("/api/transactions", "POST", { ...base, amount: mine, scope: "personal" });
       if (share > 0)
         await mutate("/api/transactions", "POST", {
           ...base,
@@ -367,11 +366,6 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
             )}
           </div>
           {kind === "transfer" && <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />}
-          {kind === "expense" && (
-            <label className="check">
-              <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Shared / household expense
-            </label>
-          )}
           {kind === "expense" && (
             <label className="check">
               <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Split with, or paid for, a friend

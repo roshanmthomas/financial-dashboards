@@ -1,5 +1,5 @@
 export type Comparison = { previous: number; change: number; change_pct: number | null } | null;
-export type Kpi = { value: number | null; comparison: Comparison; spark: number[] | null; lower_is_better?: boolean; period?: string };
+export type Kpi = { value: number | null; comparison: Comparison; spark: number[] | null; lower_is_better?: boolean; period?: string; compare_label?: string };
 
 export type AllocationSlice = { key: string; label: string; value: number; pct: number | null };
 
@@ -40,6 +40,7 @@ export type Overview = {
     sip_commitments: number | null;
     sip_count: number;
     receivables: number;
+    receivables_overdue?: number;
     loan_outstanding: number;
     emergency_fund: number | null;
   };
@@ -61,9 +62,11 @@ export type HistoryPoint = {
 export type CashflowMonth = {
   month: string;
   income: number;
-  expense_personal: number;
-  expense_shared: number;
   investment: number;
+  cash_left?: number;
+  kept?: number;
+  principal_repaid?: number;
+  unexplained_out?: number;
   loan_payment: number;
   expenses: number;
   savings: number;
@@ -117,6 +120,8 @@ export type Obligation = {
   days_remaining: number;
   paid_on?: string | null;
   linked_emis?: number;
+  matched?: boolean;
+  matched_txn_id?: number | null;
 };
 
 export type CreditSummary = {
@@ -149,6 +154,8 @@ export type CreditSummary = {
 
 export type LoanRow = {
   id: number;
+  recorded_emis?: { due_date: string; transaction_id: number; paid_on: string }[];
+  interest_estimate?: { interest_to_date: number; interest_left: number; interest_total: number } | null;
   name: string;
   lender: string | null;
   loan_type: string;

@@ -46,7 +46,8 @@ def _stepped_dates(first: date, freq: str, start: date, end: date):
         d = add_months(first, n)
 
 
-def generate(db: Session, days: int = 60, today: date | None = None, lookback: int = LOOKBACK_DAYS) -> list[dict]:
+def generate(db: Session, days: int = 60, today: date | None = None, lookback: int = LOOKBACK_DAYS,
+             include_paid: bool = False) -> list[dict]:
     today = today or date.today()
     start = today - timedelta(days=lookback)
     end = today + timedelta(days=days)
@@ -122,7 +123,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         # its date passes so it can still be undone.
         for mk in db.scalars(select(m.ObligationMark).where(
                 m.ObligationMark.source == "insurance", m.ObligationMark.source_id == p.id,
-                m.ObligationMark.due_date >= today, m.ObligationMark.due_date < p.next_due_date)):
+                m.ObligationMark.status == "paid", m.ObligationMark.due_date >= today, m.ObligationMark.due_date < p.next_due_date)):
             add("insurance", p.id, mk.due_date, f"{p.name} premium", kind, mk.amount or p.premium_amount,
                 pay_card_id=p.pay_card_id)
 
@@ -195,10 +196,17 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         (mk.source, mk.source_id, mk.due_date): mk
         for mk in db.scalars(select(m.ObligationMark).where(m.ObligationMark.due_date >= start))
     }
+    matches = match_recorded(db, items, marks, start, end)
     out = []
     for it in items:
         mk = marks.get((it["source"], it["source_id"], it["due_date"]))
         due: date = it["due_date"]
+        t = matches.get(id(it))
+        if t is not None:
+            it["matched_txn_id"] = t.id
+            it["paid_on"] = t.txn_date.isoformat()
+            it["note"] = "; ".join(filter(None, [it.get("note"),
+                                                 f"Matched to \"{t.description}\" recorded on {t.txn_date.strftime('%d %b')}"]))
         if it.get("paid_on") or (mk and mk.status == "paid"):
             status = "paid"
             it.setdefault("paid_on", mk.paid_on.isoformat() if mk and mk.paid_on else None)
@@ -213,7 +221,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         else:
             status = "upcoming"
         # Past instances that were paid are history, not obligations.
-        if due < today and status == "paid":
+        if due < today and status == "paid" and not include_paid:
             continue
         # Earlier SIP dates of this month stay listed until marked paid or skipped:
         # "Left this month" counts them as still due, so they must be visible to
@@ -223,8 +231,75 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         if due < today and it["source"] == "sip":
             it["note"] = "; ".join(filter(None, [it.get("note"), "Did the auto-debit go through? Mark paid, or Skip if you didn't invest"]))
         it["status"] = status
+        it["matched"] = t is not None
         it["days_remaining"] = (due - today).days
         it["due_date"] = due.isoformat()
         out.append(it)
     out.sort(key=lambda x: (x["due_date"], x["description"]))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# v29.16: recorded rows count as paid
+# ---------------------------------------------------------------------------
+MATCH_TYPES = {"sip": "investment", "rd": "investment", "loan": "loan_payment",
+               "insurance": "expense", "recurring": "expense"}
+MATCH_DAYS = 7  # outside the due month, how far a payment may be from its due date
+
+
+def _amount_close(a: float, b: float) -> bool:
+    return abs(a - b) <= max(1.0, 0.02 * b)
+
+
+def _date_close(t: date, due: date) -> bool:
+    return (t.year, t.month) == (due.year, due.month) or abs((t - due).days) <= MATCH_DAYS
+
+
+def match_recorded(db: Session, items: list[dict], marks: dict, start: date, end: date) -> dict[int, "m.Transaction"]:
+    """Link scheduled items to transactions the user already recorded.
+
+    A SIP, RD, loan EMI, premium or bill that was added by hand or imported
+    (not through "Mark paid") is the same payment: same type, amount within 2%
+    (or ₹1), dated in the due month or within a week of the due date. Each
+    recorded row pays one instalment, nearest date first. An instance the user
+    said "not this payment" for (mark status ``not_matched``) is never matched.
+    Nothing is written: every page reads the same answer.
+    """
+    want = [it for it in items if it["source"] in MATCH_TYPES and not it.get("paid_on")]
+    if not want:
+        return {}
+    linked = {x for x in db.scalars(select(m.ObligationMark.transaction_id)) if x} | \
+        {x for x in db.scalars(select(m.LoanPayment.transaction_id).where(m.LoanPayment.status == "paid")) if x} | \
+        {x for x in db.scalars(select(m.PremiumPayment.transaction_id)) if x}
+    lo = month_start(start) - timedelta(days=MATCH_DAYS)
+    hi = end + timedelta(days=MATCH_DAYS + 31)
+    pool = [t for t in db.scalars(select(m.Transaction).where(
+        m.Transaction.txn_date >= lo, m.Transaction.txn_date <= hi,
+        m.Transaction.txn_type.in_(set(MATCH_TYPES.values()))))
+        if t.id not in linked and not t.deducted_at_source and (t.status or "cleared") != "reversed"]
+    used: set[int] = set()
+    out: dict[int, m.Transaction] = {}
+    for it in sorted(want, key=lambda x: x["due_date"]):
+        mk = marks.get((it["source"], it["source_id"], it["due_date"]))
+        if mk is not None and mk.status in ("paid", "not_matched", "skipped"):
+            continue
+        due, amt, typ = it["due_date"], float(it["amount"] or 0), MATCH_TYPES[it["source"]]
+        if amt <= 0:
+            continue
+        cands = [t for t in pool if t.id not in used and t.txn_type == typ
+                 and _amount_close(t.amount, amt) and _date_close(t.txn_date, due)]
+        if not cands:
+            continue
+        best = min(cands, key=lambda t: (abs((t.txn_date - due).days), t.id))
+        used.add(best.id)
+        out[id(it)] = best
+    return out
+
+
+def matched_loan_dues(db: Session, today: date | None = None) -> dict[tuple[int, date], dict]:
+    """Loan EMIs (loan_id, due date) paid by a recorded row that is not yet linked to the loan."""
+    out = {}
+    for it in generate(db, days=62, today=today, include_paid=True):
+        if it["source"] == "loan" and it.get("matched"):
+            out[(it["source_id"], date.fromisoformat(it["due_date"]))] = it
     return out

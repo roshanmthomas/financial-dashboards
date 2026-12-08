@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.15.0"
+APP_VERSION = "29.16.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -362,7 +362,8 @@ def a_budgets(month: str | None = None, db: Session = Depends(get_db)):
     for b in db.scalars(select(m.Budget).where(m.Budget.active.is_(True)).order_by(m.Budget.category)):
         actual = sum(
             t.amount for t in txns
-            if (t.category or "Uncategorised") == b.category and (b.scope == "all" or t.scope == b.scope)
+            # v29.16: the personal / shared split is gone; a budget counts every spend in its category
+            if (t.category or "Uncategorised") == b.category
         )
         rows.append({
             "id": b.id, "category": b.category, "scope": b.scope,
@@ -410,8 +411,9 @@ def a_forecast(months: int = Query(60, ge=6, le=360), annual_return_pct: float =
     if monthly_savings is None:
         if not complete:
             return {"available": False, "reason": "Record at least one full month of transactions or enter a monthly savings amount."}
-        monthly_savings = sum(r["savings"] + r["investment"] for r in complete) / len(complete)
-        basis = f"average of last {len(complete)} complete month(s): savings + investment contributions"
+        monthly_savings = sum(r["savings"] for r in complete) / len(complete)
+        basis = (f"average of last {len(complete)} complete month(s) saved: investments, loan principal and "
+                 "money kept in the bank (money that left unrecorded is not counted)")
     rate = (1 + annual_return_pct / 100) ** (1 / 12) - 1
     invest = pos["total_investments"] or 0.0
     other = (pos["net_worth"] or 0.0) - invest
@@ -435,15 +437,13 @@ def a_expense_report(months: int = Query(12, ge=1, le=60), db: Session = Depends
     for t in analytics.counted_transactions(db, first, None):
         if t.txn_type != "expense":
             continue
-        c = cats.setdefault(t.category or "Uncategorised", {"category": t.category or "Uncategorised", "total": 0.0, "personal": 0.0, "shared": 0.0, "count": 0})
+        c = cats.setdefault(t.category or "Uncategorised", {"category": t.category or "Uncategorised", "total": 0.0, "count": 0})
         c["total"] += t.amount
-        c["shared" if t.scope == "shared" else "personal"] += t.amount
         c["count"] += 1
     total = sum(c["total"] for c in cats.values())
     rows = sorted(cats.values(), key=lambda c: -c["total"])
     for c in rows:
-        for k in ("total", "personal", "shared"):
-            c[k] = analytics.r2(c[k])
+        c["total"] = analytics.r2(c["total"])
         c["share_pct"] = analytics.pct(c["total"], total)
         c["monthly_avg"] = analytics.r2(c["total"] / months)
     return {"months": months, "from": first.isoformat(), "total": analytics.r2(total), "rows": rows}
@@ -474,8 +474,21 @@ def ob_mark(source: str = Body(...), source_id: int = Body(...), due_date: date 
     Cards: use /api/credit-cards/{id}/bill-paid to also lower the outstanding.
     With ``account_id`` the paying account's balance goes down too.
     """
-    one_of(status, ["paid", "unpaid"], "status")
+    one_of(status, ["paid", "unpaid", "not_matched"], "status")
     one_of(source, ["loan", "sip", "insurance", "card", "repayment", "recurring", "rd", "netting"], "source")
+    if status == "not_matched":
+        # "Not this payment": a recorded row was matched to this instalment by
+        # amount and date, but it was something else. Keep the instalment unpaid.
+        mk = db.scalar(select(m.ObligationMark).where(
+            m.ObligationMark.source == source, m.ObligationMark.source_id == source_id,
+            m.ObligationMark.due_date == due_date))
+        require(mk is None or mk.status != "paid", "This instalment is marked paid; undo that first")
+        if mk is None:
+            mk = m.ObligationMark(source=source, source_id=source_id, due_date=due_date)
+            db.add(mk)
+        mk.status = "not_matched"
+        db.commit()
+        return to_dict(mk)
     try:
         if source == "loan":
             return _mark_loan(db, source_id, due_date, status, paid_on or date.today(), amount,
@@ -619,6 +632,34 @@ def _record_friend_payment(db: Session, ln: m.Loan, due: date | None, paid_on: d
     db.flush()
     sync.link_person_entry(db, e)  # the money lands in that bank account
     return e
+
+
+@app.post("/api/loans/{loan_id}/link-payment")
+def loan_link_payment(loan_id: int, due_date: date = Body(...), transaction_id: int = Body(...),
+                      db: Session = Depends(get_db)):
+    """Link an EMI row the user already recorded (by hand or from a statement) to
+    its instalment: outstanding principal goes down; no second transaction."""
+    ln = db.get(m.Loan, loan_id)
+    if not ln:
+        raise HTTPException(404, "Loan not found")
+    t = db.get(m.Transaction, transaction_id)
+    require(t is not None and t.txn_type == "loan_payment", "That row is not a loan payment")
+    taken = db.scalar(select(m.LoanPayment).where(m.LoanPayment.transaction_id == t.id, m.LoanPayment.status == "paid"))
+    require(taken is None, "That row is already linked to an EMI")
+    amt = round(t.amount, 2)
+    interest = round((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 1200, 2)
+    interest = round(min(max(interest, 0.0), amt), 2)
+    principal = round(min(amt - interest, ln.outstanding_principal or 0), 2)
+    interest = round(amt - principal, 2)
+    try:
+        p = _pay_loan(db, ln, t.txn_date, amt, principal, interest, due_date, False, None,
+                      "Linked to a recorded row")
+        p.transaction_id = t.id
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
 
 
 @app.post("/api/loans/{loan_id}/friend-paid")

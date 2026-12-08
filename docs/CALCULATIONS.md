@@ -44,20 +44,23 @@ Portfolio performance over time is drawn only from month-end snapshots, which st
 
 ## Cash flow
 
-Each transaction has a type: income, expense, investment, loan payment or transfer. Expenses are personal or shared.
+Each transaction has a type: income, expense, investment, loan payment or transfer. (The personal / shared split was removed in 29.16: every expense is your spending, except spends paid for someone else, which are money lent.)
 
 ```
-Expenses = personal expenses + shared expenses
-Savings  = Income − Expenses − Investment contributions − Loan payments
-Savings rate = Savings ÷ Income × 100   (blank when income is 0)
+Left (cash_left) = Income − Expenses − Investment contributions − Loan payments
+Saved            = Investments + Loan principal repaid + Kept in the bank
+Kept in the bank = max(0, Left − money that left the bank with no record)
+Savings rate     = Saved ÷ Income × 100   (blank when income is 0)
 ```
+
+"Saved" is one figure on every page (Overview, Transactions, Reports, Where Money Went, Plan, Forecast). Money that the Month-end close shows leaving a bank account with no record is never counted as saved. Loan interest is a cost; principal is a saving. For an EMI recorded by hand, the split is estimated from the loan with that EMI (outstanding principal × monthly rate).
 
 Excluded from every cash-flow figure:
 * **Transfers** between your own accounts (including paying a credit-card bill from a bank account). The API rejects a transfer without a destination.
 * **Reversed** transactions.
 * Rows flagged **Already deducted at source**, e.g. EPF deducted from salary when you record *net* salary as income. This prevents EPF being deducted twice.
 
-Monthly income/expense KPIs on the Overview are month-to-date and are compared with the full previous month only when that month has transactions.
+Monthly income/expense KPIs on the Overview are month-to-date. Expenses are compared with the same days of last month (1–8 Dec against 1–8 Nov), only when last month has transactions.
 
 ## Credit cards
 
@@ -95,7 +98,9 @@ A positive net is a receivable (asset); a negative net is a payable (liability).
 
 ## Obligations
 
-Generated from schedules, never stored: SIP debit days, loan EMI days, insurance next-due dates stepped by premium frequency, card due days (statement amount, or current outstanding labelled *estimated*), repayment plans where you pay, and custom recurring obligations. Status is paid, overdue, due today, due soon (7 days) or upcoming. Past SIP dates are not shown as overdue.
+Generated from schedules, never stored: SIP debit days, loan EMI days, insurance next-due dates stepped by premium frequency, card due days (statement amount, or current outstanding labelled *estimated*), repayment plans where you pay, and custom recurring obligations. Status is paid, overdue, due today, due soon (7 days) or upcoming. This month's past SIP dates stay listed until marked paid or skipped.
+
+A transaction recorded by hand, from a statement or from Gmail pays an instalment when it is the same type (SIP/RD → investment, EMI → loan payment, premium/bill → expense), the amount is within 2% (or ₹1), and it is dated in the due month or within 7 days of the due date. Each row pays one instalment, nearest date first; rows already linked by Mark paid are left out. Matched instalments count as paid on every page. "Not this payment" stores a `not_matched` mark so that instalment is never auto-matched. On the Loans page a matched EMI offers **Link**, which records the loan payment against that row (outstanding principal goes down; no second transaction).
 
 ## Budgets, goals, plan and forecast
 
