@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import Link from "next/link";
 import { AlertTriangle, BadgePercent, Droplets, Landmark, Repeat, ShieldCheck, TrendingUp, CalendarX } from "lucide-react";
 import { Insight, joinList } from "@/components/Insight";
@@ -65,10 +66,10 @@ export default function LeaksPage() {
           />
 
           <div className="grid g-4 section">
-            <StatTile icon={Repeat} tone="ochre" label="Repeat charges" value={inr(subs?.amount ?? 0)} sub={subs ? `${subs.rows.length} a month · ${inr((subs.amount ?? 0) * 12)} a year` : "None found yet"} />
-            <StatTile icon={BadgePercent} tone={tc.fees_12m > 0 ? "neg" : "teal"} label="Fees & penalties" value={inr(tc.fees_12m)} sub="Last 12 months" />
-            <StatTile icon={Landmark} tone="slate" label="EMI interest this month" value={inr(interestNow)} sub={ownLoans.length ? `of ${inr(interestNow + principalNow)} in EMIs (estimate)` : "No loans of your own"} />
-            <StatTile icon={ShieldCheck} tone="plum" label="Insurance premiums a year" value={inr(tc.insurance_cover_yearly + tc.ulip_premium_yearly)} sub={`${inr(tc.insurance_cover_yearly)} cover · ${inr(tc.ulip_premium_yearly)} ULIP`} />
+            <StatTile breakdown={subs ? listBd("Repeat charges a month", subs.rows.map((r) => ({ label: String(r.name), amount: Number(r.monthly ?? r.amount ?? 0), note: r.category ? String(r.category) : undefined })), subs.amount ?? 0, `${inr((subs.amount ?? 0) * 12)} a year.`) : null} icon={Repeat} tone="ochre" label="Repeat charges" value={inr(subs?.amount ?? 0)} sub={subs ? `${subs.rows.length} a month · ${inr((subs.amount ?? 0) * 12)} a year` : "None found yet"} />
+            <StatTile breakdown={listBd("Fees & penalties", (fees?.rows ?? []).map((r) => ({ label: String(r.name), amount: Number(r.amount ?? 0), note: r.date ? String(r.date) : undefined })), tc.fees_12m, "Last 12 months: card fees, late fees, interest charges.")} icon={BadgePercent} tone={tc.fees_12m > 0 ? "neg" : "teal"} label="Fees & penalties" value={inr(tc.fees_12m)} sub="Last 12 months" />
+            <StatTile breakdown={listBd("EMI interest this month", ownLoans.map((l) => ({ label: l.name, amount: l.est_interest_now ?? 0, note: `of ${inr(l.emi)} EMI` })), interestNow, "Estimated from each loan's rate. The rest of the EMI is principal, which counts as saving.")} icon={Landmark} tone="slate" label="EMI interest this month" value={inr(interestNow)} sub={ownLoans.length ? `of ${inr(interestNow + principalNow)} in EMIs (estimate)` : "No loans of your own"} />
+            <StatTile breakdown={calcBd("Insurance premiums a year", [{ label: "Cover (term, health…)", value: tc.insurance_cover_yearly, op: "+" }, { label: "ULIP premiums", value: tc.ulip_premium_yearly, op: "+" }], { label: "A year", value: tc.insurance_cover_yearly + tc.ulip_premium_yearly })} icon={ShieldCheck} tone="plum" label="Insurance premiums a year" value={inr(tc.insurance_cover_yearly + tc.ulip_premium_yearly)} sub={`${inr(tc.insurance_cover_yearly)} cover · ${inr(tc.ulip_premium_yearly)} ULIP`} />
           </div>
 
           <div className="section leak-list">

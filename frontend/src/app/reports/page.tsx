@@ -1,4 +1,5 @@
 "use client";
+import { assetsBd, liabilitiesBd, listBd, netWorthBd } from "@/lib/breakdowns";
 import { useGlobalMonth } from "@/lib/month";
 import { AlertTriangle, CheckCircle2, Coins, Info, Landmark, Percent, Printer, ScrollText, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { Insight } from "@/components/Insight";
@@ -129,9 +130,9 @@ function NetWorthReport() {
   return (
     <>
       <div className="grid g-3">
-        <StatTile icon={Wallet} tone="ink" label="Current net worth" value={inr(pos.data?.net_worth)} />
-        <StatTile icon={TrendingUp} tone="teal" label="Total assets" value={inr(pos.data?.total_assets)} />
-        <StatTile icon={Landmark} tone="neg" label="Total liabilities" value={inr(pos.data?.total_liabilities)} />
+        <StatTile breakdown={netWorthBd(pos.data)} icon={Wallet} tone="ink" label="Current net worth" value={inr(pos.data?.net_worth)} />
+        <StatTile breakdown={assetsBd(pos.data)} icon={TrendingUp} tone="teal" label="Total assets" value={inr(pos.data?.total_assets)} />
+        <StatTile breakdown={liabilitiesBd(pos.data)} icon={Landmark} tone="neg" label="Total liabilities" value={inr(pos.data?.total_liabilities)} />
       </div>
       {(hist.data?.length ?? 0) > 1 && (
         <div className="section">
@@ -165,8 +166,8 @@ function InvestmentReport() {
   return (
     <>
       <div className="grid g-4">
-        <StatTile icon={Coins} tone="slate" label="Invested" value={inr(data?.totals.invested)} />
-        <StatTile icon={Wallet} tone="ink" label="Current value" value={inr(data?.totals.current_value)} />
+        <StatTile breakdown={listBd("Invested, by type", (data?.by_class ?? []).map((c) => ({ label: c.asset_class.replace("_", " "), amount: c.invested })), data?.totals.invested)} icon={Coins} tone="slate" label="Invested" value={inr(data?.totals.invested)} />
+        <StatTile breakdown={listBd("Current value, by type", (data?.by_class ?? []).map((c) => ({ label: c.asset_class.replace("_", " "), amount: c.current_value })), data?.totals.current_value)} icon={Wallet} tone="ink" label="Current value" value={inr(data?.totals.current_value)} />
         <StatTile icon={TrendingUp} tone={(data?.totals.gain ?? 0) >= 0 ? "teal" : "neg"} label="Gain / loss" value={<CurrencyDisplay value={data?.totals.gain} signed colored />} />
         <StatTile icon={Percent} tone="olive" label="Return" value={<span className={(data?.totals.return_pct ?? 0) >= 0 ? "pos" : "neg"}>{pctSigned(data?.totals.return_pct)}</span>} />
       </div>

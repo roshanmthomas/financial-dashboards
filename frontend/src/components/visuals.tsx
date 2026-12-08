@@ -5,6 +5,7 @@
  * the numbers it is given (no estimates), labels values in text (never colour
  * alone) and animates with CSS so prefers-reduced-motion switches it off.
  */
+import { Explain, type Breakdown } from "./Explain";
 import type { LucideIcon } from "lucide-react";
 import { LayoutGrid, Table2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -24,12 +25,15 @@ export function StatTile({
   meter,
   ring,
   badge,
+  breakdown,
 }: {
   label: string;
   value: ReactNode;
   icon: LucideIcon;
   tone?: Tone;
   sub?: ReactNode;
+  /** v29.18: hover / tap shows how the figure adds up. */
+  breakdown?: Breakdown | null;
   /** 0–100 bar under the value. */
   meter?: { value: Maybe; tone?: Tone; label: string; markers?: number[] };
   /** Small ring at the right, 0–100. */
@@ -42,12 +46,14 @@ export function StatTile({
         <span className="st-icon">
           <Icon size={16} aria-hidden />
         </span>
-        <span className="st-label">{label}</span>
+        <span className="st-label">{label}{breakdown && <span className="ex-hint" aria-hidden>i</span>}</span>
         {badge}
       </div>
       <div className="st-body">
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="st-value num">{typeof value === "string" ? <CountUp>{value}</CountUp> : value}</div>
+          <Explain block breakdown={breakdown ?? (sub ? { title: label, lines: [], foot: sub } : null)}>
+            <div className="st-value num">{typeof value === "string" ? <CountUp>{value}</CountUp> : value}</div>
+          </Explain>
           {sub && <div className="st-sub">{sub}</div>}
         </div>
         {ring && <Ring value={ring.value} tone={ring.tone ?? tone} size={52} stroke={6} label={ring.label} center={isNum(ring.value) ? `${Math.round(ring.value)}%` : "—"} />}

@@ -5,6 +5,20 @@ import { useApi } from "@/lib/api";
 import { fmtDate, inr } from "@/lib/format";
 import type { SafeToSpend } from "@/lib/money";
 import { StatTile } from "./visuals";
+import { lines, type Breakdown } from "./Explain";
+
+export function safeBd(data: SafeToSpend): Breakdown {
+  return {
+    title: "Safe to spend till salary",
+    formula: `Spendable bank money − everything due before ${fmtDate(data.next_salary, true)}`,
+    lines: lines([
+      ...data.accounts.map((a) => ({ label: a.name, value: a.balance, op: "+" as const })),
+      ...data.dues.map((d) => ({ label: d.description, value: d.amount, op: "−" as const, note: `${d.status === "overdue" ? "overdue · " : ""}${fmtDate(d.due_date, true)}`, tone: d.status === "overdue" ? ("neg" as const) : undefined })),
+    ], 12),
+    total: { label: "Safe to spend", value: data.safe },
+    foot: data.expected_from_friends > 0 ? `Not counted yet: ${inr(data.expected_from_friends)} friends should repay before payday. Emergency fund left out.` : "Emergency fund left out.",
+  };
+}
 
 /** "Safe to spend until salary": spendable bank money minus every bill due before payday. */
 export function SafeToSpendTile() {
@@ -17,6 +31,7 @@ export function SafeToSpendTile() {
       tone={neg ? "neg" : "teal"}
       label="Safe to spend till salary"
       value={inr(data.safe)}
+      breakdown={safeBd(data)}
       sub={
         <>
           {neg ? "Short by this much for bills due before " : `${inr(data.per_day)} a day for ${data.days_left} days, to `}

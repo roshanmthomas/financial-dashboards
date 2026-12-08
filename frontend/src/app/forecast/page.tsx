@@ -1,4 +1,5 @@
 "use client";
+import { calcBd } from "@/lib/breakdowns";
 import { useEffect, useState } from "react";
 import { CalendarPlus, Percent, Telescope, Wallet } from "lucide-react";
 import { Insight } from "@/components/Insight";
@@ -80,7 +81,7 @@ export default function ForecastPage() {
           <div className="grid g-4 section">
             <StatTile icon={Wallet} tone="ink" label="Net worth today" value={inr(data.start_net_worth)} />
             <StatTile icon={CalendarPlus} tone="teal" label="Monthly addition" value={inr(data.monthly_savings)} sub={data.basis === "user_input" ? "Your input" : "Your recent average"} />
-            <StatTile icon={Telescope} tone="olive" label={`Projected in ${years} year${years > 1 ? "s" : ""}`} value={inr(last?.projected_net_worth)} sub="Illustrative" />
+            <StatTile breakdown={calcBd(`Projected in ${years} year${years > 1 ? "s" : ""}`, [{ label: "Net worth today", value: data.start_net_worth, op: "" }, { label: `Added: ${inr(data.monthly_savings)} × ${years * 12} months`, value: data.monthly_savings * years * 12, op: "+" }, { label: `Growth at ${data.annual_return_pct}% on investments`, value: (last?.projected_net_worth ?? 0) - data.start_net_worth - data.monthly_savings * years * 12, op: "+" }], { label: "Projected", value: last?.projected_net_worth ?? 0 }, { foot: "Illustrative. Returns are not guaranteed." })} icon={Telescope} tone="olive" label={`Projected in ${years} year${years > 1 ? "s" : ""}`} value={inr(last?.projected_net_worth)} sub="Illustrative" />
             <StatTile icon={Percent} tone="ochre" label="Assumed return" value={`${data.annual_return_pct}% a year`} sub="Applied to investments only" />
           </div>
           <div className="section">

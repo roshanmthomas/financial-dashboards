@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { useGlobalMonth } from "@/lib/month";
 import { Flag, Gauge, Plus, Target, Wallet, PiggyBank } from "lucide-react";
 import { Insight, joinList } from "@/components/Insight";
@@ -146,10 +147,10 @@ export default function GoalsBudgetsPage() {
         </div>
       </div>
       <div className="grid g-4 mt-1">
-        <StatTile icon={Wallet} tone="ink" label="Total budget" value={inr(b.data?.totals.budget)} sub={`${b.data?.rows.length ?? 0} categories`} />
-        <StatTile icon={Flag} tone="ochre" label="Spent in budgeted categories" value={inr(b.data?.totals.actual)} sub={`All expenses this month ${inr(ms.data?.expenses)}`} />
-        <StatTile icon={PiggyBank} tone={(b.data?.totals.remaining ?? 0) < 0 ? "neg" : "teal"} label="Left to spend" value={<CurrencyDisplay value={b.data?.totals.remaining} colored />} sub={over.length ? `${over.length} over limit` : "No category over its limit"} />
-        <StatTile
+        <StatTile breakdown={b.data ? listBd("Total budget", b.data.rows.map((r) => ({ label: r.category, amount: r.budget })), b.data.totals.budget) : null} icon={Wallet} tone="ink" label="Total budget" value={inr(b.data?.totals.budget)} sub={`${b.data?.rows.length ?? 0} categories`} />
+        <StatTile breakdown={b.data ? listBd("Spent in budgeted categories", b.data.rows.map((r) => ({ label: r.category, amount: r.actual, note: `of ${inr(r.budget)}` })), b.data.totals.actual, `All spending this month: ${inr(ms.data?.expenses ?? 0)}`) : null} icon={Flag} tone="ochre" label="Spent in budgeted categories" value={inr(b.data?.totals.actual)} sub={`All expenses this month ${inr(ms.data?.expenses)}`} />
+        <StatTile breakdown={b.data ? listBd("Left to spend, per budget", b.data.rows.map((r) => ({ label: r.category, amount: r.remaining })), b.data.totals.remaining, "Budget − spent, per category. Negative = over the limit.") : null} icon={PiggyBank} tone={(b.data?.totals.remaining ?? 0) < 0 ? "neg" : "teal"} label="Left to spend" value={<CurrencyDisplay value={b.data?.totals.remaining} colored />} sub={over.length ? `${over.length} over limit` : "No category over its limit"} />
+        <StatTile breakdown={b.data ? calcBd("Budget used", [{ label: "Spent in budgeted categories", value: b.data.totals.actual, op: "" }, { label: "Total budget", value: b.data.totals.budget, op: "÷" }], { label: "Used", value: util, pct: true }, { noBars: true, foot: isCurrent ? `${pct(elapsed, 0)} of the month has gone.` : undefined }) : null}
           icon={Gauge}
           tone={(util ?? 0) > 100 ? "neg" : (util ?? 0) > elapsed + 10 ? "warn" : "teal"}
           label="Budget used"

@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { ArrowDownCircle, ArrowUpCircle, Flag, PiggyBank, Target } from "lucide-react";
 import { Insight } from "@/components/Insight";
 import { StatTile } from "@/components/visuals";
@@ -83,10 +84,10 @@ export default function PlanPage() {
         ]}
       />
       <div className="grid g-4">
-        <StatTile icon={ArrowDownCircle} tone="teal" label="Average monthly income" value={inr(avgIncome)} sub={complete.length ? `Last ${complete.length} complete month(s)` : "No complete months yet"} />
-        <StatTile icon={ArrowUpCircle} tone="ochre" label="Average monthly spending" value={inr(avgExp)} sub={avgIncome && avgExp != null ? `${pct((avgExp / avgIncome) * 100, 0)} of income` : undefined} />
-        <StatTile icon={PiggyBank} tone="olive" label="What you can put away" value={<CurrencyDisplay value={capacity} colored />} sub="Savings + investments, monthly" />
-        <StatTile
+        <StatTile breakdown={avgIncome != null ? calcBd("Average monthly income", complete.map((m) => ({ label: fmtMonth(m.month), value: m.income, op: "" as const })), { label: `Average of ${complete.length}`, value: avgIncome }, { formula: "Sum of complete months ÷ number of months" }) : null} icon={ArrowDownCircle} tone="teal" label="Average monthly income" value={inr(avgIncome)} sub={complete.length ? `Last ${complete.length} complete month(s)` : "No complete months yet"} />
+        <StatTile breakdown={avgExp != null ? calcBd("Average monthly spending", complete.map((m) => ({ label: fmtMonth(m.month), value: m.expenses, op: "" as const })), { label: `Average of ${complete.length}`, value: avgExp }, { formula: "Sum of complete months ÷ number of months" }) : null} icon={ArrowUpCircle} tone="ochre" label="Average monthly spending" value={inr(avgExp)} sub={avgIncome && avgExp != null ? `${pct((avgExp / avgIncome) * 100, 0)} of income` : undefined} />
+        <StatTile breakdown={capacity != null ? calcBd("What you can put away", complete.map((m) => ({ label: fmtMonth(m.month), value: m.savings, op: "" as const })), { label: `Average of ${complete.length}`, value: capacity }, { formula: "Saved = invested + loan principal + kept in the bank" }) : null} icon={PiggyBank} tone="olive" label="What you can put away" value={<CurrencyDisplay value={capacity} colored />} sub="Savings + investments, monthly" />
+        <StatTile breakdown={listBd("Needed each month, per goal", rows.filter((r) => (r.required ?? 0) > 0).map((r) => ({ label: r.name, amount: r.required ?? 0, note: `${inr(r.remaining)} over ${r.months} month(s)` })), totalRequired, capacity != null ? `You put away about ${inr(capacity)} a month.` : undefined)}
           icon={Flag}
           tone={capacity != null && totalRequired > capacity ? "warn" : "teal"}
           label="Needed for goals"

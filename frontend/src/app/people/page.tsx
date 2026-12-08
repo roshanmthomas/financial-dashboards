@@ -1,4 +1,5 @@
 "use client";
+import { calcBd, listBd } from "@/lib/breakdowns";
 import { useReceiveAccount } from "@/components/ReceiveAccount";
 import { ArrowDownLeft, ArrowUpRight, HandCoins, Plus, Scale, Users } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -113,10 +114,10 @@ export default function PeoplePage() {
         ]}
       />
       <div className="grid g-4">
-        <StatTile icon={ArrowDownLeft} tone="teal" label="Owed to you" value={inr(recv)} sub="Counted as an asset" />
-        <StatTile icon={ArrowUpRight} tone="neg" label="You owe" value={inr(pay)} sub="Counted as a liability" />
-        <StatTile icon={Scale} tone={recv - pay >= 0 ? "olive" : "neg"} label="Net position" value={<CurrencyDisplay value={recv - pay} signed colored />} sub={`${(people.data ?? []).filter((p) => !p.archived).length} people · ${(plans.data ?? []).filter((p) => p.active).length} active repayment plan(s)`} />
-        <StatTile icon={HandCoins} tone={feOverdue ? "warn" : "ochre"} label="Friends' EMIs to collect" value={inr(feLeft)} sub={fe.length ? `${fe.length} EMI(s)${feOverdue ? ` · ${feOverdue} overdue` : ""}` : "None linked"} />
+        <StatTile breakdown={listBd("Owed to you", (bal.data ?? []).filter((p) => p.receivable > 0).map((p) => ({ label: p.name, amount: p.receivable, note: p.lent_via_loans ? `${inr(p.lent_via_loans)} via loans` : undefined })), recv, "Lent − received back − offsets, per person.")} icon={ArrowDownLeft} tone="teal" label="Owed to you" value={inr(recv)} sub="Counted as an asset" />
+        <StatTile breakdown={listBd("You owe", (bal.data ?? []).filter((p) => p.payable > 0).map((p) => ({ label: p.name, amount: p.payable })), pay)} icon={ArrowUpRight} tone="neg" label="You owe" value={inr(pay)} sub="Counted as a liability" />
+        <StatTile breakdown={calcBd("Net position", [{ label: "Owed to you", value: recv, op: "" }, { label: "You owe", value: pay, op: "−" }], { label: "Net", value: recv - pay })} icon={Scale} tone={recv - pay >= 0 ? "olive" : "neg"} label="Net position" value={<CurrencyDisplay value={recv - pay} signed colored />} sub={`${(people.data ?? []).filter((p) => !p.archived).length} people · ${(plans.data ?? []).filter((p) => p.active).length} active repayment plan(s)`} />
+        <StatTile breakdown={listBd("Friends' EMIs to collect", fe.map((f) => ({ label: f.person_name ?? f.loan_name, amount: f.remaining, note: `${f.loan_name} · ${f.instalments_pending} left${f.overdue ? " · overdue" : ""}` })), feLeft)} icon={HandCoins} tone={feOverdue ? "warn" : "ochre"} label="Friends' EMIs to collect" value={inr(feLeft)} sub={fe.length ? `${fe.length} EMI(s)${feOverdue ? ` · ${feOverdue} overdue` : ""}` : "None linked"} />
       </div>
       {netRows.length > 0 && (
         <div className="section">

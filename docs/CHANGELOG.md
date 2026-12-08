@@ -1,5 +1,13 @@
 # Changelog
 
+## 29.18.0 · 2026-12-08 · See how every number is made
+
+- **Hover any figure to see how it adds up.** On every page except Insurance, the tiles, totals and the Overview hero open a breakdown card: each amount that makes up the figure, with a bar for its share, the operation (+, −, ÷) and the total. Calculated figures (utilisation, return, savings rate, tax) show their formula.
+- **Phones: tap to open**, tap again or tap elsewhere to close. Keyboard: Tab to a figure, then Enter. Escape closes it.
+- Figures with a breakdown carry a small "i" next to their label. The card opens with a soft pop, its lines arrive one by one and the bars grow to their share; all of this is off when the device asks for reduced motion.
+- Pages covered: Overview, Expenses, Safe to spend, Transactions, Money flow, Month-end close, Budgets, Credit cards, Loans, Investments, Upcoming obligations, People, Post Office RDs, Plan, Forecast, Tax, Leaks, Allocation and Reports. Every breakdown uses the same data as the figure itself; nothing new is estimated.
+- The Insurance page looks and behaves exactly as before.
+
 ## 29.16.0 · 2026-12-08 · Numbers agree on every page
 
 - **Payments you already recorded count as paid everywhere.** An EMI, SIP, RD, premium or bill added by hand, from a statement or from Gmail is matched to its instalment (same type, amount within 2%, in the due month or within a week). Upcoming obligations shows it as **Matched** with a "Not this payment" button; Overview, Leaks, Safe to spend and Loans no longer call it overdue.

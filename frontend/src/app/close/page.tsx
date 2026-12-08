@@ -1,4 +1,5 @@
 "use client";
+import { listBd } from "@/lib/breakdowns";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CheckCircle2, Circle, FileUp, ListChecks, Plus, Scale, Wand2 } from "lucide-react";
@@ -53,8 +54,8 @@ export default function ClosePage() {
           />
 
           <div className="grid g-3 section">
-            <StatTile icon={ListChecks} tone={done === data.checklist.length ? "teal" : "ochre"} label="Close checklist" value={`${done} / ${data.checklist.length}`} meter={{ value: (100 * done) / Math.max(data.checklist.length, 1), label: "Checklist done" }} />
-            <StatTile icon={Scale} tone={data.untracked_out > 0 ? "neg" : "teal"} label="Out with no record" value={inr(data.untracked_out)} sub="Bank fell by more than the rows say" />
+            <StatTile breakdown={{ title: "Close checklist", lines: data.checklist.map((c) => ({ label: c.label, value: c.done ? 1 : 0, op: "" as const, plain: true, note: c.detail, tone: c.done ? ("pos" as const) : ("neg" as const) })), foot: "1 = done, 0 = still to do." }} icon={ListChecks} tone={done === data.checklist.length ? "teal" : "ochre"} label="Close checklist" value={`${done} / ${data.checklist.length}`} meter={{ value: (100 * done) / Math.max(data.checklist.length, 1), label: "Checklist done" }} />
+            <StatTile breakdown={listBd("Out with no record, per account", data.accounts.filter((a) => (a.gap ?? 0) > 0).map((a) => ({ label: a.name, amount: a.gap ?? 0, note: `expected ${inr(a.expected ?? 0)} · actual ${inr(a.closing ?? 0)}` })), data.untracked_out, "Expected = opening + in − out. Gap = expected − actual closing.")} icon={Scale} tone={data.untracked_out > 0 ? "neg" : "teal"} label="Out with no record" value={inr(data.untracked_out)} sub="Bank fell by more than the rows say" />
             <StatTile icon={BadgeCheck} tone="olive" label="Money out explained" value={pct(data.tracked_pct, 0)} sub={`${data.reconciled_count} account${data.reconciled_count === 1 ? "" : "s"} matched`} />
           </div>
 

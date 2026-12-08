@@ -1,4 +1,5 @@
 "use client";
+import { cashLeftBd, listBd, savedBd } from "@/lib/breakdowns";
 import { useGlobalMonth } from "@/lib/month";
 import { ArrowDownCircle, ArrowUpCircle, Landmark, PiggyBank, Plus, Receipt, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -158,7 +159,13 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
     const topCats = Array.from(cats.entries()).sort((a, b) => b[1] - a[1]);
     const count = (k: string) => live.filter((t) => t.txn_type === k).length;
     const biggest = live.filter((t) => t.txn_type === "expense").sort((a, b) => Number(b.amount) - Number(a.amount)).slice(0, 4);
-    return { income: sum("income"), expense: sum("expense"), investment: sum("investment"), loan: sum("loan_payment"), topCats, count, biggest };
+    // v29.18: per-category lines for the hover breakdowns
+    const byCat = (k: string) => {
+      const mm = new Map<string, number>();
+      live.filter((t) => t.txn_type === k).forEach((t) => mm.set(String(t.category || "Uncategorised"), (mm.get(String(t.category || "Uncategorised")) ?? 0) + Number(t.amount)));
+      return Array.from(mm.entries()).sort((a, b) => b[1] - a[1]).map(([label, amount]) => ({ label, amount }));
+    };
+    return { income: sum("income"), expense: sum("expense"), investment: sum("investment"), loan: sum("loan_payment"), topCats, count, biggest, byCat };
   }, [rows]);
 
   const cols: Column<Row>[] = [
@@ -202,10 +209,10 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   return (
     <>
       <div className="grid g-4">
-        <StatTile icon={ArrowDownCircle} tone="teal" label="Money in" value={<span className="pos">{inr(totals.income)}</span>} sub={`${totals.count("income")} income entries`} />
-        <StatTile icon={ArrowUpCircle} tone="ochre" label="Spent" value={inr(totals.expense)} sub={totals.income > 0 ? `${pct((totals.expense / totals.income) * 100, 0)} of money in` : `${totals.count("expense")} expenses`} />
-        <StatTile icon={TrendingUp} tone="olive" label="Invested" value={inr(totals.investment)} sub={totals.income > 0 ? `${pct((totals.investment / totals.income) * 100, 0)} of money in` : `${totals.count("investment")} entries`} />
-        <StatTile icon={Landmark} tone="slate" label="Loan payments" value={inr(totals.loan)} sub={`${totals.count("loan_payment")} EMIs and repayments`} />
+        <StatTile breakdown={listBd("Money in, by category", totals.byCat("income"), totals.income, "For the rows shown by the filters. Transfers are left out.")} icon={ArrowDownCircle} tone="teal" label="Money in" value={<span className="pos">{inr(totals.income)}</span>} sub={`${totals.count("income")} income entries`} />
+        <StatTile breakdown={listBd("Spent, by category", totals.byCat("expense"), totals.expense, "For the rows shown by the filters.")} icon={ArrowUpCircle} tone="ochre" label="Spent" value={inr(totals.expense)} sub={totals.income > 0 ? `${pct((totals.expense / totals.income) * 100, 0)} of money in` : `${totals.count("expense")} expenses`} />
+        <StatTile breakdown={listBd("Invested, by category", totals.byCat("investment"), totals.investment, "EPF deducted at source is left out (already outside your take-home).")} icon={TrendingUp} tone="olive" label="Invested" value={inr(totals.investment)} sub={totals.income > 0 ? `${pct((totals.investment / totals.income) * 100, 0)} of money in` : `${totals.count("investment")} entries`} />
+        <StatTile breakdown={listBd("Loan payments", totals.byCat("loan_payment"), totals.loan)} icon={Landmark} tone="slate" label="Loan payments" value={inr(totals.loan)} sub={`${totals.count("loan_payment")} EMIs and repayments`} />
       </div>
       <p className="muted small" style={{ margin: "8px 2px 0" }}>Totals follow the filters below. Transfers between your own accounts are left out.</p>
       {(totals.income > 0 || totals.topCats.length > 0) && (
@@ -333,11 +340,11 @@ function CashFlow() {
         <span className="muted small">Saved = invested + loan principal repaid + what stayed in the bank (money that left with no record is not counted)</span>
       </div>
       <div className="grid g-5">
-        <StatTile icon={ArrowDownCircle} tone="teal" label="Income" value={<span className="pos">{inr(m?.income)}</span>} />
-        <StatTile icon={ArrowUpCircle} tone="ochre" label="Expenses" value={inr(m?.expenses)} />
-        <StatTile icon={TrendingUp} tone="olive" label="Investments" value={inr(m?.investment)} />
-        <StatTile icon={Landmark} tone="slate" label="Loan payments" value={inr(m?.loan_payment)} />
-        <StatTile
+        <StatTile breakdown={m ? listBd("Income", [{ label: "Recorded income", amount: m.income }], m.income) : null} icon={ArrowDownCircle} tone="teal" label="Income" value={<span className="pos">{inr(m?.income)}</span>} />
+        <StatTile breakdown={m ? listBd("Expenses, by category", m.categories.map((c) => ({ label: c.category, amount: c.amount })), m.expenses) : null} icon={ArrowUpCircle} tone="ochre" label="Expenses" value={inr(m?.expenses)} />
+        <StatTile breakdown={m ? listBd("Investments, by category", m.investment_categories.map((c) => ({ label: c.category, amount: c.amount })), m.investment) : null} icon={TrendingUp} tone="olive" label="Investments" value={inr(m?.investment)} />
+        <StatTile breakdown={cashLeftBd(m)} icon={Landmark} tone="slate" label="Loan payments" value={inr(m?.loan_payment)} />
+        <StatTile breakdown={savedBd(m)}
           icon={PiggyBank}
           tone={(m?.savings ?? 0) < 0 ? "neg" : "teal"}
           label="Saved"
