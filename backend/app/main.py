@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.11.0"
+APP_VERSION = "29.12.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -847,7 +847,12 @@ def sip_skip(sip_id: int, due_date: date | None = Body(None, embed=True), db: Se
     today = date.today()
     d = due_date or next_due(s, today)
     require(d is not None, "No upcoming instalment to skip")
-    require(d >= today, "Only upcoming instalments can be skipped")
+    # An instalment missed in the last month can be skipped too (e.g. money was
+    # needed for daily spends), so it stops showing as overdue and as still due.
+    require(d >= today - timedelta(days=31), "Only instalments from the last month or later can be skipped")
+    paid = db.scalar(select(m.ObligationMark).where(m.ObligationMark.source == "sip", m.ObligationMark.source_id == s.id,
+                                                    m.ObligationMark.due_date == d, m.ObligationMark.status == "paid"))
+    require(paid is None, "This instalment is marked paid; undo that first")
     require(d in set(scheduled_dates(s, d, d)), f"{d.isoformat()} is not an instalment date of this SIP")
     set_skipped(s, skipped(s) | {d})
     db.commit()

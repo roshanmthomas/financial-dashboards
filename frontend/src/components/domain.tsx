@@ -39,6 +39,12 @@ export async function toggleObligationPaid(o: Obligation) {
   toast(o.status === "paid" ? "Marked as unpaid" : "Marked as paid");
 }
 
+/** Skip one SIP instalment: it is then neither invested nor still due this month. */
+export async function skipSipInstalment(o: Obligation) {
+  await mutate(`/api/sips/${o.source_id}/skip`, "POST", { due_date: o.due_date });
+  toast("Instalment skipped: not counted as invested or as still due");
+}
+
 export function ObligationList({ items, loading, limit = 7, compact }: { items?: Obligation[]; loading?: boolean; limit?: number; compact?: boolean }) {
   if (loading && !items) return <LoadingState rows={6} />;
   const list = (items ?? []).slice(0, limit);
@@ -119,9 +125,14 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       header: "",
       align: "right",
       render: (o) => (
-        <button className="btn sm" onClick={() => markPaid(o)}>
-          {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
-        </button>
+        <div className="flex" style={{ gap: 6, justifyContent: "flex-end" }}>
+          {o.source === "sip" && o.status !== "paid" && (
+            <button className="btn ghost sm" title="I didn't invest this month" onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
+          )}
+          <button className="btn sm" onClick={() => markPaid(o)}>
+            {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
+          </button>
+        </div>
       ),
     },
   ];
@@ -151,6 +162,9 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
             <button className="link-btn small" onClick={() => markPaid(o)}>
               {o.status === "paid" ? "Undo" : "Mark paid"}
             </button>
+            {o.source === "sip" && o.status !== "paid" && (
+              <button className="link-btn small" style={{ marginLeft: 10 }} onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
+            )}
           </div>
         </div>
       )}
