@@ -178,6 +178,9 @@ def month_flow(db: Session, key: str | None = None, today: date | None = None) -
     if plan["still_due"] > 0:
         add(uses, "due", "Still due this month", "Commitments", plan["still_due"],
             "SIPs, RDs, EMIs, premiums and bills scheduled but not paid yet")
+    if plan["own_share"] > 0:
+        add(uses, "own_share", "Your share of chits", "Commitments", plan["own_share"],
+            "What you pay in pooled chits after others' shares")
 
     total_in = sum(s["amount"] for s in sources.values())
     total_out = sum(u["amount"] for u in uses.values())
@@ -690,6 +693,44 @@ COMMIT_SOURCES = {"sip": "SIPs", "rd": "Recurring deposits", "loan": "Loan EMIs"
                   "recurring": "Fixed bills (rent, fees…)", "repayment": "Repaying people"}
 
 
+def own_share_rows(db: Session, key: str, start: date, end: date) -> list[dict]:
+    """The user's own part of costs pooled with people, per type (e.g. a chit).
+
+    For each type of monthly commitment with people, what the user pays out
+    ("I owe them") minus what others give the user towards it ("They owe me").
+    A ₹16,000 chit paid to one person, with ₹8,000 + ₹2,000 + ₹2,000 given by
+    others, is a ₹4,000 own share. "paid" means every person the user pays for
+    it has that month settled in Monthly netting.
+    """
+    from .analytics import clamp_day
+
+    out_by: dict[str, float] = defaultdict(float)
+    in_by: dict[str, float] = defaultdict(float)
+    payees: dict[str, set] = defaultdict(set)
+    names: dict[str, str] = {}
+    for c in db.scalars(select(m.PersonCommitment).where(m.PersonCommitment.active.is_(True))):
+        d = clamp_day(start.year, start.month, c.day_of_month)
+        if (c.start_date and (d.year, d.month) < (c.start_date.year, c.start_date.month)) or (c.end_date and d > c.end_date):
+            continue
+        cat = c.category or "other"
+        if c.direction == "i_owe":
+            out_by[cat] += c.amount
+            payees[cat].add(c.person_id)
+            names.setdefault(cat, c.name)
+        else:
+            in_by[cat] += c.amount
+    settled = {s.person_id for s in db.scalars(select(m.NettingSettlement).where(m.NettingSettlement.month == key))}
+    rows = []
+    for cat, paid_out in out_by.items():
+        own = round(paid_out - in_by.get(cat, 0.0), 2)
+        if own <= 0:
+            continue
+        rows.append({"source": "own_share", "group": "Chits & shared", "own_share": True,
+                     "description": f"Your share of {names[cat]}", "due_date": start.isoformat(), "amount": own,
+                     "paid": payees[cat] <= settled, "overdue": False})
+    return rows
+
+
 def month_plan(db: Session, key: str | None = None, today: date | None = None) -> dict:
     """Income minus what's already spent minus every commitment still due this month.
 
@@ -739,6 +780,9 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
                      "due_date": it["due_date"], "amount": amt, "paid": paid,
                      "overdue": not paid and it["due_date"] < today.isoformat()})
     still_due = sum(r["amount"] for r in rows if not r["paid"])
+    shared_rows = own_share_rows(db, key, start, end)
+    shared = sum(r["amount"] for r in shared_rows)
+    rows += shared_rows
     groups: dict[str, dict] = {}
     for r in rows:
         g = groups.setdefault(r["group"], {"group": r["group"], "total": 0.0, "paid": 0.0, "due": 0.0, "count": 0})
@@ -750,7 +794,9 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
     if not any(t.txn_type == "income" and (t.category or "") == "Salary" for t in txns) and sal.get("usual_amount") \
             and end >= today:
         expected_salary = float(sal["usual_amount"])
-    left = income - spent - invested - emis - repaid - still_due
+    # Own share of chits and other costs pooled with people (paid through People,
+    # so it never appears as a recorded spend): always taken off, paid or not.
+    left = income - spent - invested - emis - repaid - still_due - shared
     return {
         "month": key,
         "income": r2(income),
@@ -760,8 +806,9 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
         "emis": r2(emis),
         "repaid_people": r2(repaid),
         "commitments_total": r2(sum(r["amount"] for r in rows)),
-        "commitments_paid": r2(sum(r["amount"] for r in rows if r["paid"])),
+        "commitments_paid": r2(sum(r["amount"] for r in rows if r["paid"] and not r.get("own_share"))),
         "still_due": r2(still_due),
+        "own_share": r2(shared),
         "left": r2(left),
         "left_if_salary": r2(left + expected_salary) if expected_salary else None,
         "groups": [{k: (r2(v) if isinstance(v, float) else v) for k, v in g.items()} for g in groups.values()],
