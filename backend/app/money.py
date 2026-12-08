@@ -91,8 +91,60 @@ def _loan_split(db: Session) -> dict[int, dict]:
             "principal": p.principal_component or 0.0,
             "loan": ln.name if ln else "Loan",
             "for_person": bool(ln and ln.for_person_id),
+            "estimated": False,
         }
+    # v29.16: EMI rows recorded by hand or imported (not linked to a loan) are
+    # split too, estimated from the loan with that EMI: interest = outstanding
+    # principal x monthly rate. So the true cost and principal repaid show from
+    # day one, not only after "Mark EMI paid".
+    cands = [ln for ln in loans.values() if ln.emi_amount and ln.interest_rate and ln.repayment_mode != "card_emi"]
+    if cands:
+        for t in db.scalars(select(m.Transaction).where(m.Transaction.txn_type == "loan_payment")):
+            if t.id in out:
+                continue
+            ln = next((x for x in cands if abs(t.amount - x.emi_amount) <= max(1.0, 0.02 * x.emi_amount)), None)
+            if ln is None:
+                continue
+            interest = round(min(t.amount, (ln.outstanding_principal or 0) * ln.interest_rate / 1200), 2)
+            out[t.id] = {"interest": interest, "principal": round(t.amount - interest, 2), "loan": ln.name,
+                         "for_person": bool(ln.for_person_id), "estimated": True}
     return out
+
+
+def month_savings(db: Session, key: str, today: date | None = None, cash_left: float | None = None) -> dict:
+    """One definition of "saved" for every page (v29.16).
+
+    saved = invested (SIPs, RDs, EPF/PPF, shares) + loan principal repaid
+            + what stayed in the bank.
+    "Stayed in the bank" is income minus everything recorded going out, less any
+    money the bank balances show left with no record (Month-end close): money
+    that left unrecorded is never counted as saved. Loan interest is a cost.
+    """
+    from .analytics import pct
+
+    today = today or date.today()
+    start, end = month_bounds(key)
+    split = _loan_split(db)
+    income = spent = invested = emis = principal = 0.0
+    for t in counted_transactions(db, start, end):
+        if t.txn_type == "income":
+            income += t.amount
+        elif t.txn_type == "expense":
+            spent += t.amount
+        elif t.txn_type == "investment":
+            invested += t.amount
+        elif t.txn_type == "loan_payment":
+            emis += t.amount
+            sp = split.get(t.id)
+            if sp and not sp["for_person"]:
+                principal += sp["principal"]
+    left = income - spent - invested - emis if cash_left is None else cash_left
+    unexplained = reconcile(db, key, today)["untracked_out"] if start <= today else 0.0
+    kept = max(0.0, left - unexplained)
+    saved = invested + principal + kept
+    return {"month": key, "income": r2(income), "invested": r2(invested), "principal_repaid": r2(principal),
+            "kept": r2(kept), "unexplained_out": r2(unexplained), "saved": r2(saved),
+            "rate": pct(saved, income) if income > 0 else None}
 
 
 def _premium_types(db: Session) -> dict[int, str]:
@@ -217,6 +269,8 @@ def month_flow(db: Session, key: str | None = None, today: date | None = None) -
         "accounts_needing_balances": rec["missing_count"],
         "tracked_pct": rec["tracked_pct"],
         "still_due": plan["still_due"],
+        # v29.16: the one "saved" figure every page shows (money.month_savings)
+        "saved": month_savings(db, key, today),
     }
 
 
@@ -490,12 +544,23 @@ def leaks(db: Session, key: str | None = None, today: date | None = None) -> dic
     from .obligations import generate
 
     overdue = [o for o in generate(db, days=0, today=today) if o["status"] == "overdue"]
-    if overdue:
+    # v29.16: only bills and EMIs cost money when late; a missed SIP or RD is a
+    # missed saving, not a fee.
+    costly = [o for o in overdue if o["source"] not in ("sip", "rd")]
+    missed = [o for o in overdue if o["source"] in ("sip", "rd")]
+    if costly:
         items.append({"kind": "overdue", "severity": "error", "title": "Overdue: late fees and interest risk",
                       "detail": "Pay or mark these paid. An unpaid card bill starts finance charges of about 3-3.75% "
-                                "a month on the whole balance.",
-                      "amount": r2(sum(o["amount"] or 0 for o in overdue)),
-                      "rows": [{"name": o["description"], "date": o["due_date"], "amount": o["amount"]} for o in overdue]})
+                                "a month on the whole balance; a late EMI adds a bounce charge and penal interest.",
+                      "amount": r2(sum(o["amount"] or 0 for o in costly)),
+                      "rows": [{"name": o["description"], "date": o["due_date"], "amount": o["amount"]} for o in costly]})
+    if missed:
+        items.append({"kind": "missed_saving", "severity": "warning", "title": "Missed saving: SIP or RD not confirmed",
+                      "detail": "No fee, but the month's saving didn't happen unless the debit went through. Mark paid "
+                                "if it did, or Skip a SIP you chose not to invest. A Post Office RD charges a small "
+                                "default fee per missed month.",
+                      "amount": r2(sum(o["amount"] or 0 for o in missed)),
+                      "rows": [{"name": o["description"], "date": o["due_date"], "amount": o["amount"]} for o in missed]})
     lapsed = db.scalars(select(m.InsurancePolicy).where(m.InsurancePolicy.status == "lapsed")).all()
     if lapsed:
         items.append({"kind": "lapsed", "severity": "error", "title": "Lapsed insurance",
@@ -790,28 +855,14 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
 
     # Every scheduled item due this month, with paid/unpaid from the marks.
     items = generate(db, days=(end - start).days, today=start, lookback=0)
-    # Recorded investment / EMI / expense rows not linked to a mark can still be
-    # the same payment (added by hand): match by type and amount, once each.
-    linked = {x for x in db.scalars(select(m.ObligationMark.transaction_id))} | \
-        {x for x in db.scalars(select(m.LoanPayment.transaction_id))} | \
-        {x for x in db.scalars(select(m.PremiumPayment.transaction_id))}
-    pool: dict[str, list[float]] = defaultdict(list)
-    for t in txns:
-        if t.id not in linked:
-            pool[t.txn_type].append(round(t.amount, 2))
-    kind_type = {"sip": "investment", "rd": "investment", "loan": "loan_payment", "insurance": "expense",
-                 "recurring": "expense"}
+    # Rows recorded by hand or imported count as paid: obligations.match_recorded
+    # links them to their instalment, so every page agrees.
     rows = []
     for it in items:
         if it["source"] not in COMMIT_SOURCES:
             continue  # card bills: the spends are counted when made; netting is shown on People
         paid = it["status"] == "paid"
         amt = round(it["amount"] or 0, 2)
-        if not paid:
-            bucket = pool.get(kind_type.get(it["source"], ""), [])
-            if amt in bucket:
-                bucket.remove(amt)
-                paid = True
         rows.append({"source": it["source"], "group": COMMIT_SOURCES[it["source"]], "description": it["description"],
                      "due_date": it["due_date"], "amount": amt, "paid": paid,
                      "overdue": not paid and it["due_date"] < today.isoformat()})
@@ -934,10 +985,16 @@ def expenses_report(db: Session, key: str | None = None, today: date | None = No
 
     funded = [t for t in cur if t.funded_by_person_id]
     biggest = sorted(cur, key=lambda t: -t.amount)[:8]
+    # v29.16: a month still running is compared with the same days of last
+    # month (1-8 Dec against 1-8 Nov), not with all of last month.
+    partial = start <= today <= end and days_gone < days_in
+    same = sum(t.amount for t in prev if (t.txn_date - pstart).days < days_gone) if partial else prev_total
+    compare_label = (f"1–{min(days_gone, pdays)} {pstart.strftime('%b')}" if partial else pstart.strftime("%B %Y"))
     return {
         "month": key, "previous_month": prev_key,
         "total": r2(total), "previous_total": r2(prev_total),
-        "change_pct": r2(100 * (total - prev_total) / prev_total) if prev_total else None,
+        "previous_same_period": r2(same), "compare_label": compare_label, "partial_month": partial,
+        "change_pct": r2(100 * (total - same) / same) if same else None,
         "count": len(cur), "income": r2(income),
         "pct_of_income": r2(100 * total / income) if income else None,
         "per_day": r2(total / days_gone) if days_gone else None,
@@ -948,7 +1005,6 @@ def expenses_report(db: Session, key: str | None = None, today: date | None = No
         "cumulative": cum,
         "by_method": group(how),
         "by_payee": group(lambda t: (t.payee or t.description or "Unknown").strip())[:10],
-        "by_scope": group(lambda t: "Shared / household" if t.scope == "shared" else "Personal"),
         "trend": trend, "trend_series": top_cats + ["Other"],
         "funded_by_others": {"total": r2(sum(t.amount for t in funded)),
                              "people": [{"name": people.get(pid, "Someone"), "amount": r2(sum(t.amount for t in funded if t.funded_by_person_id == pid))}

@@ -72,7 +72,8 @@ export default function ObligationsPage() {
         const need30 = next30.reduce((a, o) => a + o.amount, 0);
         const overdueAmt = overdue.reduce((a, o) => a + o.amount, 0);
         const cash = (accounts.data ?? [])
-          .filter((a) => !a.archived && ["savings", "current"].includes(String(a.kind)))
+          // v29.16: spendable accounts only; the emergency fund is not for bills
+          .filter((a) => !a.archived && !a.is_emergency_fund && a.include_in_networth !== false && ["savings", "current", "wallet", "cash"].includes(String(a.kind)))
           .reduce((a, x) => a + Number(x.current_balance), 0);
         const nextUp = unpaid.filter((o) => o.status !== "overdue").sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
         const heaviest = [...byKind].sort((a, b) => b.value - a.value)[0];
@@ -95,7 +96,7 @@ export default function ObligationsPage() {
                     You need <b>{inr(need30)}</b> for {next30.length} payment{next30.length === 1 ? "" : "s"} in the next 30 days
                     {cash > 0 ? (
                       cash >= need30 + overdueAmt ? (
-                        <>, and your bank balance of {inr(cash)} covers it.</>
+                        <>, and your spendable balance of {inr(cash)} covers it (emergency fund left out).</>
                       ) : (
                         <>
                           , <b className="neg">{inr(need30 + overdueAmt - cash)} more</b> than your bank balance today.
@@ -176,7 +177,7 @@ export default function ObligationsPage() {
         )}
       </div>
       <div className="section">
-        <Alert tone="info">Past SIP debits are assumed auto-debited and not shown as overdue. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid lets you mark its EMIs and the friends who repay them in one go.</Alert>
+        <Alert tone="info">A payment you already recorded (by hand, from a statement or from Gmail) counts as paid when its type and amount match, dated in the due month or within a week: it shows as "Matched". If it was something else, press Not this payment. A SIP date that has passed stays listed until you Mark paid or Skip. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid lets you mark its EMIs and the friends who repay them in one go.</Alert>
       </div>
       {ed.element}
     </>

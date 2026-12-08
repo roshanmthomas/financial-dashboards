@@ -355,13 +355,14 @@ def utilisation_level(u: float | None) -> str:
 # Loans
 # ---------------------------------------------------------------------------
 def loan_rows(db: Session, today: date | None = None) -> list[dict]:
-    from .loan_schedule import emi_day, friend_rows, loan_extras
+    from .loan_schedule import emi_day, friend_rows, interest_estimate, loan_extras
 
     today = today or date.today()
     loans = db.scalars(select(m.Loan)).all()
     cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
     people = {p.id: p.name for p in db.scalars(select(m.Person))}
     friends = {f["loan_id"]: f for f in friend_rows(db, today)}
+    matched = None  # EMIs paid by a recorded row, worked out once when first needed
     pays = db.scalars(select(m.LoanPayment)).all()
     by_loan: dict[int, list[m.LoanPayment]] = defaultdict(list)
     for p in pays:
@@ -378,10 +379,16 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
         # both pages agree on what is overdue.
         next_due = None
         unpaid: list[date] = []
+        recorded: list[date] = []
         if ln.status == "active" and ln.emi_amount and ln.repayment_mode != "card_emi":
             from .loan_schedule import schedule
 
             paid_dues = {p.due_date for p in lp}
+            if matched is None:
+                from .obligations import matched_loan_dues
+
+                matched = matched_loan_dues(db, today)
+            recorded = sorted(d for (lid, d) in matched if lid == ln.id)
             sched = schedule(ln, card)
             last_emi = sched[-1] if sched else None
             cur = month_start(today - timedelta(days=31))
@@ -392,7 +399,7 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                     continue
                 if last_emi and cand > last_emi:
                     break
-                if cand not in paid_dues:
+                if cand not in paid_dues and cand not in recorded:
                     unpaid.append(cand)
                     if cand >= today:
                         break
@@ -422,9 +429,14 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                 "status": ln.status,
                 "next_due_date": next_due.isoformat() if next_due else None,
                 "overdue_due_dates": [d.isoformat() for d in unpaid if d < today],
+                # v29.16: EMIs a recorded row already paid, waiting to be linked
+                # so outstanding principal goes down (Loans page: "Link").
+                "recorded_emis": [{"due_date": d.isoformat(), "transaction_id": matched[(ln.id, d)]["matched_txn_id"],
+                                   "paid_on": matched[(ln.id, d)]["paid_on"]} for d in recorded],
                 "payments_count": len(lp),
                 "total_paid": r2(sum(p.amount for p in lp)),
                 "interest_paid": r2(sum(p.interest_component for p in lp)),
+                "interest_estimate": interest_estimate(ln, card, today),
                 "tenure_months": ln.tenure_months,
                 "start_date": ln.start_date.isoformat() if ln.start_date else None,
                 **extras,
@@ -670,21 +682,29 @@ def _empty_month(key: str) -> dict:
     return {
         "month": key,
         "income": 0.0,
-        "expense_personal": 0.0,
-        "expense_shared": 0.0,
+        "expenses": 0.0,
         "investment": 0.0,
         "loan_payment": 0.0,
         "txn_count": 0,
     }
 
 
-def summarise_month(row: dict) -> dict:
-    expenses = row["expense_personal"] + row["expense_shared"]
-    savings = row["income"] - expenses - row["investment"] - row["loan_payment"]
+def summarise_month(row: dict, db: Session | None = None, today: date | None = None) -> dict:
+    """v29.16: "savings" is what was saved (invested + loan principal + kept in
+    the bank, never money that left unrecorded), the same on every page; see
+    money.month_savings. "cash_left" is income minus everything recorded."""
+    cash_left = row["income"] - row["expenses"] - row["investment"] - row["loan_payment"]
     out = {k: (r2(v) if isinstance(v, float) else v) for k, v in row.items()}
-    out["expenses"] = r2(expenses)
-    out["savings"] = r2(savings)
-    out["savings_rate"] = pct(savings, row["income"]) if row["income"] > 0 else None
+    out["cash_left"] = r2(cash_left)
+    if db is not None:
+        from .money import month_savings
+
+        sav = month_savings(db, row["month"], today, cash_left=cash_left)
+        out.update(savings=sav["saved"], savings_rate=sav["rate"], principal_repaid=sav["principal_repaid"],
+                   kept=sav["kept"], unexplained_out=sav["unexplained_out"])
+    else:
+        out["savings"] = r2(cash_left)
+        out["savings_rate"] = pct(cash_left, row["income"]) if row["income"] > 0 else None
     return out
 
 
@@ -701,12 +721,12 @@ def cashflow_by_month(db: Session, months: int = 12, today: date | None = None) 
         if t.txn_type == "income":
             r["income"] += t.amount
         elif t.txn_type == "expense":
-            r["expense_shared" if t.scope == "shared" else "expense_personal"] += t.amount
+            r["expenses"] += t.amount
         elif t.txn_type == "investment":
             r["investment"] += t.amount
         elif t.txn_type == "loan_payment":
             r["loan_payment"] += t.amount
-    return [summarise_month(rows[k]) for k in sorted(rows)]
+    return [summarise_month(rows[k], db if rows[k]["txn_count"] else None, today) for k in sorted(rows)]
 
 
 def month_bounds(key: str) -> tuple[date, date]:
@@ -724,14 +744,14 @@ def month_summary(db: Session, key: str) -> dict:
         if t.txn_type == "income":
             row["income"] += t.amount
         elif t.txn_type == "expense":
-            row["expense_shared" if t.scope == "shared" else "expense_personal"] += t.amount
+            row["expenses"] += t.amount
             cats[t.category or "Uncategorised"] += t.amount
         elif t.txn_type == "investment":
             row["investment"] += t.amount
             inv_cats[t.category or "Uncategorised"] += t.amount
         elif t.txn_type == "loan_payment":
             row["loan_payment"] += t.amount
-    out = summarise_month(row)
+    out = summarise_month(row, db)
     out["categories"] = [
         {"category": k, "amount": r2(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])
     ]
@@ -871,6 +891,14 @@ def sip_summary(db: Session, today: date | None = None) -> dict:
 # ---------------------------------------------------------------------------
 # KPIs
 # ---------------------------------------------------------------------------
+def _overdue_receivables(db: Session, today: date, days: int = 60) -> float:
+    from .loan_schedule import friend_rows
+
+    cut = (today - timedelta(days=days)).isoformat()
+    return r2(sum((fr.get("monthly_share") or 0) for fr in friend_rows(db, today)
+                  for d in fr.get("pending_due_dates", []) if d < cut))
+
+
 def overview(db: Session, today: date | None = None) -> dict:
     today = today or date.today()
     pos = position(db)
@@ -887,6 +915,10 @@ def overview(db: Session, today: date | None = None) -> dict:
     def cf_spark(field):
         pts = [row[field] for row in cf if row["txn_count"] > 0]
         return pts if len(pts) >= 2 else None
+
+    ls, le = month_bounds(last_m["month"])
+    same_upto = min(ls + timedelta(days=today.day - 1), le)
+    last_same = sum(t.amount for t in counted_transactions(db, ls, same_upto) if t.txn_type == "expense")
 
     kpis = {
         "net_worth": {
@@ -918,7 +950,9 @@ def overview(db: Session, today: date | None = None) -> dict:
         },
         "monthly_expenses": {
             "value": this_m["expenses"],
-            "comparison": change(this_m["expenses"], last_m["expenses"]) if has_last else None,
+            # v29.16: month to date against the same days of last month
+            "comparison": change(this_m["expenses"], last_same) if has_last else None,
+            "compare_label": f"vs 1–{same_upto.day} {same_upto.strftime('%b')}",
             "spark": cf_spark("expenses"),
             "lower_is_better": True,
             "period": "month_to_date",
@@ -940,6 +974,8 @@ def overview(db: Session, today: date | None = None) -> dict:
         "sip_commitments": sips["monthly_total"] if sips["count"] else None,
         "sip_count": sips["count"],
         "receivables": pos["receivables"],
+        # v29.16: friends' EMI shares more than 60 days late (still in receivables)
+        "receivables_overdue": _overdue_receivables(db, today),
         "loan_outstanding": pos["loan_outstanding"],
         "emergency_fund": pos["emergency_fund"],
     }

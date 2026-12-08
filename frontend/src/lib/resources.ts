@@ -112,11 +112,10 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "category", label: "Category", type: "select", category: { kindField: "txn_type" } },
           {
             name: "scope",
-            label: "Expense scope",
+            label: "Whose spend",
             type: "select",
             options: [
-              { value: "personal", label: "Personal" },
-              { value: "shared", label: "Shared / household" },
+              { value: "personal", label: "My spending" },
               { value: "for_person", label: "Paid for someone else (they owe me)" },
             ],
             default: "personal",
@@ -515,17 +514,6 @@ export const RESOURCES: Record<string, Resource> = {
         title: "Budget",
         fields: [
           { name: "category", label: "Expense category", type: "select", category: { kind: "expense" }, required: true },
-          {
-            name: "scope",
-            label: "Applies to",
-            type: "select",
-            options: [
-              { value: "all", label: "All expenses" },
-              { value: "personal", label: "Personal only" },
-              { value: "shared", label: "Shared only" },
-            ],
-            default: "all",
-          },
           { name: "monthly_amount", label: "Monthly budget (₹)", type: "money", required: true },
           { name: "active", label: "Running (untick = stopped)", type: "checkbox", default: true },
           { name: "notes", label: "Notes", type: "textarea", wide: true },

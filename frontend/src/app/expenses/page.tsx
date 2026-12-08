@@ -15,11 +15,11 @@ import { fmtDate, fmtMonth, inr, inrCompact, pct } from "@/lib/format";
 import { MonthPicker, useGlobalMonth } from "@/lib/month";
 
 type Exp = {
-  month: string; previous_month: string; total: number; previous_total: number; change_pct: number | null; count: number;
+  month: string; previous_month: string; total: number; previous_total: number; change_pct: number | null; previous_same_period?: number; compare_label?: string; partial_month?: boolean; count: number;
   income: number; pct_of_income: number | null; per_day: number | null; projected: number | null; days_gone: number; days_in_month: number;
   categories: { category: string; amount: number; previous: number; change: number }[];
   cumulative: { day: number; this_month: number | null; last_month: number | null }[];
-  by_method: { label: string; amount: number }[]; by_payee: { label: string; amount: number }[]; by_scope: { label: string; amount: number }[];
+  by_method: { label: string; amount: number }[]; by_payee: { label: string; amount: number }[];
   trend: Record<string, string | number>[]; trend_series: string[];
   funded_by_others: { total: number; people: { name: string; amount: number }[] };
   biggest: { id: number; date: string; description: string; category: string | null; amount: number; how: string }[];
@@ -74,7 +74,7 @@ export default function ExpensesPage() {
               ) : (
                 <>
                   You spent <b>{inr(data.total)}</b> across {data.count} spends
-                  {data.change_pct != null ? <>, <b className={up ? "neg" : "pos"}>{pct(Math.abs(data.change_pct), 0)} {up ? "more" : "less"}</b> than {fmtMonth(data.previous_month, true)}</> : null}
+                  {data.change_pct != null ? <>, <b className={up ? "neg" : "pos"}>{pct(Math.abs(data.change_pct), 0)} {up ? "more" : "less"}</b> than {data.partial_month ? `the same days last month (${data.compare_label})` : fmtMonth(data.previous_month, true)}</> : null}
                   {top ? <>. Most went on <b>{top.category}</b> ({inr(top.amount)})</> : null}
 .
                 </>
@@ -88,7 +88,7 @@ export default function ExpensesPage() {
           />
 
           <div className="grid g-4 section">
-            <StatTile icon={Wallet} tone="ochre" label="Spent this month" value={inr(data.total)} sub={data.previous_total ? `${inr(data.previous_total)} last month` : "No spends last month"} badge={data.change_pct != null ? <StatusBadge label={`${up ? "▲" : "▼"} ${pct(Math.abs(data.change_pct), 0)}`} tone={up ? "negative" : "positive"} /> : undefined} />
+            <StatTile icon={Wallet} tone="ochre" label="Spent this month" value={inr(data.total)} sub={data.partial_month && data.previous_same_period != null ? `${inr(data.previous_same_period)} in ${data.compare_label} · ${inr(data.previous_total)} all last month` : data.previous_total ? `${inr(data.previous_total)} last month` : "No spends last month"} badge={data.change_pct != null ? <StatusBadge label={`${up ? "▲" : "▼"} ${pct(Math.abs(data.change_pct), 0)}`} tone={up ? "negative" : "positive"} /> : undefined} />
             <StatTile icon={CalendarRange} tone="slate" label="Average a day" value={inr(data.per_day)} sub={`${data.days_gone} of ${data.days_in_month} days`} meter={{ value: (100 * data.days_gone) / data.days_in_month, label: "Month gone", tone: "slate" }} />
             <StatTile icon={Gauge} tone={data.pct_of_income != null && data.pct_of_income > 70 ? "neg" : "teal"} label="Share of income" value={pct(data.pct_of_income, 0)} sub={data.income ? `of ${inr(data.income)} in` : "Add this month's salary"} meter={data.pct_of_income != null ? { value: Math.min(100, data.pct_of_income), label: "Share of income", markers: [50] } : undefined} />
             <StatTile icon={plan && plan.left < 0 ? TrendingDown : TrendingUp} tone={plan && plan.left < 0 ? "neg" : "olive"} label="Left this month" value={inr(plan?.left)} sub={plan ? (plan.still_due ? `after ${inr(plan.still_due)} still due for commitments` : "All commitments paid") : "…"} />
@@ -125,9 +125,6 @@ export default function ExpensesPage() {
                 </ChartCard>
                 <ChartCard title="How you paid" subtitle="UPI, cards, cash, and spends paid with someone else's money">
                   <SegmentBar parts={data.by_method.map((m, i) => ({ label: m.label, value: m.amount, color: m.label.startsWith("Paid by") ? SERIES[4] : m.label === "Not set" ? OTHER : SERIES[(i + 2) % SERIES.length] }))} />
-                  <div style={{ marginTop: 14 }}>
-                    <SegmentBar parts={data.by_scope.map((m, i) => ({ label: m.label, value: m.amount, color: i ? SERIES[5] : SERIES[0] }))} />
-                  </div>
                   {data.funded_by_others.people.length > 0 && (
                     <p className="small" style={{ marginBottom: 0 }}>
                       <HandCoins size={13} style={{ verticalAlign: -2 }} /> Paid with others&apos; money: {data.funded_by_others.people.map((p) => `${p.name} ${inr(p.amount)}`).join(", ")}. It&apos;s added to what you owe them on <Link href="/people">People</Link>.

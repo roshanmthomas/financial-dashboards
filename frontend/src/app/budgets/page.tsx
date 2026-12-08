@@ -165,7 +165,7 @@ export default function GoalsBudgetsPage() {
             loading={b.loading}
             empty={<EmptyState title="No budgets set" description="Add a monthly budget for any expense category." compact action={<button className="btn sm" onClick={() => bEd.create()}>Add budget</button>} />}
             columns={[
-              { key: "category", header: "Category", render: (r) => <div><div className="cell-main">{r.category}</div><div className="cell-sub">{r.scope === "all" ? "All expenses" : r.scope === "shared" ? "Shared only" : "Personal only"}</div></div> },
+              { key: "category", header: "Category", render: (r) => <div><div className="cell-main">{r.category}</div></div> },
               { key: "budget", header: "Budget", align: "right", render: (r) => inr(r.budget) },
               { key: "actual", header: "Spent", align: "right", render: (r) => inr(r.actual) },
               { key: "remaining", header: "Remaining", align: "right", render: (r) => <CurrencyDisplay value={r.remaining} colored /> },

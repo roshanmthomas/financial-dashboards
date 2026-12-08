@@ -35,6 +35,18 @@ export default function LoansPage() {
   const totalPrin = active.reduce((s, l) => s + l.principal, 0);
   const rawFor = (id: number) => (raw.data ?? []).find((r) => r.id === id);
   const interestPaid = (loans.data ?? []).reduce((s, l) => s + l.interest_paid, 0);
+  // v29.16: interest from each loan's own schedule, so the true cost shows without marking every EMI
+  const estLoans = (loans.data ?? []).filter((l) => l.interest_estimate);
+  const interestEst = estLoans.reduce((s, l) => s + (l.interest_estimate?.interest_to_date ?? 0), 0);
+  const interestLeft = estLoans.reduce((s, l) => s + (l.status === "active" ? l.interest_estimate?.interest_left ?? 0 : 0), 0);
+  const linkRecorded = async (l: LoanRow, r: { due_date: string; transaction_id: number }) => {
+    try {
+      await mutate(`/api/loans/${l.id}/link-payment`, "POST", { due_date: r.due_date, transaction_id: r.transaction_id });
+      toast("Linked: outstanding principal updated");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
   const friends = active.filter((l) => l.friend);
   const friendLeft = friends.reduce((s, l) => s + (l.friend?.remaining ?? 0), 0);
   const friendMonthly = friends.reduce((s, l) => s + (l.friend?.monthly_share ?? 0), 0);
@@ -107,7 +119,11 @@ export default function LoansPage() {
         />
         <StatTile icon={CalendarRange} tone="ochre" label="Monthly EMIs" value={inr(totalEmi)} sub={friendMonthly ? `${inr(friendMonthly)} of it is repaid by friends` : "Across active loans"} />
         <StatTile icon={PiggyBank} tone="teal" label="Principal repaid" value={inr(totalPrin - totalOut)} sub={totalPrin ? `of ${inr(totalPrin)} borrowed` : undefined} meter={totalPrin ? { value: repaidPct, label: "Principal repaid" } : undefined} />
-        <StatTile icon={BadgePercent} tone="neg" label="Interest paid (recorded)" value={inr(interestPaid)} sub="From EMI payments you marked paid" />
+        {interestEst > interestPaid ? (
+          <StatTile icon={BadgePercent} tone="neg" label="Interest paid so far" value={inr(interestEst)} sub={`Estimated from each loan's schedule · ${inr(interestLeft)} still to pay`} />
+        ) : (
+          <StatTile icon={BadgePercent} tone="neg" label="Interest paid (recorded)" value={inr(interestPaid)} sub="From EMI payments you marked paid" />
+        )}
         <StatTile
           icon={HandCoins}
           tone="olive"
@@ -219,7 +235,25 @@ export default function LoansPage() {
               <StatLine label="Next due" value={l.next_due_date ? fmtDate(l.next_due_date) : "—"} />
               <StatLine label="EMIs left" value={l.remaining_months != null && l.tenure_months ? `${l.remaining_months} of ${l.tenure_months}` : "—"} sub={l.end_date ? `ends ${fmtDate(l.end_date, true)} ${l.end_date.slice(0, 4)}` : !l.start_date ? "add months left" : undefined} />
               <StatLine label="Payments recorded" value={`${l.payments_count} · ${inr(l.total_paid)}`} />
+              {l.interest_estimate && (
+                <StatLine label="Interest, whole loan" value={inr(l.interest_estimate.interest_total)} sub={`${inr(l.interest_estimate.interest_left)} still to pay · estimate`} />
+              )}
             </div>
+            {!!l.recorded_emis?.length && (
+              <div className="friend-box mt-1">
+                <div className="small">
+                  <strong>Already recorded:</strong> {l.recorded_emis.map((r) => `${fmtDate(r.due_date, true)} EMI (paid ${fmtDate(r.paid_on, true)})`).join(", ")}.
+                  {" "}Link {l.recorded_emis.length > 1 ? "them" : "it"} so outstanding principal goes down; nothing is recorded twice.
+                </div>
+                <div className="flex mt-1" style={{ gap: 6, flexWrap: "wrap" }}>
+                  {l.recorded_emis.map((r) => (
+                    <button key={r.due_date} className="btn sm" onClick={() => linkRecorded(l, r)}>
+                      <Check size={13} /> Link {fmtDate(r.due_date, true)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {l.friend && (
               <div className="friend-box mt-1">
                 <div className="flex between">

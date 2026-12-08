@@ -30,14 +30,18 @@ export function daysLabel(o: Obligation) {
 }
 
 export async function toggleObligationPaid(o: Obligation) {
+  // v29.16: a payment matched to a recorded row is undone with "not this payment".
+  const status = o.matched ? "not_matched" : o.status === "paid" ? "unpaid" : "paid";
   await mutate("/api/obligations/mark", "POST", {
     source: o.source,
     source_id: o.source_id,
     due_date: o.due_date,
-    status: o.status === "paid" ? "unpaid" : "paid",
+    status,
   });
-  toast(o.status === "paid" ? "Marked as unpaid" : "Marked as paid");
+  toast(o.matched ? "Not matched: this payment is still due" : o.status === "paid" ? "Marked as unpaid" : "Marked as paid");
 }
+
+const undoLabel = (o: Obligation) => (o.matched ? "Not this payment" : "Undo");
 
 /** Skip one SIP instalment: it is then neither invested nor still due this month. */
 export async function skipSipInstalment(o: Obligation) {
@@ -115,6 +119,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       render: (o) => (
         <div className="flex wrap" style={{ gap: 4 }}>
           <StatusBadge status={o.status} />
+          {o.matched && <StatusBadge label="Matched" tone="positive" />}
           {o.estimated && <StatusBadge label="Estimated" tone="warning" />}
           {!o.confirmed && <StatusBadge label="Unconfirmed" tone="" />}
         </div>
@@ -130,7 +135,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
             <button className="btn sm tone-skip" title="I didn't invest this month" onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
           )}
           <button className="btn sm" onClick={() => markPaid(o)}>
-            {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
+            {o.status === "paid" ? <><Undo2 size={13} /> {undoLabel(o)}</> : <><Check size={13} /> Mark paid</>}
           </button>
         </div>
       ),
@@ -160,7 +165,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
           <div className="txn-amt" style={{ textAlign: "right" }}>
             <div className="num" style={{ fontWeight: 600 }}>{inr(o.amount)}</div>
             <button className="link-btn small" onClick={() => markPaid(o)}>
-              {o.status === "paid" ? "Undo" : "Mark paid"}
+              {o.status === "paid" ? undoLabel(o) : "Mark paid"}
             </button>
             {o.source === "sip" && o.status !== "paid" && (
               <button className="link-btn small skip-pill" style={{ marginLeft: 8 }} onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>

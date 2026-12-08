@@ -161,9 +161,9 @@ export default function OverviewPage() {
       {/* Monthly flow KPIs */}
       <div className="grid g-4 section">
         <KPICard title="Monthly Income" icon={ArrowDownCircle} tone="teal" accent="teal" value={k?.monthly_income.value} comparison={k?.monthly_income.comparison} spark={k?.monthly_income.spark} loading={loading} note={k?.monthly_income.comparison ? `${mtd} vs last month` : mtd} />
-        <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" accent="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} vs last month` : mtd} />
+        <KPICard title="Monthly Expenses" icon={ArrowUpCircle} tone="gold" accent="gold" value={k?.monthly_expenses.value} comparison={k?.monthly_expenses.comparison} lowerIsBetter spark={k?.monthly_expenses.spark} loading={loading} note={k?.monthly_expenses.comparison ? `${mtd} ${k.monthly_expenses.compare_label ?? "vs last month"}` : mtd} />
         <KPICard title="Left this month" icon={PiggyBank} tone="navy" accent="navy" value={s?.left_this_month ?? s?.monthly_savings} loading={loading} note={s?.still_due ? <>After {inr(s.still_due)} of SIPs, EMIs and bills still due · <Link href="/money-flow">see</Link></> : "Income − spends − SIPs, RDs, EMIs, premiums"} />
-        <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Last month ${pct(s!.last_month_savings_rate)}` : "Share of income kept"} />
+        <KPICard title="Savings Rate" icon={Percent} tone="plum" accent="plum" value={s?.savings_rate} valueText={pct(s?.savings_rate)} loading={loading} note={isNum(s?.last_month_savings_rate) ? `Invested + loan principal + kept · last month ${pct(s!.last_month_savings_rate)}` : "Invested + loan principal + kept in the bank"} />
       </div>
 
       {/* v29.9: every rupee */}
@@ -172,7 +172,7 @@ export default function OverviewPage() {
       {/* B. Secondary KPIs */}
       <div className="grid g-5 section">
         <MiniKPI icon={CalendarClock} label="Monthly SIP commitments" value={s?.sip_commitments != null ? inr(s.sip_commitments) : "—"} sub={s?.sip_count ? `${s.sip_count} active SIP${s.sip_count > 1 ? "s" : ""}` : "No active SIPs"} />
-        <MiniKPI icon={HandCoins} label="Total receivables" value={inr(s?.receivables)} sub="Owed to you, net of settlements" />
+        <MiniKPI icon={HandCoins} label="Total receivables" value={inr(s?.receivables)} sub={s?.receivables_overdue ? <span style={{ color: "var(--negative)" }}>{inr(s.receivables_overdue)} over 60 days late</span> : "Owed to you, net of settlements"} />
         <MiniKPI icon={Banknote} label="Outstanding loans" value={inr(s?.loan_outstanding)} sub="Principal outstanding" />
         <MiniKPI
           icon={Landmark}

@@ -1,5 +1,18 @@
 # Changelog
 
+## 29.16.0 · 2026-12-08 · Numbers agree on every page
+
+- **Payments you already recorded count as paid everywhere.** An EMI, SIP, RD, premium or bill added by hand, from a statement or from Gmail is matched to its instalment (same type, amount within 2%, in the due month or within a week). Upcoming obligations shows it as **Matched** with a "Not this payment" button; Overview, Leaks, Safe to spend and Loans no longer call it overdue.
+- **Loans → Link**: an EMI that was recorded but not marked paid on the loan can be linked in one tap, so outstanding principal goes down without a second transaction.
+- **Interest from the loan's own schedule**: Loans shows interest paid so far, still to pay and for the whole loan, without marking every EMI. Hand-recorded EMIs are split into interest and principal (estimate) in Money flow and Needs/wants/savings.
+- **One "saved" figure**: saved = invested + loan principal repaid + what stayed in the bank. Money that left the bank with no record is no longer counted as saved. Overview savings rate, Transactions, Reports, Where Money Went, Plan and Forecast all use it.
+- **Fair comparisons mid-month**: spending is compared with the same days of last month (Overview, Expenses, Transactions).
+- **Upcoming obligations** uses spendable accounts only (the emergency fund is left out) when it says whether your balance covers the next 30 days. Its footnote now matches how SIPs work since 29.13.
+- **Leaks** separates bills and EMIs (late fees, interest) from missed SIPs and RDs (missed saving).
+- **Overview → Total receivables** shows how much of it is more than 60 days late.
+- **Transactions** opens on this month, so the tiles match the story above them.
+- **Shared expenses removed**: the Quick add tick box, the Personal/Shared split on the Overview chart, Expenses, Transactions, Budgets and Reports are gone. Rows marked shared before are kept and count as ordinary expenses; budgets count every spend in their category.
+
 ## 29.15.0 · 2026-12-08 · Credit cards follow their billing cycle
 
 - **Card spends count in the month their bill is due**, using each card's statement day and due day (statement 25th, due 13th: a spend on 8 Dec counts in January, one on 27 Dec in February). This applies to Left this month, Expenses, Money flow and reports. It is on by default and can be switched off on Month-end close → Salary. Cards without a statement day count on the day of the spend.

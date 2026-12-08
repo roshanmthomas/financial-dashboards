@@ -20,7 +20,7 @@ export default function PlanPage() {
   const complete = (cf.data ?? []).slice(0, -1).filter((m) => m.txn_count > 0);
   const avgIncome = complete.length ? complete.reduce((s, m) => s + m.income, 0) / complete.length : null;
   const avgExp = complete.length ? complete.reduce((s, m) => s + m.expenses, 0) / complete.length : null;
-  const capacity = complete.length ? complete.reduce((s, m) => s + m.savings + m.investment, 0) / complete.length : null;
+  const capacity = complete.length ? complete.reduce((s, m) => s + m.savings, 0) / complete.length : null;
   const emis = (loans.data ?? []).filter((l) => l.status === "active").reduce((s, l) => s + l.emi_amount, 0);
 
   const rows = useMemo(() => {

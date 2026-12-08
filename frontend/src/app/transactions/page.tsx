@@ -63,6 +63,7 @@ export default function TransactionsPage() {
 function CashStory() {
   const cf = useApi<CashflowMonth[]>("/api/analytics/cashflow?months=12");
   const ms = useApi<MonthSummary>(`/api/analytics/month-summary?month=${monthKey()}`);
+  const ex = useApi<{ partial_month?: boolean; previous_same_period?: number; compare_label?: string }>(`/api/money/expenses?month=${monthKey()}`);
   const now = (cf.data ?? []).find((r) => r.month === monthKey());
   const prev = (cf.data ?? []).find((r) => r.month === shiftMonth(monthKey(), -1));
   const top = [...(ms.data?.categories ?? [])].sort((a, b) => b.amount - a.amount)[0];
@@ -70,7 +71,9 @@ function CashStory() {
   const avgSpend = months.length ? months.reduce((s, r) => s + r.expenses, 0) / months.length : null;
   if (!now || !now.txn_count)
     return <Insight loading={cf.loading && !cf.data} headline={cf.data ? <>Nothing recorded for {fmtMonth(monthKey(), true)} yet. Add this month&apos;s salary and spends to see where your money goes.</> : null} tone="ink" />;
-  const diff = prev ? now.expenses - prev.expenses : null;
+  // v29.16: compare with the same days of last month, not all of it
+  const same = ex.data?.partial_month ? ex.data.previous_same_period ?? null : prev?.expenses ?? null;
+  const diff = same != null && same > 0 ? now.expenses - same : null;
   return (
     <Insight
       icon={Receipt}
@@ -79,9 +82,10 @@ function CashStory() {
       headline={
         <>
           You have spent <b>{inr(now.expenses)}</b> this month
-          {diff != null && prev!.expenses > 0 ? (
+          {diff != null ? (
             <>
-              , <b className={diff <= 0 ? "pos" : "neg"}>{inr(Math.abs(diff))} {diff <= 0 ? "less" : "more"}</b> than all of {fmtMonth(prev!.month, true).split(" ")[0]}
+              , <b className={diff <= 0 ? "pos" : "neg"}>{inr(Math.abs(diff))} {diff <= 0 ? "less" : "more"}</b> than{" "}
+              {ex.data?.partial_month ? `the same days last month (${ex.data.compare_label})` : `all of ${fmtMonth(prev!.month, true).split(" ")[0]}`}
             </>
           ) : null}
           {top && now.expenses > 0 ? (
@@ -101,7 +105,7 @@ function CashStory() {
       }
       facts={[
         now.income > 0 && { label: "Income", value: inr(now.income), tone: "pos" },
-        { label: "Saved", value: inr(now.savings), tone: now.savings >= 0 ? "pos" : "neg" },
+        { label: "Saved so far", value: inr(now.savings), tone: now.savings >= 0 ? "pos" : "neg" },
         now.savings_rate != null && { label: "Savings rate", value: pct(now.savings_rate, 0) },
         avgSpend != null && { label: `Avg monthly spend (${months.length} mo)`, value: inr(avgSpend) },
       ]}
@@ -115,12 +119,15 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [category, setCategory] = useState("");
-  const [scope, setScope] = useState("");
   const [account, setAccount] = useState("");
-  const [range, setRange] = useState<DateRange>({ from: "", to: "" });
+  // v29.16: tiles and list start on this month, like the story above them ("All" shows everything)
+  const [range, setRange] = useState<DateRange>(() => {
+    const n = new Date();
+    return { from: `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-01`, to: "" };
+  });
   const phone = useIsPhone();
   const [showFilters, setShowFilters] = useState(false);
-  const activeFilters = [type, category, scope, account, range.from, range.to].filter(Boolean).length;
+  const activeFilters = [type, category, account, range.from, range.to].filter(Boolean).length;
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("q");
@@ -134,7 +141,6 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
     return (data ?? []).filter((t) => {
       if (type && t.txn_type !== type) return false;
       if (category && t.category !== category) return false;
-      if (scope && t.scope !== scope) return false;
       if (account && String(t.account_id) !== account && String(t.to_account_id) !== account) return false;
       const d = String(t.txn_date);
       if (range.from && d < range.from) return false;
@@ -142,7 +148,7 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
       if (needle && !`${t.description} ${t.payee ?? ""} ${t.category ?? ""} ${t.reference ?? ""} ${t.notes ?? ""} ${t.amount}`.toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [data, q, type, category, scope, account, range]);
+  }, [data, q, type, category, account, range]);
 
   const totals = useMemo(() => {
     const live = rows.filter((t) => t.status !== "reversed" && !t.deducted_at_source);
@@ -163,9 +169,9 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
       render: (t) => (
         <div>
           <div className="cell-main">{String(t.description)}</div>
-          {!!(t.deducted_at_source || t.scope === "shared" || t.reference) && (
+          {!!(t.deducted_at_source || t.reference) && (
             <div className="cell-sub">
-              {[t.scope === "shared" && t.txn_type === "expense" ? "Shared" : null, t.deducted_at_source ? "Deducted at source" : null, t.reference ? `Ref ${t.reference}` : null]
+              {[t.deducted_at_source ? "Deducted at source" : null, t.reference ? `Ref ${t.reference}` : null]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
@@ -271,11 +277,6 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
               <option key={c}>{c}</option>
             ))}
           </select>
-          <select className="select" value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Scope">
-            <option value="">Personal &amp; shared</option>
-            <option value="personal">Personal</option>
-            <option value="shared">Shared</option>
-          </select>
           <select className="select" value={account} onChange={(e) => setAccount(e.target.value)} aria-label="Account">
             <option value="">All accounts</option>
             {Array.from(accounts.entries()).map(([id, n]) => (
@@ -329,19 +330,19 @@ function CashFlow() {
           <strong key={month} className="serif month-flip" style={{ fontSize: 17, minWidth: 140, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
           <button className="btn sm" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
         </div>
-        <span className="muted small">Savings = income − expenses − investment contributions − loan payments</span>
+        <span className="muted small">Saved = invested + loan principal repaid + what stayed in the bank (money that left with no record is not counted)</span>
       </div>
       <div className="grid g-5">
         <StatTile icon={ArrowDownCircle} tone="teal" label="Income" value={<span className="pos">{inr(m?.income)}</span>} />
-        <StatTile icon={ArrowUpCircle} tone="ochre" label="Expenses" value={inr(m?.expenses)} sub={m ? `Personal ${inr(m.expense_personal)} · Shared ${inr(m.expense_shared)}` : undefined} />
+        <StatTile icon={ArrowUpCircle} tone="ochre" label="Expenses" value={inr(m?.expenses)} />
         <StatTile icon={TrendingUp} tone="olive" label="Investments" value={inr(m?.investment)} />
         <StatTile icon={Landmark} tone="slate" label="Loan payments" value={inr(m?.loan_payment)} />
         <StatTile
           icon={PiggyBank}
           tone={(m?.savings ?? 0) < 0 ? "neg" : "teal"}
-          label="Savings"
+          label="Saved"
           value={<CurrencyDisplay value={m?.savings} colored />}
-          sub="What is left after all of the above"
+          sub={m?.unexplained_out ? `Not counting ${inr(m.unexplained_out)} that left with no record` : "Invested + principal + kept in the bank"}
           ring={m?.savings_rate != null ? { value: Math.max(0, m.savings_rate), label: "Savings rate" } : undefined}
         />
       </div>
@@ -381,11 +382,10 @@ function CashFlow() {
           columns={[
             { key: "month", header: "Month", render: (r) => fmtMonth(r.month, true) },
             { key: "income", header: "Income", align: "right", render: (r) => inr(r.income) },
-            { key: "expense_personal", header: "Personal", align: "right", render: (r) => inr(r.expense_personal) },
-            { key: "expense_shared", header: "Shared", align: "right", render: (r) => inr(r.expense_shared) },
+            { key: "expenses", header: "Expenses", align: "right", render: (r) => inr(r.expenses) },
             { key: "investment", header: "Invested", align: "right", render: (r) => inr(r.investment) },
             { key: "loan_payment", header: "Loans", align: "right", render: (r) => inr(r.loan_payment) },
-            { key: "savings", header: "Savings", align: "right", render: (r) => <CurrencyDisplay value={r.savings} colored /> },
+            { key: "savings", header: "Saved", align: "right", render: (r) => <CurrencyDisplay value={r.savings} colored /> },
             { key: "savings_rate", header: "Rate", align: "right", render: (r) => pct(r.savings_rate) },
           ]}
         />

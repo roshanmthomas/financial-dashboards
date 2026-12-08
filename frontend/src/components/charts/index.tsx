@@ -240,8 +240,7 @@ export function DonutChart({
 /* ---------------------------------------------------------- CashFlowChart */
 const CF_SERIES = [
   { key: "income", label: "Income", color: SERIES[0] },
-  { key: "expense_personal", label: "Personal expenses", color: SERIES[1] },
-  { key: "expense_shared", label: "Shared expenses", color: SERIES[2] },
+  { key: "expenses", label: "Expenses", color: SERIES[1] },
   { key: "investment", label: "Investments", color: SERIES[3] },
   { key: "loan_payment", label: "Loan payments", color: SERIES[4] },
   { key: "savings", label: "Savings", color: INK },
@@ -447,8 +446,7 @@ export function WaterfallChart({ month, loading, height = 260 }: { month?: Cashf
     if (!month || month.txn_count === 0) return [];
     const steps = [
       { label: "Income", delta: month.income, kind: "in" },
-      { label: "Personal", delta: -month.expense_personal, kind: "out" },
-      { label: "Shared", delta: -month.expense_shared, kind: "out" },
+      { label: "Expenses", delta: -month.expenses, kind: "out" },
       { label: "Investments", delta: -month.investment, kind: "inv" },
       { label: "Loans", delta: -month.loan_payment, kind: "out" },
     ];
@@ -458,7 +456,7 @@ export function WaterfallChart({ month, loading, height = 260 }: { month?: Cashf
       run += s.delta;
       return { label: s.label, range: [Math.min(start, run), Math.max(start, run)], signed: s.delta, kind: s.kind };
     });
-    out.push({ label: "Savings", range: [Math.min(0, run), Math.max(0, run)], signed: run, kind: run >= 0 ? "total" : "deficit" });
+    out.push({ label: "Left", range: [Math.min(0, run), Math.max(0, run)], signed: run, kind: run >= 0 ? "total" : "deficit" });
     return out;
   }, [month]);
   const empty = !data.length ? <EmptyState icon={BarChart3} title="No cash flow this month" description="Record transactions for this month to see where income went." compact /> : null;

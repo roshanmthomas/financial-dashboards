@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { AlertTriangle, BadgePercent, Droplets, Landmark, Repeat, ShieldCheck, TrendingUp } from "lucide-react";
+import { AlertTriangle, BadgePercent, Droplets, Landmark, Repeat, ShieldCheck, TrendingUp, CalendarX } from "lucide-react";
 import { Insight, joinList } from "@/components/Insight";
 import { RankBars, SegmentBar, StatTile } from "@/components/visuals";
 import { Alert, ChartCard, EmptyState, LoadingState, PageHeader } from "@/components/ui";
@@ -16,6 +16,7 @@ const ICONS: Record<string, typeof Droplets> = {
   spikes: TrendingUp,
   small: Droplets,
   overdue: AlertTriangle,
+  missed_saving: CalendarX,
   lapsed: ShieldCheck,
 };
 
