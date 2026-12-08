@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, auth, data_io, ledger, money, obligations, quality, statements, sync, tax
+from . import analytics, assistant, auth, data_io, ledger, money, obligations, quality, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
@@ -1128,7 +1128,7 @@ def tax_get(year: int | None = Query(None, ge=2020, le=2100), db: Session = Depe
     return tax.tax_view(db, year_start=year)
 
 
-SETTING_KEYS = {"tax_profile", "salary", "spend_buckets"}
+SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant"}
 
 
 @app.get("/api/settings/{key}")
@@ -1159,9 +1159,34 @@ def setting_put(key: str, value: dict = Body(...), db: Session = Depends(get_db)
     if key == "spend_buckets":
         require(isinstance(value.get("needs", []), list) and isinstance(value.get("wants", []), list),
                 "needs and wants must be lists of category names")
+    if key == "assistant":
+        err = assistant.validate_config(value)
+        require(err is None, err or "")
     money.put_setting(db, key, value)
     db.commit()
     return value
+
+
+# ---------------------------------------------------------------------------
+# Ask Kosh (v29.17): answers from Kosh's own figures; local model by default
+# ---------------------------------------------------------------------------
+@app.get("/api/assistant/status")
+def assistant_status(db: Session = Depends(get_db)):
+    return assistant.status(db)
+
+
+@app.post("/api/assistant/ask")
+def assistant_ask(question: str = Body(..., min_length=1, max_length=2000), history: list[dict] = Body([])):
+    """Streams newline-delimited JSON events: tool steps, then the answer."""
+    from fastapi.responses import StreamingResponse
+
+    def events():
+        with SessionLocal() as db:  # own session: lives as long as the stream
+            for ev in assistant.ask(db, question, history):
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 READ_ONLY_PATHS = {"loan-payments"}  # changed only via /pay and /reverse
