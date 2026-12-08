@@ -13,6 +13,7 @@ import {
   Droplets,
 
   Landmark,
+  Sparkles,
   LayoutDashboard,
   LineChart,
   PieChart,
@@ -33,6 +34,7 @@ export const NAV: NavGroup[] = [
     label: "Overview",
     items: [
       { href: "/", label: "Overview", icon: LayoutDashboard, description: "Your complete financial position at a glance" },
+      { href: "/ask", label: "Ask Kosh", icon: Sparkles, description: "Ask about your money in plain words" },
     ],
   },
   {

@@ -50,6 +50,11 @@ If Tailscale shows a link to **enable HTTPS**, open it, click **Enable**, and ru
 
 From now on, tapping the Kosh icon works on mobile data or any Wi-Fi.
 
+### 5. Optional: Ask Kosh, the private AI assistant
+Double-click `scripts\windows\setup_ai.bat`. It installs Ollama and downloads the
+`qwen3:8b` model (about 5 GB) so Ask Kosh can answer questions about your money,
+running entirely on this laptop. Details: [AI_ASSISTANT.md](AI_ASSISTANT.md).
+
 ## Everyday use
 - **Laptop:** open <http://127.0.0.1:8000>.
 - **Phone:** tap the Kosh icon, then **+** to add an expense.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 29.17.0 · 2026-12-08 · Ask Kosh, a private AI assistant
+
+- **Ask Kosh** (sparkle button at the top, or Overview → Ask Kosh): ask about your money in plain words, such as "How much have I spent this month?" or "Can I afford ₹40,000 in January?". Works on the laptop and the phone.
+- **Private by default**: the AI model runs on the laptop through Ollama (`qwen3:8b`), so questions and figures never leave it. Set up once with `scripts\windows\setup_ai.bat`; see docs/AI_ASSISTANT.md.
+- **No invented numbers**: the model can only call read-only tools that return Kosh's own figures (Expenses, Safe to spend, month plan, Upcoming obligations, cards, loans, people, investments, leaks, history) and a calculator. "Can I afford" is a fixed calculation from your commitments and usual spending. Each answer links the pages it used.
+- **Claude later, if wanted**: Assistant settings can switch to Claude (online, paid) once `ANTHROPIC_API_KEY` is in kosh.env, or turn the assistant off.
+
 ## 29.16.0 · 2026-12-08 · Numbers agree on every page
 
 - **Payments you already recorded count as paid everywhere.** An EMI, SIP, RD, premium or bill added by hand, from a statement or from Gmail is matched to its instalment (same type, amount within 2%, in the due month or within a week). Upcoming obligations shows it as **Matched** with a "Not this payment" button; Overview, Leaks, Safe to spend and Loans no longer call it overdue.
