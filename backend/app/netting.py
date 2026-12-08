@@ -69,7 +69,33 @@ def person_items(db: Session, person: m.Person, year: int, month: int) -> dict:
             if (d.year, d.month) == (year, month):
                 they_owe.append({"source": "loan", "id": row["loan_id"], "name": f"{row['loan_name']} EMI",
                                  "category": "loan", "amount": r2(row["monthly_share"]), "due_date": ds})
-    return {"i_owe": i_owe, "they_owe": they_owe, "loan_remaining": r2(loan_remaining)}
+    # Spends on the user's card for this person count when that card bill is due,
+    # not when the spend was made (the user pays for them with that bill).
+    card_pending = 0.0
+    ym = (year, month)
+    for t, due in card_spends_for(db, person.id):
+        if (due.year, due.month) == ym:
+            they_owe.append({"source": "card_spend", "id": t.id, "name": f"{t.description} (card, bill due {due.strftime('%d %b')})",
+                             "category": "card", "amount": r2(t.amount), "due_date": due.isoformat()})
+        if (due.year, due.month) >= ym:
+            card_pending += t.amount
+    return {"i_owe": i_owe, "they_owe": they_owe, "loan_remaining": r2(loan_remaining),
+            "card_pending": r2(card_pending)}
+
+
+def card_spends_for(db: Session, person_id: int) -> list[tuple]:
+    """Spends paid on the user's credit card for a person, with their bill due date."""
+    from .analytics import card_bill_due
+
+    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
+    out = []
+    for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.scope == "for_person", m.Transaction.person_id == person_id,
+            m.Transaction.card_id.is_not(None), m.Transaction.status != "reversed")):
+        c = cards.get(t.card_id)
+        if c and c.billing_day and c.due_day and not t.account_id:
+            out.append((t, card_bill_due(t.txn_date, c.billing_day, c.due_day)))
+    return out
 
 
 def plan(db: Session, person: m.Person, year: int, month: int, balances: dict[int, dict] | None = None) -> dict:
@@ -81,7 +107,7 @@ def plan(db: Session, person: m.Person, year: int, month: int, balances: dict[in
     t_total = sum(x["amount"] for x in items["they_owe"])
     bal = (balances or {p["id"]: p for p in people_balances(db)}).get(person.id, {"net": 0.0})
     # "Older balance": what they owe apart from this month's items and future loan EMIs.
-    older = max(bal["net"] - items["loan_remaining"], 0.0)
+    older = max(bal["net"] - items["loan_remaining"] - items["card_pending"], 0.0)
     matched = min(i_total, t_total)
     left_i = i_total - matched
     old_off = min(left_i, older)
@@ -162,6 +188,8 @@ def settle(db: Session, person: m.Person, month: str | None, settled_on: date) -
             rows.append(e)
             # The EMI is "paid" by reducing what you owe them, not in cash.
             add("settlement_paid", it["amount"], f"{it['name']} {label} netted against what you owe")
+        elif it["source"] == "card_spend":
+            pass  # already owed since the spend was recorded; it is netted below
         else:
             add("lent", it["amount"], f"{it['name']}: {label} (they owe)")
     other_they = sum(x["amount"] for x in pl["they_owe"] if x["source"] != "loan")

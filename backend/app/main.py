@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.14.0"
+APP_VERSION = "29.15.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -1054,29 +1054,9 @@ def money_buckets(month: str | None = MONTH, db: Session = Depends(get_db)):
 
 @app.get("/api/money/card-spend")
 def money_card_spend(month: str | None = MONTH, db: Session = Depends(get_db)):
-    """Each card's spends this month by category (from card transactions)."""
-    key = month or analytics.month_key(date.today())
-    start, end = analytics.month_bounds(key)
-    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
-    out: dict[int, dict] = {}
-    for t in db.scalars(select(m.Transaction).where(
-            m.Transaction.card_id.is_not(None), m.Transaction.txn_type == "expense",
-            m.Transaction.status != "reversed", m.Transaction.txn_date >= start, m.Transaction.txn_date <= end)):
-        c = cards.get(t.card_id)
-        if c is None:
-            continue
-        row = out.setdefault(c.id, {"card_id": c.id, "card": c.name, "total": 0.0, "count": 0, "categories": {}})
-        row["total"] += t.amount
-        row["count"] += 1
-        cat = t.category or "Uncategorised"
-        row["categories"][cat] = row["categories"].get(cat, 0.0) + t.amount
-    res = []
-    for r in sorted(out.values(), key=lambda r: -r["total"]):
-        r["total"] = analytics.r2(r["total"])
-        r["categories"] = [{"category": k, "amount": analytics.r2(v)}
-                           for k, v in sorted(r["categories"].items(), key=lambda kv: -kv[1])]
-        res.append(r)
-    return {"month": key, "cards": res}
+    """Each card's bill due in the month: spends in its billing cycle, card EMIs
+    and premiums/bills charged to it (future months show what is committed)."""
+    return money.card_bills(db, month)
 
 
 @app.post("/api/import/statement")

@@ -138,6 +138,8 @@ export type CreditSummary = {
       due_day: number | null;
       outstanding: number;
       statement_due: number | null;
+      last_paid?: { amount: number | null; paid_on: string | null; due_date: string } | null;
+      current_due?: { amount: number; due_date: string; basis: "statement" | "cycle_so_far" | "month_so_far" | "estimated" } | null;
       outstanding_as_of: string | null;
       share_of_group_pct: number | null;
     }[];

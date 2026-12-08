@@ -1,5 +1,13 @@
 # Changelog
 
+## 29.15.0 · 2026-12-08 · Credit cards follow their billing cycle
+
+- **Card spends count in the month their bill is due**, using each card's statement day and due day (statement 25th, due 13th: a spend on 8 Dec counts in January, one on 27 Dec in February). This applies to Left this month, Expenses, Money flow and reports. It is on by default and can be switched off on Month-end close → Salary. Cards without a statement day count on the day of the spend.
+- **Spends on your card for someone** go into **Monthly netting** in the month that card bill is due, not the month of the spend. Until then they are kept out of the "older balance" used for netting, and settling does not add them twice.
+- **Card EMIs are fixed monthly commitments** in "Left this month" (group "Card EMIs"). For loans and card EMIs taken for someone, their share for the month is added back ("People repaying EMIs"), so only your own part counts.
+- **What each card was used for** now works by bill: pick the month the bill is due, including future months. It shows that cycle's dates, your spends by category, card EMIs, premiums and bills charged to the card (expected), and what you paid for others.
+- **Card faces show Last paid and Current due**: once a bill is marked paid, it moves to "Last paid", and "Current due" shows the next bill (the statement amount if recorded, otherwise the billing cycle so far).
+
 ## 29.14.0 · 2026-12-08 · Your share of pooled chits in "Left this month"
 
 - For each type of monthly commitment with people (e.g. Chit), Kosh takes what you pay out ("I owe them") minus what others give you towards it ("They owe me"). That is your own share, and it now comes off "Left this month" (Overview, Expenses, Money flow). Example: a ₹16,000 chit, with ₹8,000 + ₹2,000 + ₹2,000 from others, is ₹4,000.

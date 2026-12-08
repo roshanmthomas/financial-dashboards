@@ -365,3 +365,94 @@ def test_own_share_of_pooled_chit_comes_off_left_this_month(client):
     flow = client.get("/api/money/flow").json()
     assert any(u["key"] == "own_share" and u["amount"] == 4000 for u in flow["uses"])
     assert client.get("/api/analytics/overview").json()["secondary"]["left_this_month"] == -4000
+
+
+def _billing_card(client, name="Demo pay card"):
+    g = post(client, "card-groups", {"bank": f"{name} bank", "shared_limit": 200000})
+    return post(client, "credit-cards", {"name": name, "group_id": g["id"], "billing_day": 25, "due_day": 13,
+                                         "outstanding": 0})
+
+
+def test_card_spends_count_in_the_month_their_bill_is_due(client):
+    from app.analytics import card_bill_due
+    assert card_bill_due(date(2026, 12, 8), 25, 13) == date(2027, 1, 13)
+    assert card_bill_due(date(2026, 12, 27), 25, 13) == date(2027, 2, 13)
+    assert card_bill_due(date(2026, 12, 3), 5, 20) == date(2026, 12, 20)  # due after statement, same month
+    card = _billing_card(client)
+    for d, amt in (("2026-12-08", 1200), ("2026-12-27", 800)):
+        post(client, "transactions", {"txn_date": d, "description": "Demo online order", "amount": amt,
+                                      "txn_type": "expense", "category": "Shopping", "card_id": card["id"]})
+    spent = {k: client.get(f"/api/money/plan?month={k}").json()["spent"] for k in ("2026-12", "2027-01", "2027-02")}
+    assert spent == {"2026-12": 0, "2027-01": 1200, "2027-02": 800}
+    assert client.get("/api/money/expenses?month=2027-01").json()["total"] == 1200
+    # Switched off: spends count on the day they were made.
+    client.put("/api/settings/salary", json={"card_spends_when_due": False})
+    assert client.get("/api/money/plan?month=2026-12").json()["spent"] == 2000
+
+
+def test_card_spend_for_someone_is_netted_in_the_bill_month(client):
+    card = _billing_card(client)
+    p = post(client, "people", {"name": "Demo cousin"})
+    post(client, "person-commitments", {"person_id": p["id"], "name": "Chit", "category": "chit", "direction": "i_owe",
+                                        "amount": 4000, "day_of_month": 2, "start_date": "2026-12-01"})
+    post(client, "transactions", {"txn_date": "2026-12-08", "description": "Phone for cousin", "amount": 3000,
+                                  "txn_type": "expense", "category": "Shopping", "card_id": card["id"],
+                                  "scope": "for_person", "person_id": p["id"]})
+    dec = next(x for x in client.get("/api/netting?month=2026-12").json()["people"] if x["person_id"] == p["id"])
+    assert dec["they_owe_total"] == 0 and dec["older_balance"] == 0 and dec["cash_i_pay"] == 4000
+    jan = next(x for x in client.get("/api/netting?month=2027-01").json()["people"] if x["person_id"] == p["id"])
+    assert jan["they_owe_total"] == 3000 and jan["cash_i_pay"] == 1000
+    client.post(f"/api/netting/{p['id']}/settle", json={"month": "2027-01"})
+    bal = next(x for x in client.get("/api/analytics/people").json() if x["id"] == p["id"])
+    assert bal["net"] == 0  # the card spend was netted once, not added again
+
+
+def test_card_emis_are_monthly_commitments_and_friends_shares_come_back(client):
+    card = _billing_card(client)
+    post(client, "loans", {"name": "Demo phone", "principal": 60000, "outstanding_principal": 30000, "emi_amount": 5000,
+                           "tenure_months": 12, "start_date": "2026-10-01", "repayment_mode": "card_emi",
+                           "card_id": card["id"]})
+    friend = post(client, "people", {"name": "Demo friend"})
+    post(client, "loans", {"name": "Demo friend loan", "principal": 24000, "outstanding_principal": 20000,
+                           "emi_amount": 2000, "emi_day": 10, "tenure_months": 12, "start_date": "2026-10-01",
+                           "for_person_id": friend["id"], "friend_from_date": "2026-10-10"})
+    plan = client.get("/api/money/plan?month=2027-01").json()
+    card_rows = [i for i in plan["items"] if i["source"] == "card_emi"]
+    assert len(card_rows) == 1 and card_rows[0]["amount"] == 5000 and card_rows[0]["due_date"] == "2027-01-13"
+    assert plan["still_due"] == 7000 and plan["friends_cover"] == 2000
+    assert plan["left"] == -5000
+
+
+def test_card_bill_for_a_future_month_shows_cycle_spends_and_commitments(client):
+    from app.money import card_cycle_for_bill
+    assert card_cycle_for_bill(25, 13, 2027, 1) == (date(2026, 11, 26), date(2026, 12, 25), date(2027, 1, 13))
+    card = _billing_card(client)
+    post(client, "transactions", {"txn_date": "2026-12-08", "description": "Demo groceries", "amount": 1500,
+                                  "txn_type": "expense", "category": "Groceries", "card_id": card["id"]})
+    post(client, "loans", {"name": "Demo TV", "principal": 36000, "outstanding_principal": 30000, "emi_amount": 3000,
+                           "tenure_months": 12, "start_date": "2026-10-01", "repayment_mode": "card_emi",
+                           "card_id": card["id"]})
+    post(client, "insurance-policies", {"name": "Demo health", "policy_type": "health", "premium_amount": 1200,
+                                        "premium_frequency": "monthly", "next_due_date": "2026-12-20",
+                                        "pay_card_id": card["id"]})
+    bill = client.get("/api/money/card-spend?month=2027-01").json()["cards"][0]
+    assert bill["statement_date"] == "2026-12-25" and bill["due_date"] == "2027-01-13"
+    assert bill["spends"] == 1500 and bill["emi_total"] == 3000 and bill["scheduled_total"] == 1200
+    assert bill["total"] == 5700
+    feb = client.get("/api/money/card-spend?month=2027-02").json()["cards"][0]
+    assert feb["spends"] == 0 and feb["emi_total"] == 3000 and feb["scheduled_total"] == 1200
+
+
+def test_paid_card_bill_moves_to_last_paid_and_current_due_is_next_bill(client):
+    card = _billing_card(client, "Demo status card")
+    client.patch(f"/api/credit-cards/{card['id']}", json={"statement_due": 2500, "outstanding": 2500})
+    row = next(c for g in client.get("/api/analytics/credit").json()["groups"] for c in g["cards"] if c["id"] == card["id"])
+    assert row["current_due"]["amount"] == 2500 and row["current_due"]["basis"] == "statement"
+    due = row["current_due"]["due_date"]
+    bank = _bank(client)
+    r = client.post(f"/api/credit-cards/{card['id']}/bill-paid", json={"due_date": due, "paid_on": date.today().isoformat(),
+                                                                         "amount": 2500, "from_account_id": bank["id"]})
+    assert r.status_code == 200, r.text
+    row = next(c for g in client.get("/api/analytics/credit").json()["groups"] for c in g["cards"] if c["id"] == card["id"])
+    assert row["last_paid"]["amount"] == 2500 and row["last_paid"]["due_date"] == due
+    assert row["current_due"]["due_date"] > due and row["current_due"]["basis"] == "cycle_so_far"

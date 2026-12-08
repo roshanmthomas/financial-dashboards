@@ -199,12 +199,14 @@ function SalaryCard() {
   const [day, setDay] = useState("");
   const [nextMonth, setNextMonth] = useState(false);
   const [fromDay, setFromDay] = useState("25");
+  const [cardWhenDue, setCardWhenDue] = useState(true);
   useEffect(() => {
     if (data) {
       setAmt(data.usual_amount ? String(data.usual_amount) : "");
       setDay(data.salary_day ? String(data.salary_day) : "");
       setNextMonth(!!data.counts_for_next_month);
       setFromDay(data.next_month_from_day ? String(data.next_month_from_day) : "25");
+      setCardWhenDue(data.card_spends_when_due !== false);
     }
   }, [data]);
   const save = async () => {
@@ -214,6 +216,7 @@ function SalaryCard() {
         salary_day: day ? Number(day) : null,
         counts_for_next_month: nextMonth,
         next_month_from_day: nextMonth ? Number(fromDay || 25) : null,
+        card_spends_when_due: cardWhenDue,
       });
       toast("Salary details saved");
     } catch (e) {
@@ -238,6 +241,12 @@ function SalaryCard() {
           <strong>Salary paid at month-end is for next month.</strong> A salary credited on or after day{" "}
           <input className="input" type="number" min={1} max={31} value={fromDay} onChange={(e) => setFromDay(e.target.value)} style={{ width: 64, height: 28, display: "inline-block", padding: "0 6px" }} aria-label="From day" disabled={!nextMonth} />{" "}
           counts as the next month&apos;s income (e.g. 28 Dec pays for January). Your bank balance still moves on the day it arrives.
+        </span>
+      </label>
+      <label className="check" style={{ marginTop: 10 }}>
+        <input type="checkbox" checked={cardWhenDue} onChange={(e) => setCardWhenDue(e.target.checked)} />
+        <span>
+          <strong>Card spends count in the month their bill is due.</strong> Uses each card&apos;s statement day and due day (e.g. a spend on 8 Dec on a card with statement on the 25th and due on the 13th counts in January). Cards without a statement day count on the day of the spend.
         </span>
       </label>
       <div className="flex" style={{ marginTop: 10, gap: 8 }}>
