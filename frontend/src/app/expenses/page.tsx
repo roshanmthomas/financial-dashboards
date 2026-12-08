@@ -26,7 +26,7 @@ type Exp = {
 };
 type Plan = {
   month: string; income: number; expected_salary: number | null; spent: number; invested: number; emis: number; repaid_people: number;
-  commitments_total: number; commitments_paid: number; still_due: number; left: number; left_if_salary: number | null;
+  commitments_total: number; commitments_paid: number; still_due: number; own_share?: number; left: number; left_if_salary: number | null;
   groups: { group: string; total: number; paid: number; due: number; count: number }[];
   items: { source: string; group: string; description: string; due_date: string; amount: number; paid: boolean; overdue: boolean }[];
 };
@@ -199,6 +199,7 @@ function MonthBalance({ plan }: { plan: Plan }) {
           <div className="flex between"><span>EMIs paid</span><b className="num">− {inr(plan.emis)}</b></div>
           {plan.repaid_people > 0 && <div className="flex between"><span>Repaid to people</span><b className="num">− {inr(plan.repaid_people)}</b></div>}
           <div className="flex between"><span>Commitments still due</span><b className="num neg">− {inr(plan.still_due)}</b></div>
+          {!!plan.own_share && <div className="flex between"><span>Your share of chits</span><b className="num neg">− {inr(plan.own_share)}</b></div>}
           <div className="flex between total"><span>Left this month</span><b className="num">{inr(plan.left)}</b></div>
         </div>
       </div>

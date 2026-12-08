@@ -347,3 +347,21 @@ def test_data_quality_flags_missed_payments_and_settled_plans(client):
     checks = client.get("/api/analytics/quality").json()
     rows = checks if isinstance(checks, list) else checks["checks"]
     assert any(c["area"] == "Payments" and "Demo missed SIP" in c["detail"] for c in rows)
+
+
+def test_own_share_of_pooled_chit_comes_off_left_this_month(client):
+    today = date.today()
+    first = today.replace(day=1).isoformat()
+    names = ["Demo chit holder", "Demo parent", "Demo sister", "Demo aunt"]
+    ids = [post(client, "people", {"name": n})["id"] for n in names]
+    post(client, "person-commitments", {"person_id": ids[0], "name": "Chit", "category": "chit", "direction": "i_owe",
+                                        "amount": 16000, "day_of_month": 5, "start_date": first})
+    for pid, amt in zip(ids[1:], (8000, 2000, 2000)):
+        post(client, "person-commitments", {"person_id": pid, "name": "Chit", "category": "chit",
+                                            "direction": "they_owe", "amount": amt, "day_of_month": 5, "start_date": first})
+    plan = client.get("/api/money/plan").json()
+    assert plan["own_share"] == 4000 and plan["left"] == -4000
+    assert any(i["description"] == "Your share of Chit" and i["amount"] == 4000 for i in plan["items"])
+    flow = client.get("/api/money/flow").json()
+    assert any(u["key"] == "own_share" and u["amount"] == 4000 for u in flow["uses"])
+    assert client.get("/api/analytics/overview").json()["secondary"]["left_this_month"] == -4000

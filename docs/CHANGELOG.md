@@ -1,5 +1,10 @@
 # Changelog
 
+## 29.14.0 · 2026-12-08 · Your share of pooled chits in "Left this month"
+
+- For each type of monthly commitment with people (e.g. Chit), Kosh takes what you pay out ("I owe them") minus what others give you towards it ("They owe me"). That is your own share, and it now comes off "Left this month" (Overview, Expenses, Money flow). Example: a ₹16,000 chit, with ₹8,000 + ₹2,000 + ₹2,000 from others, is ₹4,000.
+- It shows as "Your share of Chit" under a "Chits & shared" group, marked paid once everyone you pay for it is settled in Monthly netting for that month.
+
 ## 29.13.0 · 2026-12-08 · Clearer buttons, month-end salary, more data checks
 
 - **Buttons stand out**: plain buttons inside pages get a tinted teal fill, a firmer border, a teal icon, a small lift on hover and a soft entrance. Row controls are colour-coded: Skip (ochre), Pause (slate), Stop / Close card (rose), Resume / Restart / Reopen (teal). Edit and delete icons sit in visible chips (delete turns rose on hover). Phone-card links ("Mark paid", "Skip") are pills. The Insurance page keeps its look.
