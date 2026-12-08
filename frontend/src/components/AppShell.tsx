@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeftRight, Bell, CalendarClock, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Plus, Search, Settings } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Plus, Search, Settings, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useApi } from "@/lib/api";
 import { fmtDate, inr } from "@/lib/format";
@@ -296,6 +296,9 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
         <button className="btn primary sm header-add" onClick={openQuickAdd}>
           <Plus size={15} /> Quick add
         </button>
+        <Link href="/ask" className="icon-btn ask-btn" aria-label="Ask Kosh" title="Ask Kosh">
+          <Sparkles size={17} />
+        </Link>
         <Notifications />
         <Link href="/data" className="icon-btn hide-mobile" aria-label="Data and settings" title="Data & settings">
           <Settings size={17} />

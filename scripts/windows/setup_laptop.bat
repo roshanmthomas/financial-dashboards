@@ -71,4 +71,5 @@ tasklist /fi "imagename eq uvicorn.exe" | find /i "uvicorn.exe" >nul || start ""
 echo.
 echo All set. On this laptop open http://127.0.0.1:8000
 echo Kosh now starts by itself whenever you sign in to Windows.
+echo Optional: run scripts\windows\setup_ai.bat to set up Ask Kosh, the private AI assistant.
 pause
