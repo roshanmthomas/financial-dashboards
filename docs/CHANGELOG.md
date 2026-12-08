@@ -1,5 +1,12 @@
 # Changelog
 
+## 29.11.0 · 2026-12-08 · Premiums and bills charged to a credit card
+
+- Insurance policies and recurring bills have a new **Charged to credit card** field (e.g. a health premium auto-charged to a card through an aggregator).
+- Upcoming obligations show "Charged to <card>", and **Mark paid** defaults to that card: the premium goes on the card's outstanding, no bank balance moves, and it counts as one insurance spend. The card bill later pays it as a transfer, so it is never counted twice.
+- Mark paid for premiums and bills can now pick any open credit card instead of a bank account; premium payments can be edited to a card too.
+- Premiums due this month were already included in "Left this month" automatically; this does not change.
+
 ## 29.10.0 · 2026-12-08 · Expenses tab, someone else's money, true monthly balance, closing cards
 
 - **Expenses** (new page): spent this month vs last, a day, share of income, by category, running total vs last month, categories vs last month, how you paid (UPI, cards, cash, "Paid by <person>"), top payees, biggest spends (edit or delete in place) and a six-month trend.

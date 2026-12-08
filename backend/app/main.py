@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.10.0"
+APP_VERSION = "29.11.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -466,7 +466,7 @@ def ob_upcoming(days: int = Query(45, ge=1, le=400), db: Session = Depends(get_d
 def ob_mark(source: str = Body(...), source_id: int = Body(...), due_date: date = Body(...),
             status: str = Body("paid"), paid_on: date | None = Body(None), amount: float | None = Body(None),
             account_id: int | None = Body(None), interest_component: float | None = Body(None),
-            db: Session = Depends(get_db)):
+            card_id: int | None = Body(None), db: Session = Depends(get_db)):
     """Mark a scheduled item paid (or undo it) and record what that payment changes.
 
     Insurance: a premium payment, an expense in cash flow, the next due date.
@@ -484,7 +484,7 @@ def ob_mark(source: str = Body(...), source_id: int = Body(...), due_date: date 
             sync.mark_unpaid(db, source, source_id, due_date)
             db.commit()
             return {"status": "unpaid"}
-        mk = sync.mark_paid(db, source, source_id, due_date, paid_on or date.today(), amount, account_id)
+        mk = sync.mark_paid(db, source, source_id, due_date, paid_on or date.today(), amount, account_id, card_id)
         db.commit()
     except HTTPException:
         db.rollback()
@@ -517,7 +517,7 @@ def _mark_loan(db: Session, loan_id: int, due: date, status: str, paid_on: date,
 @app.post("/api/insurance-policies/{policy_id}/pay")
 def policy_pay(policy_id: int, due_date: date | None = Body(None), paid_on: date | None = Body(None),
                amount: float | None = Body(None), account_id: int | None = Body(None),
-               db: Session = Depends(get_db)):
+               card_id: int | None = Body(None), db: Session = Depends(get_db)):
     """Pay a premium (the next one due by default)."""
     pol = db.get(m.InsurancePolicy, policy_id)
     if not pol:
@@ -525,7 +525,7 @@ def policy_pay(policy_id: int, due_date: date | None = Body(None), paid_on: date
     due = due_date or pol.next_due_date
     require(due is not None, "This policy has no due date; enter the premium's due date")
     try:
-        pp = sync.pay_premium(db, pol, due, paid_on or date.today(), amount, account_id)
+        pp = sync.pay_premium(db, pol, due, paid_on or date.today(), amount, account_id, card_id)
         db.commit()
     except HTTPException:
         db.rollback()
