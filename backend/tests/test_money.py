@@ -286,3 +286,32 @@ def test_premium_charged_to_card_counts_once_and_lands_on_the_card(client):
                                       "account_id": bank["id"]})
     assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 47000
     assert client.get("/api/money/plan").json()["still_due"] == 0
+
+
+def test_skipped_or_paused_sip_is_not_due_or_invested(client):
+    today = date.today()
+    sip = post(client, "sips", {"name": "Demo flexi fund", "amount": 4000, "day_of_month": today.day,
+                                "start_date": today.replace(day=1).isoformat()})
+    plan = client.get("/api/money/plan").json()
+    assert plan["still_due"] == 4000 and plan["left"] == -4000
+    # Skipping this month's instalment takes it out of what is still due.
+    post(client, f"sips/{sip['id']}/skip", {"due_date": today.isoformat()})
+    plan = client.get("/api/money/plan").json()
+    assert plan["still_due"] == 0 and plan["left"] == 0 and plan["invested"] == 0
+    assert not any(o["source"] == "sip" and o["due_date"] == today.isoformat()
+                   for o in client.get("/api/obligations/upcoming?days=5").json())
+    post(client, f"sips/{sip['id']}/unskip", {"due_date": today.isoformat()})
+    assert client.get("/api/money/plan").json()["still_due"] == 4000
+    # A missed instalment from earlier in the last month can be skipped too.
+    past = today - timedelta(days=10)
+    old = post(client, "sips", {"name": "Demo older SIP", "amount": 1000, "day_of_month": past.day,
+                                "start_date": (past - timedelta(days=40)).isoformat()})
+    post(client, f"sips/{old['id']}/skip", {"due_date": past.isoformat()})
+    rows = {r["id"]: r for r in client.get("/api/sips/schedule").json()}
+    assert past.isoformat() in rows[old["id"]]["skipped"]
+    assert not any(o["source"] == "sip" and o["source_id"] == old["id"] and o["due_date"] == past.isoformat()
+                   for o in client.get("/api/obligations/upcoming?days=5").json())
+    client.delete(f"/api/sips/{old['id']}")
+    # Pausing leaves the paused instalments out too.
+    post(client, f"sips/{sip['id']}/pause", {"instalments": 1})
+    assert client.get("/api/money/plan").json()["still_due"] == 0

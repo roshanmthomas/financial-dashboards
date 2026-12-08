@@ -1,5 +1,11 @@
 # Changelog
 
+## 29.12.0 · 2026-12-08 · Skip a SIP month from Upcoming obligations
+
+- SIP instalments in Upcoming obligations have a **Skip** button next to Mark paid. A skipped instalment is neither counted as invested nor subtracted from "Left this month".
+- An instalment missed in the last month (already overdue) can now be skipped too, not only upcoming ones. A paid instalment can't be skipped until the payment is undone.
+- Skipped dates from the last month stay listed on the SIP so the skip can be undone.
+
 ## 29.11.0 · 2026-12-08 · Premiums and bills charged to a credit card
 
 - Insurance policies and recurring bills have a new **Charged to credit card** field (e.g. a health premium auto-charged to a card through an aggregator).

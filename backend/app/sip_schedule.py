@@ -83,5 +83,5 @@ def extras(s: m.Sip, today: date) -> dict:
     return {
         "status": status(s, today),
         "next_due": nd.isoformat() if nd else None,
-        "skipped": sorted(d.isoformat() for d in skipped(s) if d >= today),
+        "skipped": sorted(d.isoformat() for d in skipped(s) if d >= today - timedelta(days=31)),
     }
