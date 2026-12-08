@@ -178,6 +178,9 @@ def month_flow(db: Session, key: str | None = None, today: date | None = None) -
     if plan["still_due"] > 0:
         add(uses, "due", "Still due this month", "Commitments", plan["still_due"],
             "SIPs, RDs, EMIs, premiums and bills scheduled but not paid yet")
+    if plan["friends_cover"] > 0:
+        add(sources, "friends_cover", "People repaying EMIs", "People", plan["friends_cover"],
+            "Shares of EMIs on loans taken for them, due this month")
     if plan["own_share"] > 0:
         add(uses, "own_share", "Your share of chits", "Commitments", plan["own_share"],
             "What you pay in pooled chits after others' shares")
@@ -693,6 +696,39 @@ COMMIT_SOURCES = {"sip": "SIPs", "rd": "Recurring deposits", "loan": "Loan EMIs"
                   "recurring": "Fixed bills (rent, fees…)", "repayment": "Repaying people"}
 
 
+def card_emi_rows(db: Session, start: date, end: date, today: date) -> tuple[list[dict], float, list[dict]]:
+    """Card EMIs due this month (fixed commitments billed on the card), and what
+    people repay this month for EMIs of loans taken for them."""
+    from .analytics import clamp_day
+    from .loan_schedule import emi_day, friend_instalments, friend_share, schedule
+
+    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    paid = {(p.loan_id, p.due_date) for p in db.scalars(select(m.LoanPayment).where(m.LoanPayment.status == "paid"))}
+    rows, cover, lines = [], 0.0, []
+    for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active")):
+        if not ln.emi_amount:
+            continue
+        card = cards.get(ln.card_id) if ln.card_id else None
+        if ln.repayment_mode == "card_emi" and not (card and card.archived):
+            dates = schedule(ln, card) or [clamp_day(start.year, start.month, emi_day(ln, card))]
+            for d in dates:
+                if start <= d <= end:
+                    done = (ln.id, d) in paid
+                    rows.append({"source": "card_emi", "group": "Card EMIs",
+                                 "description": f"{ln.name} EMI" + (f" (on {card.name})" if card else ""),
+                                 "due_date": d.isoformat(), "amount": round(ln.emi_amount, 2), "paid": done,
+                                 "overdue": not done and d < today})
+        if ln.for_person_id:
+            share = friend_share(ln)
+            for d in friend_instalments(ln, card):
+                if start <= d <= end and share:
+                    cover += share
+                    lines.append({"loan": ln.name, "person": people.get(ln.for_person_id), "amount": r2(share),
+                                  "due_date": d.isoformat()})
+    return rows, round(cover, 2), lines
+
+
 def own_share_rows(db: Session, key: str, start: date, end: date) -> list[dict]:
     """The user's own part of costs pooled with people, per type (e.g. a chit).
 
@@ -779,6 +815,8 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
         rows.append({"source": it["source"], "group": COMMIT_SOURCES[it["source"]], "description": it["description"],
                      "due_date": it["due_date"], "amount": amt, "paid": paid,
                      "overdue": not paid and it["due_date"] < today.isoformat()})
+    emi_rows, friends_cover, friend_lines = card_emi_rows(db, start, end, today)
+    rows += emi_rows
     still_due = sum(r["amount"] for r in rows if not r["paid"])
     shared_rows = own_share_rows(db, key, start, end)
     shared = sum(r["amount"] for r in shared_rows)
@@ -796,7 +834,8 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
         expected_salary = float(sal["usual_amount"])
     # Own share of chits and other costs pooled with people (paid through People,
     # so it never appears as a recorded spend): always taken off, paid or not.
-    left = income - spent - invested - emis - repaid - still_due - shared
+    # EMIs of loans taken for someone are paid back by them: add their shares back.
+    left = income - spent - invested - emis - repaid - still_due - shared + friends_cover
     return {
         "month": key,
         "income": r2(income),
@@ -809,6 +848,8 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
         "commitments_paid": r2(sum(r["amount"] for r in rows if r["paid"] and not r.get("own_share"))),
         "still_due": r2(still_due),
         "own_share": r2(shared),
+        "friends_cover": r2(friends_cover),
+        "friends_cover_items": friend_lines,
         "left": r2(left),
         "left_if_salary": r2(left + expected_salary) if expected_salary else None,
         "groups": [{k: (r2(v) if isinstance(v, float) else v) for k, v in g.items()} for g in groups.values()],
@@ -915,3 +956,88 @@ def expenses_report(db: Session, key: str | None = None, today: date | None = No
         "biggest": [{"id": t.id, "date": t.txn_date.isoformat(), "description": t.description, "category": t.category,
                      "amount": r2(t.amount), "how": how(t)} for t in biggest],
     }
+
+
+# ---------------------------------------------------------------------------
+# v29.15: card bills by billing cycle (Credit cards → what each card was used for)
+# ---------------------------------------------------------------------------
+def card_cycle_for_bill(billing_day: int, due_day: int, year: int, month: int) -> tuple[date, date, date]:
+    """(cycle start, statement date, due date) of the bill due in year-month."""
+    from .analytics import clamp_day
+
+    due = clamp_day(year, month, due_day)
+    sy, sm = (year, month) if due_day > billing_day else ((year - 1, 12) if month == 1 else (year, month - 1))
+    stmt = clamp_day(sy, sm, billing_day)
+    py, pm = (sy - 1, 12) if sm == 1 else (sy, sm - 1)
+    start = clamp_day(py, pm, billing_day) + timedelta(days=1)
+    return start, stmt, due
+
+
+def card_bills(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    """Each card's bill due in a month: spends in its billing cycle by category,
+    plus what is already committed to it (card EMIs, premiums and bills charged
+    to the card). Works for future months, where only the committed part and
+    spends already made are known. Cards without a statement day fall back to
+    spends made in the calendar month."""
+    from .analytics import clamp_day
+    from .loan_schedule import schedule
+    from .obligations import generate
+
+    today = today or date.today()
+    key = _key(key, today)
+    y, mo = (int(x) for x in key.split("-"))
+    mstart, mend = month_bounds(key)
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    out = []
+    for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False)).order_by(m.CreditCard.name)):
+        cycle = bool(c.billing_day and c.due_day)
+        if cycle:
+            start, stmt, due = card_cycle_for_bill(c.billing_day, c.due_day, y, mo)
+        else:
+            start, stmt, due = mstart, mend, clamp_day(y, mo, c.due_day) if c.due_day else None
+        txns = db.scalars(select(m.Transaction).where(
+            m.Transaction.card_id == c.id, m.Transaction.account_id.is_(None),
+            m.Transaction.txn_type.in_(("expense", "investment")), m.Transaction.status != "reversed",
+            m.Transaction.txn_date >= start, m.Transaction.txn_date <= stmt)).all()
+        cats: dict[str, float] = defaultdict(float)
+        mine = others = 0.0
+        for_people: dict[str, float] = defaultdict(float)
+        for t in txns:
+            if t.scope == "for_person":
+                others += t.amount
+                for_people[people.get(t.person_id, "Someone")] += t.amount
+            else:
+                mine += t.amount
+                cats[t.category or "Uncategorised"] += t.amount
+        emis = []
+        for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active", m.Loan.card_id == c.id,
+                                                   m.Loan.repayment_mode == "card_emi")):
+            dates = schedule(ln, c) or [clamp_day(y, mo, c.due_day or 1)]
+            if any((d.year, d.month) == (y, mo) for d in dates):
+                emis.append({"name": ln.name if "emi" in ln.name.lower() else f"{ln.name} EMI", "amount": r2(ln.emi_amount or 0),
+                             "person": people.get(ln.for_person_id) if ln.for_person_id else None})
+        scheduled = []
+        if cycle:
+            for o in generate(db, days=(stmt - start).days, today=start, lookback=0):
+                if o.get("pay_card_id") == c.id and o["status"] != "paid" and start.isoformat() <= o["due_date"] <= stmt.isoformat():
+                    scheduled.append({"name": o["description"], "amount": r2(o["amount"]), "date": o["due_date"]})
+        emi_total = sum(e["amount"] for e in emis)
+        sched_total = sum(s["amount"] for s in scheduled)
+        if not (txns or emis or scheduled):
+            continue
+        out.append({
+            "card_id": c.id, "card": c.name, "by_cycle": cycle,
+            "cycle_start": start.isoformat(), "statement_date": stmt.isoformat(),
+            "due_date": due.isoformat() if due else None, "future": stmt >= today,
+            "spends": r2(mine), "for_others": r2(others),
+            "for_people": [{"person": k, "amount": r2(v)} for k, v in sorted(for_people.items(), key=lambda kv: -kv[1])],
+            "count": len(txns),
+            "categories": [{"category": k, "amount": r2(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])],
+            "emis": emis, "emi_total": r2(emi_total),
+            "scheduled": scheduled, "scheduled_total": r2(sched_total),
+            "total": r2(mine + others + emi_total + sched_total),
+            # Backwards-compatible fields used by older screens.
+            "committed_total": r2(emi_total + sched_total),
+        })
+    out.sort(key=lambda r: -r["total"])
+    return {"month": key, "cards": out}

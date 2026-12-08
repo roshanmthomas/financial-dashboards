@@ -39,13 +39,14 @@ export function useGlobalMonth(): [string, (m: string) => void] {
   return [month, set];
 }
 
-export function MonthPicker({ month, onChange, className }: { month: string; onChange: (m: string) => void; className?: string }) {
+export function MonthPicker({ month, onChange, className, futureMonths = 0 }: { month: string; onChange: (m: string) => void; className?: string; futureMonths?: number }) {
   const current = monthKey();
+  const last = shiftMonth(current, futureMonths);
   return (
     <div className={`flex month-picker ${className ?? ""}`} role="group" aria-label="Month">
       <button className="btn sm" onClick={() => onChange(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
       <strong key={month} className="month-flip" style={{ minWidth: 120, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
-      <button className="btn sm" onClick={() => onChange(shiftMonth(month, 1))} aria-label="Next month" disabled={month >= current}>›</button>
+      <button className="btn sm" onClick={() => onChange(shiftMonth(month, 1))} aria-label="Next month" disabled={month >= last}>›</button>
       {month !== current && (
         <button className="btn sm ghost" onClick={() => onChange(current)}>This month</button>
       )}

@@ -229,6 +229,58 @@ def people_balances(db: Session) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Credit cards
 # ---------------------------------------------------------------------------
+def card_bill_status(db: Session, c: m.CreditCard, today: date | None = None) -> dict:
+    """Last bill paid and the current due (the next bill not yet paid).
+
+    The current due is the statement amount when one is recorded, otherwise
+    the running total of the billing cycle that bill covers (spends so far +
+    card EMIs + premiums/bills charged to the card)."""
+    today = today or date.today()
+    marks = db.scalars(select(m.ObligationMark).where(
+        m.ObligationMark.source == "card", m.ObligationMark.source_id == c.id,
+        m.ObligationMark.status == "paid").order_by(m.ObligationMark.due_date.desc())).all()
+    last = marks[0] if marks else None
+    paid_dues = {mk.due_date for mk in marks}
+    out: dict = {
+        "last_paid": {"amount": r2(last.amount), "paid_on": last.paid_on.isoformat() if last.paid_on else None,
+                      "due_date": last.due_date.isoformat()} if last else None,
+        "current_due": None,
+    }
+    if not c.due_day:
+        return out
+    d = clamp_day(today.year, today.month, c.due_day)
+    if d < today - timedelta(days=7) or d in paid_dues:
+        nxt = add_months(today.replace(day=1), 1)
+        d = clamp_day(nxt.year, nxt.month, c.due_day)
+        if d in paid_dues:
+            nxt = add_months(nxt, 1)
+            d = clamp_day(nxt.year, nxt.month, c.due_day)
+    if c.statement_due:
+        amount, basis = c.statement_due, "statement"
+    else:
+        from .money import card_bills
+
+        bill = next((b for b in card_bills(db, month_key(d), today)["cards"] if b["card_id"] == c.id), None)
+        amount, basis = (bill["total"] if bill else 0.0), ("cycle_so_far" if c.billing_day else "month_so_far")
+        stmt = date.fromisoformat(bill["statement_date"]) if bill and bill.get("by_cycle") else None
+        if c.billing_day and stmt is None:
+            from .money import card_cycle_for_bill
+
+            stmt = card_cycle_for_bill(c.billing_day, c.due_day, d.year, d.month)[1]
+        if stmt and stmt < today and (c.outstanding or 0) > 0:
+            # The statement is out but its amount wasn't entered: the outstanding
+            # minus spends made after the statement date is the best estimate.
+            later = sum(t.amount for t in db.scalars(select(m.Transaction).where(
+                m.Transaction.card_id == c.id, m.Transaction.account_id.is_(None),
+                m.Transaction.txn_type.in_(("expense", "investment")), m.Transaction.status != "reversed",
+                m.Transaction.txn_date > stmt)))
+            est = max((c.outstanding or 0) - later, 0.0)
+            if est > amount:
+                amount, basis = est, "estimated"
+    out["current_due"] = {"amount": r2(amount), "due_date": d.isoformat(), "basis": basis}
+    return out
+
+
 def credit_summary(db: Session) -> dict:
     groups = db.scalars(select(m.CardGroup)).all()
     all_cards = db.scalars(select(m.CreditCard)).all()
@@ -265,6 +317,7 @@ def credit_summary(db: Session) -> dict:
                         "statement_due": r2(c.statement_due),
                         "outstanding_as_of": c.outstanding_as_of.isoformat() if c.outstanding_as_of else None,
                         "share_of_group_pct": pct(c.outstanding, outstanding) if outstanding else None,
+                        **card_bill_status(db, c),
                     }
                     for c in gc
                 ],
@@ -521,6 +574,44 @@ class _CountedIn:
         return getattr(self._t, name)
 
 
+def card_bill_due(spent_on: date, billing_day: int, due_day: int) -> date:
+    """The due date of the card bill a spend lands on.
+
+    A spend on or before the statement day goes on this month's statement,
+    otherwise on next month's; the bill is due on the next due day after the
+    statement (e.g. statement 25th, due 13th: a spend on 8 Dec is due 13 Jan,
+    one on 27 Dec is due 13 Feb)."""
+    y, mo = spent_on.year, spent_on.month
+    if spent_on.day > billing_day:
+        y, mo = y + (mo == 12), mo % 12 + 1
+    if due_day <= billing_day:
+        y, mo = y + (mo == 12), mo % 12 + 1
+    return clamp_day(y, mo, due_day)
+
+
+def _card_cycles(db: Session) -> dict[int, tuple[int, int]] | None:
+    """Cards whose spends count in the month their bill is due (None = setting off)."""
+    import json
+
+    row = db.get(m.Setting, "salary")
+    try:
+        cfg = json.loads(row.value) if row else {}
+    except ValueError:
+        cfg = {}
+    if cfg.get("card_spends_when_due") is False:
+        return None
+    return {c.id: (c.billing_day, c.due_day) for c in db.scalars(select(m.CreditCard))
+            if c.billing_day and c.due_day}
+
+
+def card_counts_on(t, cycles: dict[int, tuple[int, int]] | None) -> date | None:
+    """When a spend on a credit card counts: the day its bill is due."""
+    if not cycles or not t.card_id or t.account_id or t.txn_type not in ("expense", "investment"):
+        return None
+    cyc = cycles.get(t.card_id)
+    return card_bill_due(t.txn_date, *cyc) if cyc else None
+
+
 def salary_next_month_from(db: Session) -> int | None:
     """Day of month from which a salary credit pays for the NEXT month's spending.
 
@@ -546,12 +637,14 @@ def counts_on(t, shift_day: int | None) -> date:
 
 def counted_transactions(db: Session, start: date | None = None, end: date | None = None):
     shift = salary_next_month_from(db)
-    rows = _counted_rows(db, start - timedelta(days=31) if (shift and start) else start, end)
-    if not shift:
-        return rows
+    cycles = _card_cycles(db)
+    if not shift and not cycles:
+        return _counted_rows(db, start, end)
+    # Card spends move up to ~2 months later, a salary to the next month.
+    rows = _counted_rows(db, start - timedelta(days=75) if start else None, end)
     out = []
     for t in rows:
-        eff = counts_on(t, shift)
+        eff = card_counts_on(t, cycles) or counts_on(t, shift)
         if (start and eff < start) or (end and eff > end):
             continue
         out.append(t if eff == t.txn_date else _CountedIn(t, eff))

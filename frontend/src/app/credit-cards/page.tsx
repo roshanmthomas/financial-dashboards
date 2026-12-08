@@ -198,15 +198,22 @@ export default function CreditCardsPage() {
                               <strong>{inr(c.outstanding)}</strong>
                             </div>
                             <div style={{ textAlign: "right" }}>
-                              <small>Due day</small>
-                              <span>{c.due_day ?? "—"}</span>
+                              <small>{c.current_due ? `Current due · ${fmtDate(c.current_due.due_date, true)}` : "Due day"}</small>
+                              {c.current_due ? (
+                                <span title={c.current_due.basis === "statement" ? "From the statement" : "Billing cycle so far: spends, card EMIs and charges already known"}>
+                                  {inr(c.current_due.amount)}{c.current_due.basis === "estimated" ? " est." : c.current_due.basis !== "statement" ? " so far" : ""}
+                                </span>
+                              ) : (
+                                <span>{c.due_day ?? "—"}</span>
+                              )}
                             </div>
                           </div>
                           <div className="cc-share" title={`${pct(c.share_of_group_pct, 0)} of ${g.bank} outstanding`}>
                             <span style={{ width: `${Math.min(c.share_of_group_pct ?? 0, 100)}%` }} />
                           </div>
                           <div style={{ fontSize: 10.5, opacity: 0.8, marginTop: 4 }}>
-                            {pct(c.share_of_group_pct, 0)} of bank balance{c.statement_due != null ? ` · statement ${inr(c.statement_due)}` : ""}
+                            {c.last_paid ? `Last paid ${inr(c.last_paid.amount)}${c.last_paid.paid_on ? ` on ${fmtDate(c.last_paid.paid_on, true)}` : ""} · ` : ""}
+                            {pct(c.share_of_group_pct, 0)} of bank balance
                           </div>
                         </div>
                       </div>
@@ -223,7 +230,8 @@ export default function CreditCardsPage() {
                     { key: "name", header: "Card", render: (c) => <div><div className="cell-main">{c.name}</div><div className="cell-sub">{[c.network?.toUpperCase(), c.last4 ? `•••• ${c.last4}` : null].filter(Boolean).join(" · ")}</div></div> },
                     { key: "billing_day", header: "Statement", align: "right", render: (c) => (c.billing_day ? `Day ${c.billing_day}` : "—") },
                     { key: "due_day", header: "Due", align: "right", render: (c) => (c.due_day ? `Day ${c.due_day}` : "—") },
-                    { key: "statement_due", header: "Statement due", align: "right", render: (c) => (c.statement_due != null ? inr(c.statement_due) : "—") },
+                    { key: "statement_due", header: "Current due", align: "right", render: (c) => (c.current_due ? <div>{inr(c.current_due.amount)}{c.current_due.basis === "estimated" ? " est." : c.current_due.basis !== "statement" ? " so far" : ""}<div className="cell-sub">due {fmtDate(c.current_due.due_date, true)}</div></div> : "—") },
+                    { key: "last_paid", header: "Last paid", align: "right", render: (c) => (c.last_paid ? <div>{inr(c.last_paid.amount)}<div className="cell-sub">{c.last_paid.paid_on ? fmtDate(c.last_paid.paid_on, true) : ""}</div></div> : "—") },
                     { key: "outstanding", header: "Outstanding", align: "right", render: (c) => inr(c.outstanding) },
                     { key: "share_of_group_pct", header: "Share", align: "right", render: (c) => pct(c.share_of_group_pct, 0) },
                     { key: "outstanding_as_of", header: "As of", render: (c) => <span className="muted nowrap">{fmtDate(c.outstanding_as_of, true)}</span> },
