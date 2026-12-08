@@ -127,7 +127,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       render: (o) => (
         <div className="flex" style={{ gap: 6, justifyContent: "flex-end" }}>
           {o.source === "sip" && o.status !== "paid" && (
-            <button className="btn ghost sm" title="I didn't invest this month" onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
+            <button className="btn sm tone-skip" title="I didn't invest this month" onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
           )}
           <button className="btn sm" onClick={() => markPaid(o)}>
             {o.status === "paid" ? <><Undo2 size={13} /> Undo</> : <><Check size={13} /> Mark paid</>}
@@ -163,7 +163,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
               {o.status === "paid" ? "Undo" : "Mark paid"}
             </button>
             {o.source === "sip" && o.status !== "paid" && (
-              <button className="link-btn small" style={{ marginLeft: 10 }} onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
+              <button className="link-btn small skip-pill" style={{ marginLeft: 8 }} onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
             )}
           </div>
         </div>

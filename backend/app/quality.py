@@ -122,6 +122,56 @@ def run_checks(db: Session, today: date | None = None) -> list[dict]:
             add("warning", "People", f"{p['name']}: repayments exceed amount borrowed",
                 "More was paid back than was borrowed. Check for a duplicated settlement.")
 
+    linked = db.scalars(select(m.PersonEntry).where(m.PersonEntry.funded_txn_id.is_not(None))).all()
+    lost = [e for e in linked if db.get(m.Transaction, e.funded_txn_id) is None]
+    if lost:
+        add("warning", "People", "Owed amounts whose spend was deleted",
+            "These 'paid for me' entries point to a spend that no longer exists. Delete them if the spend was removed.",
+            len(lost))
+    balances = {p["id"]: p for p in people_balances(db)}
+    for rp in db.scalars(select(m.RepaymentPlan).where(m.RepaymentPlan.active.is_(True))):
+        bal = balances.get(rp.person_id)
+        if bal is not None and abs(bal["net"]) < 1:
+            add("info", "People", f"{bal['name']}: repayment plan but nothing owed",
+                "Their balance is settled; stop or delete the repayment plan so it stops showing as due.")
+
+    # Missed payments: anything due in the last month that is neither paid nor skipped.
+    from . import obligations
+
+    overdue = [o for o in obligations.generate(db, days=0, today=today, lookback=31)
+               if o.get("status") == "overdue"]
+    for kind in sorted({o["kind"] for o in overdue}):
+        rows = [o for o in overdue if o["kind"] == kind]
+        names = ", ".join(sorted({o["description"] for o in rows}))
+        add("warning", "Payments", f"{kind}: {len(rows)} overdue",
+            f"{names}. Mark them paid if you paid (SIPs: Skip if you didn't invest) so balances and 'Left this month' are right.",
+            len(rows))
+
+    # Cards and accounts
+    no_due = [c.name for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False)))
+              if (c.outstanding or 0) > 0 and not c.due_day]
+    if no_due:
+        add("info", "Credit cards", "Cards with a balance but no due day",
+            "Their bill can't show in Upcoming obligations: " + ", ".join(no_due), len(no_due))
+    open_cards = {c.id for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False)))}
+    stale_card = [p.name for p in db.scalars(select(m.InsurancePolicy)) if p.pay_card_id and p.pay_card_id not in open_cards]
+    stale_card += [o.name for o in db.scalars(select(m.RecurringObligation)) if o.pay_card_id and o.pay_card_id not in open_cards]
+    if stale_card:
+        add("warning", "Credit cards", "Charged to a closed card",
+            "Pick the card these are charged to now: " + ", ".join(stale_card), len(stale_card))
+    no_asof = [a.name for a in db.scalars(select(m.Account).where(m.Account.archived.is_(False))) if a.balance_as_of is None]
+    if no_asof:
+        add("info", "Accounts", "Balances without an 'as of' date",
+            "Type today's balance once so later spends move it correctly: " + ", ".join(no_asof), len(no_asof))
+
+    # Salary for this month
+    from .analytics import counted_transactions
+
+    ms = month_start(today)
+    if today.day >= 10 and not any(t.txn_type == "income" for t in counted_transactions(db, ms, today)):
+        add("info", "Income", "No income recorded for this month",
+            "Add this month's salary in Quick add → Income, so 'Left this month' is right.")
+
     # Snapshots
     hist = networth_history(db)
     if not hist:

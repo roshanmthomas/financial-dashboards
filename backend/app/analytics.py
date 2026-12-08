@@ -506,7 +506,59 @@ def position(db: Session) -> dict:
 # ---------------------------------------------------------------------------
 # Cash flow
 # ---------------------------------------------------------------------------
+class _CountedIn:
+    """A transaction read as if dated on another day (salary counted for next month).
+
+    Read-only stand-in: every attribute comes from the real row except txn_date,
+    so nothing is written back to the database."""
+
+    __slots__ = ("_t", "txn_date", "paid_on")
+
+    def __init__(self, t: m.Transaction, counts_on: date):
+        self._t, self.txn_date, self.paid_on = t, counts_on, t.txn_date
+
+    def __getattr__(self, name):
+        return getattr(self._t, name)
+
+
+def salary_next_month_from(db: Session) -> int | None:
+    """Day of month from which a salary credit pays for the NEXT month's spending.
+
+    Set on Month-end close → Salary ("Salary paid at month-end is for next month")."""
+    import json
+
+    row = db.get(m.Setting, "salary")
+    try:
+        cfg = json.loads(row.value) if row else {}
+    except ValueError:
+        cfg = {}
+    day = cfg.get("next_month_from_day") if cfg.get("counts_for_next_month") else None
+    return int(day) if isinstance(day, (int, float)) and 1 <= day <= 31 else None
+
+
+def counts_on(t, shift_day: int | None) -> date:
+    """The day a transaction counts in: a late-month salary counts on the 1st of next month."""
+    d = t.txn_date
+    if shift_day and t.txn_type == "income" and (t.category or "").lower() == "salary" and d.day >= shift_day:
+        return date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return d
+
+
 def counted_transactions(db: Session, start: date | None = None, end: date | None = None):
+    shift = salary_next_month_from(db)
+    rows = _counted_rows(db, start - timedelta(days=31) if (shift and start) else start, end)
+    if not shift:
+        return rows
+    out = []
+    for t in rows:
+        eff = counts_on(t, shift)
+        if (start and eff < start) or (end and eff > end):
+            continue
+        out.append(t if eff == t.txn_date else _CountedIn(t, eff))
+    return out
+
+
+def _counted_rows(db: Session, start: date | None = None, end: date | None = None):
     stmt = select(m.Transaction).where(
         m.Transaction.status != "reversed",
         m.Transaction.deducted_at_source.is_(False),

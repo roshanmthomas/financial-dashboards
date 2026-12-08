@@ -184,7 +184,7 @@ export default function CreditCardsPage() {
                           <div className="flex" style={{ gap: 4, alignItems: "center" }}>
                             {rawCard(c.id) && (
                               <div className="cc-actions">
-                                <RowActions extra={<button className="btn ghost sm" onClick={() => setClosing({ id: c.id, name: c.name, outstanding: c.outstanding })} title="Close this card">Close</button>} onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} />
+                                <RowActions extra={<button className="btn sm tone-stop" onClick={() => setClosing({ id: c.id, name: c.name, outstanding: c.outstanding })} title="Close this card">Close</button>} onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} />
                               </div>
                             )}
                             <span className="cc-chip" aria-hidden />
@@ -227,7 +227,7 @@ export default function CreditCardsPage() {
                     { key: "outstanding", header: "Outstanding", align: "right", render: (c) => inr(c.outstanding) },
                     { key: "share_of_group_pct", header: "Share", align: "right", render: (c) => pct(c.share_of_group_pct, 0) },
                     { key: "outstanding_as_of", header: "As of", render: (c) => <span className="muted nowrap">{fmtDate(c.outstanding_as_of, true)}</span> },
-                    { key: "actions", header: "", align: "right", render: (c) => (rawCard(c.id) ? <RowActions extra={<button className="btn sm" onClick={() => setClosing({ id: c.id, name: c.name, outstanding: c.outstanding })}>Close card</button>} onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} /> : null) },
+                    { key: "actions", header: "", align: "right", render: (c) => (rawCard(c.id) ? <RowActions extra={<button className="btn sm tone-stop" onClick={() => setClosing({ id: c.id, name: c.name, outstanding: c.outstanding })}>Close card</button>} onEdit={() => cEd.edit(rawCard(c.id)!)} onDelete={() => cEd.remove(rawCard(c.id)!)} /> : null) },
                   ]}
                 />
               )}
@@ -242,7 +242,7 @@ export default function CreditCardsPage() {
             {cs.data!.closed_cards!.map((c) => (
               <span key={c.id} className="chip static">
                 {c.name}{c.last4 ? ` ••${c.last4}` : ""}{" "}
-                <button className="btn ghost sm" onClick={async () => { try { await mutate(`/api/credit-cards/${c.id}/reopen`, "POST", {}); toast(`${c.name} reopened`); } catch (e) { toast((e as Error).message, "error"); } }}>Reopen</button>
+                <button className="btn sm tone-go" onClick={async () => { try { await mutate(`/api/credit-cards/${c.id}/reopen`, "POST", {}); toast(`${c.name} reopened`); } catch (e) { toast((e as Error).message, "error"); } }}>Reopen</button>
               </span>
             ))}
           </div>

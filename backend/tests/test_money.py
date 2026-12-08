@@ -315,3 +315,35 @@ def test_skipped_or_paused_sip_is_not_due_or_invested(client):
     # Pausing leaves the paused instalments out too.
     post(client, f"sips/{sip['id']}/pause", {"instalments": 1})
     assert client.get("/api/money/plan").json()["still_due"] == 0
+
+
+def test_month_end_salary_can_count_for_next_month(client):
+    bank = _bank(client, as_of=date(2026, 11, 1))
+    r = client.put("/api/settings/salary", json={"usual_amount": 131000, "salary_day": 28,
+                                                 "counts_for_next_month": True, "next_month_from_day": 25})
+    assert r.status_code == 200, r.text
+    post(client, "transactions", {"txn_date": "2026-11-28", "description": "Salary", "amount": 131000,
+                                  "txn_type": "income", "category": "Salary", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": "2026-11-10", "description": "Bonus", "amount": 5000,
+                                  "txn_type": "income", "category": "Bonus", "account_id": bank["id"]})
+    nov = client.get("/api/money/plan?month=2026-11").json()
+    dec = client.get("/api/money/plan?month=2026-12").json()
+    assert nov["income"] == 5000          # the 28 Nov salary pays for December
+    assert dec["income"] == 131000
+    # The bank balance still moved on the day the money arrived.
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 50000 + 131000 + 5000
+    # Turning it off puts the salary back in November.
+    client.put("/api/settings/salary", json={"usual_amount": 131000, "salary_day": 28})
+    assert client.get("/api/money/plan?month=2026-11").json()["income"] == 136000
+
+
+def test_data_quality_flags_missed_payments_and_settled_plans(client):
+    today = date.today()
+    if today.day == 1:
+        return  # needs an earlier day in this month
+    past = today.replace(day=1)
+    post(client, "sips", {"name": "Demo missed SIP", "amount": 2000, "day_of_month": past.day,
+                          "start_date": (past - timedelta(days=60)).isoformat()})
+    checks = client.get("/api/analytics/quality").json()
+    rows = checks if isinstance(checks, list) else checks["checks"]
+    assert any(c["area"] == "Payments" and "Demo missed SIP" in c["detail"] for c in rows)
