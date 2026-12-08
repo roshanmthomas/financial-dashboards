@@ -215,9 +215,13 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         # Past instances that were paid are history, not obligations.
         if due < today and status == "paid":
             continue
-        # SIP auto-debits in the past are not tracked as overdue.
-        if due < today and it["source"] == "sip":
+        # Earlier SIP dates of this month stay listed until marked paid or skipped:
+        # "Left this month" counts them as still due, so they must be visible to
+        # settle (auto-debit went through → Mark paid; money kept → Skip).
+        if due < today and it["source"] == "sip" and (due.year, due.month) != (today.year, today.month):
             continue
+        if due < today and it["source"] == "sip":
+            it["note"] = "; ".join(filter(None, [it.get("note"), "Did the auto-debit go through? Mark paid, or Skip if you didn't invest"]))
         it["status"] = status
         it["days_remaining"] = (due - today).days
         it["due_date"] = due.isoformat()

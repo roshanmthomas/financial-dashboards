@@ -346,7 +346,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AppHeader onMenu={() => setMobileOpen(true)} />
         <main className="content">
           {/* Keyed by route so each page plays its entrance (see "motion" in globals.css). */}
-          <div className="page-anim" key={pathname}>
+          <div className="page-anim" key={pathname} data-page={pathname.replace(/\/$/, "") || "/"}>
             {children}
           </div>
         </main>

@@ -2941,3 +2941,87 @@ details[open] > :not(summary) { animation: swap-in 0.26s var(--ease-out) backwar
 @media (max-width: 380px) { .kind-tab { font-size: 11.5px; } }
 .commit-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 16px; }
 .commit-group { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; background: var(--surface-2, #fafaf6); }
+
+/* ==========================================================================
+   v29.13 · action buttons that stand out
+   Plain buttons were white on a near-white page and blended in. Inside pages
+   (not the Insurance page, which keeps its look) they get a tinted teal fill,
+   a clearer border, a teal icon, a small lift on hover and a soft entrance.
+   Row controls carry a tone: skip (ochre), pause (slate), stop / delete (rose),
+   resume / restart (teal). Reduced motion is handled by the global block.
+   ========================================================================== */
+@keyframes btn-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+}
+.page-anim:not([data-page="/insurance"]) .btn:not(.primary):not(.teal):not(.danger):not(.ghost.icon):not([class*="tone-"]) {
+  background: linear-gradient(180deg, #f3faf6 0%, #e4f1eb 100%);
+  border-color: #a9cbbf;
+  color: var(--navy);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(22, 48, 41, 0.1);
+}
+.page-anim:not([data-page="/insurance"]) .btn:not(.primary):not(.teal):not(.danger):not(.ghost.icon):not([class*="tone-"]) svg { color: var(--teal); }
+.page-anim:not([data-page="/insurance"]) .btn:not(.primary):not(.teal):not(.danger):not(.ghost.icon):not([class*="tone-"]):hover:not(:disabled) {
+  background: linear-gradient(180deg, #e8f5ef 0%, #d3e9df 100%);
+  border-color: var(--teal);
+}
+.page-anim:not([data-page="/insurance"]) .btn {
+  animation: btn-in 0.36s var(--ease-out, ease-out) 0.12s backwards;
+}
+.page-anim:not([data-page="/insurance"]) .btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px -6px rgba(15, 125, 112, 0.45);
+}
+.page-anim:not([data-page="/insurance"]) .btn svg { transition: transform 0.22s var(--ease-spring, ease); }
+.page-anim:not([data-page="/insurance"]) .btn:hover:not(:disabled) svg { transform: scale(1.15); }
+
+/* Toned row controls (SIP skip / pause / stop, obligations skip, …). */
+.btn[class*="tone-"] {
+  background: var(--tone-soft);
+  border-color: var(--tone-line);
+  color: var(--tone-ink);
+  font-weight: 600;
+}
+.btn[class*="tone-"] svg { color: var(--tone-ink); }
+.btn[class*="tone-"]:hover:not(:disabled) { background: var(--tone-hover); border-color: var(--tone-ink); }
+.btn.tone-skip  { --tone-soft: #f8efd9; --tone-hover: #f1e2bd; --tone-line: #e0c58a; --tone-ink: #8a5d12; }
+.btn.tone-pause { --tone-soft: #e8eef7; --tone-hover: #d6e1f0; --tone-line: #a9bcd8; --tone-ink: #34507a; }
+.btn.tone-stop  { --tone-soft: #f9e9e6; --tone-hover: #f2d4cf; --tone-line: #e0aaa2; --tone-ink: #9c3f37; }
+.btn.tone-go    { --tone-soft: #dff1ea; --tone-hover: #c8e7da; --tone-line: #8fc6b3; --tone-ink: #0b6a5e; }
+
+/* Edit / delete icons in rows: visible chips instead of bare icons. */
+.page-anim:not([data-page="/insurance"]) .row-actions .btn.ghost.icon {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--teal);
+  width: 30px;
+}
+.page-anim:not([data-page="/insurance"]) .row-actions .btn.ghost.icon:hover:not(:disabled) {
+  background: var(--teal-soft);
+  border-color: var(--teal);
+}
+.page-anim:not([data-page="/insurance"]) .row-actions .btn.ghost.icon[aria-label="Delete"] { color: var(--negative); }
+.page-anim:not([data-page="/insurance"]) .row-actions .btn.ghost.icon[aria-label="Delete"]:hover:not(:disabled) {
+  background: var(--negative-soft);
+  border-color: var(--negative);
+  box-shadow: 0 6px 14px -6px rgba(181, 82, 74, 0.45);
+}
+.row-actions { gap: 6px; align-items: center; }
+
+/* Text links used as buttons on phone cards become small pills. */
+.page-anim:not([data-page="/insurance"]) .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  border: 1px solid #b6d8cc;
+  color: #0b6a5e;
+  font-weight: 600;
+  transition: background-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.page-anim:not([data-page="/insurance"]) .link-btn:hover { background: #cde7dd; box-shadow: 0 4px 10px -6px rgba(15, 125, 112, 0.5); }
+.page-anim:not([data-page="/insurance"]) .link-btn:active { transform: scale(0.95); }
+.page-anim:not([data-page="/insurance"]) .link-btn.skip-pill { background: #f8efd9; border-color: #e0c58a; color: #8a5d12; }
+.page-anim:not([data-page="/insurance"]) .link-btn.skip-pill:hover { background: #f1e2bd; }

@@ -58,27 +58,27 @@ export function SipTable({
     return (
       <div className="flex" style={{ gap: 6, justifyContent: wrap ? "flex-start" : "flex-end", flexWrap: wrap ? "wrap" : "nowrap", alignItems: "center" }}>
         {running && s.next_due && (
-          <button className="btn sm" onClick={() => setSkipping(s)} title={`Skip the ${fmtDate(s.next_due, true)} instalment`}>
+          <button className="btn sm tone-skip" onClick={() => setSkipping(s)} title={`Skip the ${fmtDate(s.next_due, true)} instalment`}>
             <SkipForward size={13} /> Skip
           </button>
         )}
         {running && (
-          <button className="btn sm" onClick={() => setPausing(s)}>
+          <button className="btn sm tone-pause" onClick={() => setPausing(s)}>
             <Pause size={13} /> Pause
           </button>
         )}
         {paused && (
-          <button className="btn sm primary" onClick={() => run(`/api/sips/${s.id}/resume`, undefined, `${s.name} resumed`)}>
+          <button className="btn sm tone-go" onClick={() => run(`/api/sips/${s.id}/resume`, undefined, `${s.name} resumed`)}>
             <Play size={13} /> Resume
           </button>
         )}
         {(running || paused) && (
-          <button className="btn sm" onClick={() => setStopping(s)}>
+          <button className="btn sm tone-stop" onClick={() => setStopping(s)}>
             <Square size={12} /> Stop
           </button>
         )}
         {(s.status === "stopped" || s.status === "ended") && (
-          <button className="btn sm" onClick={() => run(`/api/sips/${s.id}/restart`, undefined, `${s.name} restarted`)}>
+          <button className="btn sm tone-go" onClick={() => run(`/api/sips/${s.id}/restart`, undefined, `${s.name} restarted`)}>
             <RotateCcw size={13} /> Restart
           </button>
         )}

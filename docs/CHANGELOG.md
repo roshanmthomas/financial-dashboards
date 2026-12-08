@@ -1,5 +1,12 @@
 # Changelog
 
+## 29.13.0 · 2026-12-08 · Clearer buttons, month-end salary, more data checks
+
+- **Buttons stand out**: plain buttons inside pages get a tinted teal fill, a firmer border, a teal icon, a small lift on hover and a soft entrance. Row controls are colour-coded: Skip (ochre), Pause (slate), Stop / Close card (rose), Resume / Restart / Reopen (teal). Edit and delete icons sit in visible chips (delete turns rose on hover). Phone-card links ("Mark paid", "Skip") are pills. The Insurance page keeps its look.
+- **Salary paid at month-end is for next month** (Month-end close → Salary): a salary credited on or after a chosen day (default 25) counts as the next month's income everywhere (Left this month, Expenses, Money flow, reports). The bank balance still moves on the day it arrives.
+- **This month's earlier SIP dates stay in Upcoming obligations** until marked paid or skipped, so what "Left this month" counts as still due is visible and can be settled.
+- **Data quality** (Reports → Data quality) adds: overdue payments by type (with names), "paid for me" entries whose spend was deleted, repayment plans for people who owe nothing, cards with a balance but no due day, bills charged to a closed card, balances without an "as of" date, and no income recorded this month.
+
 ## 29.12.0 · 2026-12-08 · Skip a SIP month from Upcoming obligations
 
 - SIP instalments in Upcoming obligations have a **Skip** button next to Mark paid. A skipped instalment is neither counted as invested nor subtracted from "Left this month".

@@ -16,7 +16,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.12.0"
+APP_VERSION = "29.13.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -1131,6 +1131,10 @@ def setting_put(key: str, value: dict = Body(...), db: Session = Depends(get_db)
         require(day in (None, "") or (isinstance(day, int) and 1 <= day <= 31), "salary_day must be 1-31")
         amt = value.get("usual_amount")
         require(amt in (None, "") or (isinstance(amt, (int, float)) and amt > 0), "usual_amount must be positive")
+        nd = value.get("next_month_from_day")
+        require(nd in (None, "") or (isinstance(nd, int) and 1 <= nd <= 31), "next_month_from_day must be 1-31")
+        require(not value.get("counts_for_next_month") or isinstance(nd, int),
+                "Give the day from which a salary counts for the next month")
     if key == "spend_buckets":
         require(isinstance(value.get("needs", []), list) and isinstance(value.get("wants", []), list),
                 "needs and wants must be lists of category names")
