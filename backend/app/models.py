@@ -470,6 +470,9 @@ class InsurancePolicy(TimestampMixin, Base):
     ulip_fund_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     fund_value_as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
     nominee: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # The credit card the premium is charged to (e.g. auto-debit via an aggregator).
+    pay_card_id: Mapped[int | None] = mapped_column(
+        ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -489,6 +492,8 @@ class PremiumPayment(TimestampMixin, Base):
     account_id: Mapped[int | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
+    card_id: Mapped[int | None] = mapped_column(
+        ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True)
     transaction_id: Mapped[int | None] = mapped_column(
         ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
     )
@@ -540,6 +545,8 @@ class RecurringObligation(TimestampMixin, Base):
     is_estimate: Mapped[bool] = mapped_column(Boolean, default=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pay_card_id: Mapped[int | None] = mapped_column(
+        ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True)
 
 
 class ObligationMark(TimestampMixin, Base):

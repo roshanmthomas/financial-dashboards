@@ -52,7 +52,13 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
     end = today + timedelta(days=days)
     items: list[dict] = []
 
-    def add(source, sid, due, desc, kind, amount, confirmed=True, estimated=False, note=None):
+    card_names = {c.id: c.name for c in db.scalars(select(m.CreditCard))}
+
+    def add(source, sid, due, desc, kind, amount, confirmed=True, estimated=False, note=None, pay_card_id=None):
+        if pay_card_id and pay_card_id in card_names:
+            note = "; ".join(filter(None, [note, f"Charged to {card_names[pay_card_id]}"]))
+        else:
+            pay_card_id = None
         items.append(
             {
                 "source": source,
@@ -64,6 +70,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
                 "confirmed": confirmed,
                 "estimated": estimated,
                 "note": note,
+                "pay_card_id": pay_card_id,
             }
         )
 
@@ -110,13 +117,14 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             continue
         kind = "LIC premium" if p.policy_type == "lic" else "Insurance premium"
         for d in _stepped_dates(p.next_due_date, p.premium_frequency, start, end):
-            add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount)
+            add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount, pay_card_id=p.pay_card_id)
         # Paying a premium moves next_due_date on; keep the paid one listed until
         # its date passes so it can still be undone.
         for mk in db.scalars(select(m.ObligationMark).where(
                 m.ObligationMark.source == "insurance", m.ObligationMark.source_id == p.id,
                 m.ObligationMark.due_date >= today, m.ObligationMark.due_date < p.next_due_date)):
-            add("insurance", p.id, mk.due_date, f"{p.name} premium", kind, mk.amount or p.premium_amount)
+            add("insurance", p.id, mk.due_date, f"{p.name} premium", kind, mk.amount or p.premium_amount,
+                pay_card_id=p.pay_card_id)
 
     # Credit card payments (card EMIs are paid with the bill, so they are noted, not added)
     people = {p.id: p.name for p in db.scalars(select(m.Person))}
@@ -180,7 +188,8 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
     for o in db.scalars(select(m.RecurringObligation).where(m.RecurringObligation.active.is_(True))):
         for d in _stepped_dates(o.next_due_date, o.frequency, start, end):
             label = "LIC premium" if o.kind == "lic" else o.kind.replace("_", " ").capitalize()
-            add("recurring", o.id, d, o.name, label, o.amount, confirmed=o.confirmed, estimated=o.is_estimate)
+            add("recurring", o.id, d, o.name, label, o.amount, confirmed=o.confirmed, estimated=o.is_estimate,
+                pay_card_id=o.pay_card_id)
 
     marks = {
         (mk.source, mk.source_id, mk.due_date): mk

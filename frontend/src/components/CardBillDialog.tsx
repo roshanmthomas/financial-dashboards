@@ -30,7 +30,11 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
   const accounts = useApi<Row[]>("/api/accounts");
   const [paidOn, setPaidOn] = useState(todayISO());
   const [amount, setAmount] = useState(String(ob.amount ?? ""));
-  const [accountId, setAccountId] = useState<string>(lastAccount);
+  // A premium or bill set up as charged to a card defaults to that card.
+  const canUseCard = ob.source === "insurance" || ob.source === "recurring";
+  const [accountId, setAccountId] = useState<string>(() => (canUseCard && ob.pay_card_id ? `c:${ob.pay_card_id}` : lastAccount()));
+  const cards = useApi<Row[]>(canUseCard ? "/api/credit-cards" : null);
+  const onCard = accountId.startsWith("c:");
   // Default to the last account paid from, else the first bank account, so that
   // a payment lowers a balance and net worth stays right.
   useEffect(() => {
@@ -70,15 +74,16 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
     setBusy(true);
     try {
       try {
-        localStorage.setItem(ACCOUNT_KEY, accountId);
+        if (!onCard) localStorage.setItem(ACCOUNT_KEY, accountId);
       } catch {
         /* storage unavailable */
       }
-      const account = accountId ? Number(accountId) : null;
+      const account = accountId && !onCard ? Number(accountId) : null;
+      const cardId = onCard ? Number(accountId.slice(2)) : null;
       if (!isCard) {
         await mutate("/api/obligations/mark", "POST", {
           source: ob.source, source_id: ob.source_id, due_date: ob.due_date, status: "paid",
-          paid_on: paidOn, amount: amt, account_id: account,
+          paid_on: paidOn, amount: amt, account_id: account, ...(cardId ? { card_id: cardId } : {}),
           ...(isLoan ? { interest_component: Number(loanInterest || 0) } : {}),
         });
         toast("Marked paid");
@@ -147,6 +152,13 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
             {liveAccounts.map((a) => (
               <option key={a.id} value={String(a.id)}>{String(a.name)}</option>
             ))}
+            {canUseCard && (cards.data ?? []).some((c) => !c.archived) && (
+              <optgroup label="Charged to a credit card">
+                {(cards.data ?? []).filter((c) => !c.archived).map((c) => (
+                  <option key={`c${c.id}`} value={`c:${c.id}`}>{String(c.name)}</option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
       </div>
@@ -163,7 +175,7 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
         </p>
       )}
       <p className="muted small" style={{ margin: "8px 0 0" }}>
-        {effect}{accountId ? ", lowers the balance of the account it was paid from" : ""}, and updates net worth and every page that shows these figures.
+        {effect}{onCard ? ", adds it to that card's outstanding (the card bill pays it later, so it is counted once)" : accountId ? ", lowers the balance of the account it was paid from" : ""}, and updates net worth and every page that shows these figures.
       </p>
       {isCard && items.loading && <p className="muted small">Loading EMIs on this card…</p>}
       {isCard && !items.loading && !list.length && <p className="muted small">No EMIs on this card fall in this bill.</p>}

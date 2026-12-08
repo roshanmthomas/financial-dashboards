@@ -257,3 +257,32 @@ def test_close_card_removes_it_and_its_bank_limit(client):
     assert cs["closed_cards"][0]["name"] == "Demo old card"
     client.post(f"/api/credit-cards/{c['id']}/reopen", json={})
     assert client.get("/api/analytics/credit").json()["totals"]["total_limit"] == 150000
+
+
+def test_premium_charged_to_card_counts_once_and_lands_on_the_card(client):
+    bank = _bank(client)
+    today = date.today()
+    g = post(client, "card-groups", {"bank": "Demo card bank", "shared_limit": 100000})
+    card = post(client, "credit-cards", {"name": "Demo shopping card", "group_id": g["id"], "outstanding": 1000})
+    pol = post(client, "insurance-policies", {"name": "Demo health cover", "policy_type": "health",
+                                              "premium_amount": 1500, "premium_frequency": "monthly",
+                                              "next_due_date": today.isoformat(), "pay_card_id": card["id"]})
+    lic = post(client, "insurance-policies", {"name": "Demo LIC", "policy_type": "lic", "premium_amount": 3000,
+                                              "premium_frequency": "annual", "next_due_date": today.isoformat()})
+    obs = client.get("/api/obligations/upcoming?days=5").json()
+    mine = next(o for o in obs if o["source"] == "insurance" and o["source_id"] == pol["id"])
+    assert mine["pay_card_id"] == card["id"] and "Demo shopping card" in mine["note"]
+    # Both premiums are already part of this month's commitments, without entering anything.
+    plan = client.get("/api/money/plan").json()
+    assert plan["still_due"] == 4500
+    # Marking it paid with no account picked puts it on the card it is charged to.
+    post(client, "obligations/mark", {"source": "insurance", "source_id": pol["id"], "due_date": today.isoformat()})
+    assert client.get(f"/api/credit-cards/{card['id']}").json()["outstanding"] == 2500
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 50000
+    plan = client.get("/api/money/plan").json()
+    assert plan["still_due"] == 3000 and plan["spent"] >= 1500  # counted once: as a spend, no longer due
+    # The LIC premium paid from the bank lowers the bank instead.
+    post(client, "obligations/mark", {"source": "insurance", "source_id": lic["id"], "due_date": today.isoformat(),
+                                      "account_id": bank["id"]})
+    assert client.get(f"/api/accounts/{bank['id']}").json()["current_balance"] == 47000
+    assert client.get("/api/money/plan").json()["still_due"] == 0

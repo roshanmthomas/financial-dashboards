@@ -453,6 +453,7 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "premium_amount", label: "Premium (₹)", type: "money", default: 0 },
           { name: "premium_frequency", label: "Premium frequency", type: "select", options: FREQ, default: "annual" },
           { name: "next_due_date", label: "Next premium due", type: "date" },
+          { name: "pay_card_id", label: "Charged to credit card", type: "select", lookup: "credit-cards", hint: "If the premium is auto-charged to a card (e.g. via Policy Bazaar), pick it. Marking the premium paid then adds it to that card, and the card bill later pays it, so it is counted once." },
           { name: "start_date", label: "Start date", type: "date" },
           { name: "maturity_date", label: "Maturity date", type: "date" },
           {
@@ -479,6 +480,7 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "payment_date", label: "Paid on", type: "date", required: true, default: "today" },
           { name: "amount", label: "Amount (₹)", type: "money", required: true },
           { name: "account_id", label: "Paid from account", type: "select", lookup: "accounts", hint: "Its balance goes down by this amount. The premium is added to cash flow either way." },
+          { name: "card_id", label: "Or charged to credit card", type: "select", lookup: "credit-cards", hint: "Adds it to the card's outstanding instead of lowering a bank balance." },
           { name: "due_date", label: "Premium due on", type: "date", hint: "Leave empty to match the policy's next due date. That due date then moves on by one period." },
           { name: "period_label", label: "Period", type: "text", hint: "e.g. FY 2026-27" },
           { name: "notes", label: "Notes", type: "textarea", wide: true },
@@ -543,6 +545,7 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "amount", label: "Amount (₹)", type: "money", required: true },
           { name: "frequency", label: "Frequency", type: "select", options: FREQ, default: "monthly" },
           { name: "next_due_date", label: "Next due date", type: "date", required: true },
+          { name: "pay_card_id", label: "Charged to credit card", type: "select", lookup: "credit-cards", hint: "If this bill is auto-charged to a card, pick it. Marking it paid then adds it to that card." },
           { name: "confirmed", label: "Confirmed schedule", type: "checkbox", default: true },
           { name: "is_estimate", label: "Amount is an estimate", type: "checkbox", default: false },
           { name: "active", label: "Running (untick = stopped)", type: "checkbox", default: true },

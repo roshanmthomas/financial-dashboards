@@ -30,6 +30,24 @@ def _account(db: Session, account_id: int | None) -> int | None:
     return account_id
 
 
+def _card(db: Session, card_id: int | None) -> int | None:
+    if card_id is None:
+        return None
+    require(db.get(m.CreditCard, card_id) is not None, "Unknown credit card")
+    return card_id
+
+
+def _payer(db: Session, account_id: int | None, card_id: int | None, default_card: int | None):
+    """Where a payment came from: a bank account, or a credit card (then the card owes it).
+
+    With neither given, a bill set up as charged to a card goes on that card."""
+    _account(db, account_id)
+    _card(db, card_id)
+    if account_id is None and card_id is None and default_card and db.get(m.CreditCard, default_card):
+        card_id = default_card
+    return (None, card_id) if card_id else (account_id, None)
+
+
 # ---------------------------------------------------------------------------
 # CRUD hooks
 # ---------------------------------------------------------------------------
@@ -90,8 +108,8 @@ def card_before_update(db: Session, c: m.CreditCard, data: dict) -> None:
 def _premium_txn(db: Session, pol: m.InsurancePolicy, pp: m.PremiumPayment) -> m.Transaction:
     return ledger.record(db, m.Transaction(
         txn_date=pp.payment_date, description=f"{pol.name} premium", amount=round(pp.amount, 2),
-        txn_type="expense", category="Insurance premium", account_id=pp.account_id,
-        source="premium_payment"))
+        txn_type="expense", category="Insurance premium", account_id=None if pp.card_id else pp.account_id,
+        card_id=pp.card_id, source="premium_payment"))
 
 
 def premium_before_commit(db: Session, pp: m.PremiumPayment, created: bool) -> None:
@@ -100,6 +118,9 @@ def premium_before_commit(db: Session, pp: m.PremiumPayment, created: bool) -> N
     require(pol is not None, "Unknown policy")
     require(pp.amount and pp.amount > 0, "amount must be greater than zero")
     _account(db, pp.account_id)
+    _card(db, pp.card_id)
+    if pp.card_id:
+        pp.account_id = None  # charged to the card; the bank pays later with the card bill
     if created:
         if pp.due_date is None and pol.next_due_date and abs((pp.payment_date - pol.next_due_date).days) <= 60:
             pp.due_date = pol.next_due_date  # the premium this most likely pays
@@ -109,7 +130,7 @@ def premium_before_commit(db: Session, pp: m.PremiumPayment, created: bool) -> N
     t = db.get(m.Transaction, pp.transaction_id) if pp.transaction_id else None
     if t is not None:
         ledger.unapply(db, t)
-        t.amount, t.txn_date, t.account_id = round(pp.amount, 2), pp.payment_date, pp.account_id
+        t.amount, t.txn_date, t.account_id, t.card_id = round(pp.amount, 2), pp.payment_date, pp.account_id, pp.card_id
         ledger.apply(db, t)
 
 
@@ -139,13 +160,14 @@ def premium_before_delete(db: Session, pp: m.PremiumPayment) -> None:
 
 
 def pay_premium(db: Session, pol: m.InsurancePolicy, due: date, paid_on: date, amount: float | None,
-                account_id: int | None) -> m.PremiumPayment:
+                account_id: int | None, card_id: int | None = None) -> m.PremiumPayment:
     dup = db.scalar(select(m.PremiumPayment).where(m.PremiumPayment.policy_id == pol.id, m.PremiumPayment.due_date == due))
     require(dup is None, f"The premium due on {due.isoformat()} is already recorded")
     amt = amount if amount is not None else pol.premium_amount
     require(amt and amt > 0, "amount must be greater than zero")
+    account_id, card_id = _payer(db, account_id, card_id, pol.pay_card_id)
     pp = m.PremiumPayment(policy_id=pol.id, payment_date=paid_on, amount=round(amt, 2), due_date=due,
-                          account_id=_account(db, account_id))
+                          account_id=account_id, card_id=card_id)
     db.add(pp)
     db.flush()
     _link_premium(db, pol, pp)
@@ -171,13 +193,14 @@ RECURRING_CATEGORY = {"rent": "Rent", "lic": "Insurance premium", "insurance": "
 
 
 def mark_paid(db: Session, source: str, source_id: int, due: date, paid_on: date,
-              amount: float | None, account_id: int | None) -> m.ObligationMark:
+              amount: float | None, account_id: int | None, card_id: int | None = None) -> m.ObligationMark:
     """Mark one scheduled item paid and record the money it moved."""
     _account(db, account_id)
+    _card(db, card_id)
     if source == "insurance":
         pol = db.get(m.InsurancePolicy, source_id)
         require(pol is not None, "Policy not found")
-        pay_premium(db, pol, due, paid_on, amount, account_id)
+        pay_premium(db, pol, due, paid_on, amount, account_id, card_id)
         return _mark(db, "insurance", pol.id, due)
     if source == "card":
         card = db.get(m.CreditCard, source_id)
@@ -202,9 +225,10 @@ def mark_paid(db: Session, source: str, source_id: int, due: date, paid_on: date
         o = db.get(m.RecurringObligation, source_id)
         require(o is not None, "Obligation not found")
         amt = amount if amount is not None else o.amount
+        acct, card = _payer(db, account_id, card_id, o.pay_card_id)
         t = ledger.record(db, m.Transaction(
             txn_date=paid_on, description=o.name, amount=round(amt, 2), txn_type="expense",
-            category=RECURRING_CATEGORY.get(o.kind, "Other expense"), account_id=account_id,
+            category=RECURRING_CATEGORY.get(o.kind, "Other expense"), account_id=acct, card_id=card,
             source="obligation_mark"))
         mk.transaction_id, mk.amount = t.id, amt
     elif source in ("sip", "rd"):
