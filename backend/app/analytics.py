@@ -255,13 +255,24 @@ def card_bill_status(db: Session, c: m.CreditCard, today: date | None = None) ->
         if d in paid_dues:
             nxt = add_months(nxt, 1)
             d = clamp_day(nxt.year, nxt.month, c.due_day)
+    parts: list[dict] = []
     if c.statement_due:
         amount, basis = c.statement_due, "statement"
+        parts = [{"label": "Statement amount you entered", "amount": r2(c.statement_due)}]
     else:
         from .money import card_bills
 
         bill = next((b for b in card_bills(db, month_key(d), today)["cards"] if b["card_id"] == c.id), None)
         amount, basis = (bill["total"] if bill else 0.0), ("cycle_so_far" if c.billing_day else "month_so_far")
+        if bill:
+            # v29.21: what the running bill is made of (hover breakdown on the card).
+            parts = [{"label": "Your spends", "amount": bill["spends"]}]
+            parts += [{"label": f"Spends for {p['person']}", "amount": p["amount"], "note": "they owe you"}
+                      for p in bill["for_people"]]
+            parts += [{"label": e["name"], "amount": e["amount"], "note": f"EMI for {e['person']}" if e["person"] else "card EMI"}
+                      for e in bill["emis"]]
+            parts += [{"label": x["name"], "amount": x["amount"], "note": "auto-charged to this card"} for x in bill["scheduled"]]
+            parts = [x for x in parts if x["amount"]]
         stmt = date.fromisoformat(bill["statement_date"]) if bill and bill.get("by_cycle") else None
         if c.billing_day and stmt is None:
             from .money import card_cycle_for_bill
@@ -277,7 +288,9 @@ def card_bill_status(db: Session, c: m.CreditCard, today: date | None = None) ->
             est = max((c.outstanding or 0) - later, 0.0)
             if est > amount:
                 amount, basis = est, "estimated"
-    out["current_due"] = {"amount": r2(amount), "due_date": d.isoformat(), "basis": basis}
+                parts = [{"label": "Outstanding", "amount": r2(c.outstanding or 0)},
+                         {"label": "Less spends after the statement date", "amount": -r2(later)}]
+    out["current_due"] = {"amount": r2(amount), "due_date": d.isoformat(), "basis": basis, "parts": parts}
     return out
 
 
@@ -291,11 +304,18 @@ def credit_summary(db: Session) -> dict:
     by_group: dict[int, list[m.CreditCard]] = defaultdict(list)
     for c in cards:
         by_group[c.group_id].append(c)
+    # v29.21: card EMIs: the bank blocks the remaining balance on the limit.
+    emi_bal: dict[int, list[dict]] = defaultdict(list)
+    for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active", m.Loan.repayment_mode == "card_emi",
+                                              m.Loan.card_id.is_not(None))):
+        if (ln.outstanding_principal or 0) > 0:
+            emi_bal[ln.card_id].append({"name": ln.name, "amount": r2(ln.outstanding_principal)})
     out = []
     for g in groups:
         gc = by_group.get(g.id, [])
         outstanding = sum(c.outstanding or 0.0 for c in gc)
         util = pct(outstanding, g.shared_limit)
+        g_emi = sum(x["amount"] for c in gc for x in emi_bal.get(c.id, []))
         out.append(
             {
                 "id": g.id,
@@ -305,6 +325,8 @@ def credit_summary(db: Session) -> dict:
                 "available": r2(max(g.shared_limit - outstanding, 0.0)),
                 "utilisation_pct": util,
                 "level": utilisation_level(util),
+                "emi_balance": r2(g_emi),
+                "utilisation_with_emis_pct": pct(outstanding + g_emi, g.shared_limit) if g_emi else None,
                 "cards": [
                     {
                         "id": c.id,
@@ -317,6 +339,8 @@ def credit_summary(db: Session) -> dict:
                         "statement_due": r2(c.statement_due),
                         "outstanding_as_of": c.outstanding_as_of.isoformat() if c.outstanding_as_of else None,
                         "share_of_group_pct": pct(c.outstanding, outstanding) if outstanding else None,
+                        "emi_balance": r2(sum(x["amount"] for x in emi_bal.get(c.id, []))),
+                        "emi_balances": emi_bal.get(c.id, []),
                         **card_bill_status(db, c),
                     }
                     for c in gc
@@ -334,6 +358,9 @@ def credit_summary(db: Session) -> dict:
             "available": r2(max(total_limit - total_out, 0.0)),
             "utilisation_pct": util,
             "level": utilisation_level(util),
+            "emi_balance": r2(sum(x["emi_balance"] for x in out)),
+            "utilisation_with_emis_pct": pct(total_out + sum(x["emi_balance"] for x in out), total_limit)
+            if any(x["emi_balance"] for x in out) else None,
             "card_count": len(cards),
             "bank_count": len(groups),
         },

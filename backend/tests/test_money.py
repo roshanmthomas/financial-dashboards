@@ -619,3 +619,21 @@ def test_one_monthly_expense_on_every_page(client):
         "cashflow": next(r for r in client.get("/api/analytics/cashflow?months=12").json() if r["month"] == key)["expenses"],
     }
     assert seen == {k: want for k in seen}, seen
+
+
+def test_card_current_due_parts_and_emi_balance_shown_both_ways(client):
+    """v29.21: current due shows what it is made of; card EMI balances are shown
+    next to utilisation (and as 'with EMIs'), not added to it."""
+    card = _billing_card(client)
+    post(client, "transactions", {"txn_date": date.today().isoformat(), "description": "Demo order", "amount": 1000,
+                                  "txn_type": "expense", "category": "Shopping", "card_id": card["id"]})
+    post(client, "loans", {"name": "Demo phone", "lender": "Demo bank", "principal": 30000, "outstanding_principal": 20000,
+                           "interest_rate": 15, "emi_amount": 2000, "emi_day": 13, "start_date": date.today().isoformat(),
+                           "tenure_months": 15, "repayment_mode": "card_emi", "card_id": card["id"]})
+    g = client.get("/api/analytics/credit").json()["groups"][0]
+    assert g["emi_balance"] == 20000
+    assert g["utilisation_with_emis_pct"] == round(100 * (g["outstanding"] + 20000) / 200000, 1) or g["utilisation_with_emis_pct"] > g["utilisation_pct"]
+    c = g["cards"][0]
+    assert c["emi_balances"] == [{"name": "Demo phone", "amount": 20000}]
+    parts = c["current_due"]["parts"]
+    assert round(sum(p["amount"] for p in parts), 2) == c["current_due"]["amount"]
