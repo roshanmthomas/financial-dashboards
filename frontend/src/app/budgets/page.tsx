@@ -10,7 +10,9 @@ import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, ProgressIndicator, SectionTitle, StatusBadge } from "@/components/ui";
-import { useApi } from "@/lib/api";
+import { mutate, useApi } from "@/lib/api";
+import { toast } from "@/components/Toast";
+import { AnimeGoalCard } from "@/components/anime/Anime";
 import { fmtDate, fmtMonth, inr, monthKey, pct, shiftMonth } from "@/lib/format";
 import type { MonthSummary, Row } from "@/lib/types";
 
@@ -33,6 +35,8 @@ export default function GoalsBudgetsPage() {
     return Number(g.current_amount ?? 0);
   };
   const live = (goals.data ?? []).filter((g) => !g.archived);
+  const closedGoals = (goals.data ?? []).filter((g) => g.archived);
+  const [showClosed, setShowClosed] = useState(false);
   const rawBudget = (id: number) => (budgetsRaw.data ?? []).find((r) => r.id === id);
   // How far through the selected month we are: budgets are judged against this pace.
   const today = new Date();
@@ -92,7 +96,11 @@ export default function GoalsBudgetsPage() {
           ms.data && { label: "All spending this month", value: inr(ms.data.expenses) },
         ]}
       />
-      <SectionTitle title="Financial goals" eyebrow={`${live.length} active`} />
+      <SectionTitle
+        title="Financial goals"
+        eyebrow={`${live.length} active`}
+        action={closedGoals.length ? <button className="btn sm ghost" onClick={() => setShowClosed((v) => !v)}>{showClosed ? "Hide" : "Show"} {closedGoals.length} closed</button> : undefined}
+      />
       {!goals.loading && !live.length && (
         <div className="card">
           <EmptyState icon={Flag} title="No goals yet" description="Add goals like an emergency fund, a home down payment or education." action={<button className="btn sm primary" onClick={() => gEd.create()}>Add goal</button>} />
@@ -110,8 +118,10 @@ export default function GoalsBudgetsPage() {
             const months = (end.getFullYear() - now.getFullYear()) * 12 + (end.getMonth() - now.getMonth());
             monthly = months > 0 ? (target - s) / months : null;
           }
+          const passed = !!g.target_date && new Date(String(g.target_date)) < new Date() && s < target;
+          const status = s >= target ? ["Reached", "positive"] : passed ? ["Date passed", "negative"] : g.target_date ? ["In progress", "info"] : ["No target date", ""];
           return (
-            <div className="card card-pad" key={g.id}>
+            <AnimeGoalCard className="card-pad" key={g.id}>
               <div className="flex between">
                 <div>
                   <div className="cell-main">{String(g.name)}</div>
@@ -129,14 +139,36 @@ export default function GoalsBudgetsPage() {
                 </div>
                 <Ring value={prog} tone={prog != null && prog >= 100 ? "teal" : "olive"} size={64} stroke={7} label={`${g.name} progress`} center={prog != null ? `${Math.round(Math.min(prog, 999))}%` : "—"} />
               </div>
-              <div className="flex between small muted" style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
-                <span>{g.linked_account_id ? "From linked account" : "Updated by hand"}</span>
-                <span>{monthly ? `${inr(monthly)}/month needed` : s >= target ? "Goal reached" : ""}</span>
+              <div className="goal-meta">
+                <span>Remaining <b className="num">{inr(Math.max(0, target - s))}</b></span>
+                <StatusBadge label={status[0]} tone={status[1]} />
               </div>
-            </div>
+              <div className="flex between small muted" style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)", gap: 8 }}>
+                <span>
+                  {g.linked_account_id ? `From ${String((accounts.data ?? []).find((x) => x.id === g.linked_account_id)?.name ?? "linked account")}` : "Updated by hand"}
+                  {monthly ? <> · <b className="num">{inr(monthly)}</b>/month needed</> : null}
+                </span>
+                <button className="link-btn" onClick={async () => { await mutate(`/api/goals/${g.id}`, "PATCH", { archived: true }); toast(`${String(g.name)} closed`); }}>Close goal</button>
+              </div>
+            </AnimeGoalCard>
           );
         })}
       </div>
+      {showClosed && closedGoals.length > 0 && (
+        <div className="card section">
+          <div className="dt-cards">
+            {closedGoals.map((g) => (
+              <div className="dt-card flex between" key={g.id} style={{ gap: 10 }}>
+                <div>
+                  <div className="cell-main">{String(g.name)}</div>
+                  <div className="cell-sub">Closed · target {inr(Number(g.target_amount))}</div>
+                </div>
+                <button className="btn sm" onClick={async () => { await mutate(`/api/goals/${g.id}`, "PATCH", { archived: false }); toast(`${String(g.name)} reopened`); }}>Reopen</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="flex between wrap section" style={{ marginTop: 28 }}>
         <h3 style={{ fontSize: 15 }}>Monthly budgets</h3>

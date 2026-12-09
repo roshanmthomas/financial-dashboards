@@ -98,15 +98,43 @@ export function Legend({ items }: { items: { label: string; color: string; dashe
   );
 }
 
-function Frame({ height, loading, empty, children }: { height: number; loading?: boolean; empty?: ReactNode; children: ReactNode }) {
+/** v29.22: every chart carries an accessible label and a "View as table" alternative. */
+export type ChartTableData = { label: string; head: string[]; rows: ReactNode[][] };
+
+export function ChartTable({ table }: { table: ChartTableData }) {
+  if (!table.rows.length) return null;
+  return (
+    <details className="chart-table">
+      <summary>View as table</summary>
+      <div className="table-wrap">
+        <table className="table dense">
+          <caption className="sr-only">{table.label}</caption>
+          <thead>
+            <tr>{table.head.map((h, i) => <th key={h} className={i ? "num" : undefined}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {table.rows.map((r, i) => (
+              <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "num" : undefined}>{c}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function Frame({ height, loading, empty, children, table }: { height: number; loading?: boolean; empty?: ReactNode; children: ReactNode; table?: ChartTableData }) {
   if (loading) return <LoadingState height={height} />;
   if (empty) return <div style={{ minHeight: height, display: "grid", alignItems: "center" }}>{empty}</div>;
   return (
-    <div className="chart-box" style={{ height }}>
-      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-        {children as React.ReactElement}
-      </ResponsiveContainer>
-    </div>
+    <>
+      <div className="chart-box" style={{ height }} role="img" aria-label={table ? `${table.label}. Open “View as table” below for the figures.` : "Chart"}>
+        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+          {children as React.ReactElement}
+        </ResponsiveContainer>
+      </div>
+      {table && <ChartTable table={table} />}
+    </>
   );
 }
 
@@ -129,7 +157,12 @@ export function NetWorthChart({ history, loading, height = 300 }: { history?: Hi
     ) : null;
   return (
     <>
-      <Frame height={height} loading={loading} empty={empty}>
+      <Frame
+        height={height}
+        loading={loading}
+        empty={empty}
+        table={{ label: "Net worth from recorded snapshots", head: ["Month", "Total assets", "Total liabilities", "Net worth"], rows: data.map((d) => [fmtMonth(d.month, true), inr(d.total_assets), inr(d.total_liabilities), inr(d.net_worth)]) }}
+      >
         <LineChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />
@@ -253,7 +286,12 @@ export function CashFlowChart({ months, loading, height = 300 }: { months?: Cash
   ) : null;
   return (
     <>
-      <Frame height={height} loading={loading} empty={empty}>
+      <Frame
+        height={height}
+        loading={loading}
+        empty={empty}
+        table={{ label: "Monthly income, expenses, investments, loan payments and savings", head: ["Month", ...CF_SERIES.map((c) => c.label)], rows: data.map((m) => [fmtMonth(m.month, true), ...CF_SERIES.map((c) => inr(m[c.key]))]) }}
+      >
         <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barGap={2} barCategoryGap="22%">
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
@@ -278,7 +316,7 @@ export function SavingsRateChart({ months, loading, height = 240 }: { months?: C
       <EmptyState icon={LineIcon} title="No savings rate yet" description="Savings rate needs at least one month with recorded income." compact />
     ) : null;
   return (
-    <Frame height={height} loading={loading} empty={empty}>
+    <Frame height={height} loading={loading} empty={empty} table={{ label: "Savings rate by month", head: ["Month", "Savings rate"], rows: data.map((d) => [fmtMonth(d.month, true), isNum(d.rate) ? pct(d.rate) : "—"]) }}>
       <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
@@ -307,7 +345,11 @@ export function PortfolioPerformanceChart({
   if (series.length >= 2) {
     return (
       <>
-        <Frame height={height} loading={loading}>
+        <Frame
+          height={height}
+          loading={loading}
+          table={{ label: "Invested amount and market value by month", head: ["Month", "Invested", "Market value", "Unrealised gain"], rows: series.map((h) => [fmtMonth(h.month, true), inr(h.invested_amount), inr(h.market_value), inr(h.market_value - h.invested_amount)]) }}
+        >
           <AreaChart data={series} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
             <defs>
               <linearGradient id="mv" x1="0" y1="0" x2="0" y2="1">
@@ -340,7 +382,12 @@ export function PortfolioPerformanceChart({
   ) : null;
   return (
     <>
-      <Frame height={height} loading={loading} empty={empty}>
+      <Frame
+        height={height}
+        loading={loading}
+        empty={empty}
+        table={{ label: "Invested against current value by asset class", head: ["Asset class", "Invested", "Current value"], rows: data.map((c) => [c.label, inr(c.invested), inr(c.current_value)]) }}
+      >
         <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barGap={3}>
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
@@ -385,7 +432,7 @@ export function HBarChart({
   const height = Math.max(160, rows.length * 32 + 20);
   const empty = !rows.length ? <EmptyState icon={BarChart3} title={emptyTitle} description={emptyDescription} compact /> : null;
   return (
-    <Frame height={empty ? 160 : height} loading={loading} empty={empty}>
+    <Frame height={empty ? 160 : height} loading={loading} empty={empty} table={{ label: name, head: ["Item", name], rows: rows.map((r) => [r.label, inr(r.value)]) }}>
       <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 16, left: 0, bottom: 0 }} barCategoryGap="28%">
         <CartesianGrid stroke={GRID} horizontal={false} />
         <XAxis type="number" tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} />
@@ -421,7 +468,12 @@ export function StackedBarChart({
   const colors = series.map((s, i) => (colorFor ? colorFor(s, i) : i < SERIES.length ? SERIES[i] : OTHER));
   return (
     <>
-      <Frame height={height} loading={loading} empty={empty}>
+      <Frame
+        height={height}
+        loading={loading}
+        empty={empty}
+        table={{ label: "Monthly totals by series", head: ["Month", ...series, "Total"], rows: rows.map((r) => [fmtMonth(String(r.month), true), ...series.map((k) => inr(Number(r[k] ?? 0))), inr(series.reduce((t, k) => t + Number(r[k] ?? 0), 0))]) }}
+      >
         <BarChart data={rows} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barCategoryGap="26%">
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(String(m))} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
@@ -462,7 +514,7 @@ export function WaterfallChart({ month, loading, height = 260 }: { month?: Cashf
   const empty = !data.length ? <EmptyState icon={BarChart3} title="No cash flow this month" description="Record transactions for this month to see where income went." compact /> : null;
   const fill = (k: string) => (k === "in" ? SERIES[0] : k === "inv" ? SERIES[3] : k === "total" ? INK : k === "deficit" ? NEG : SERIES[1]);
   return (
-    <Frame height={height} loading={loading} empty={empty}>
+    <Frame height={height} loading={loading} empty={empty} table={{ label: "Where the month's income went", head: ["Step", "Amount"], rows: data.map((d) => [d.label, inr(d.signed)]) }}>
       <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barCategoryGap="24%">
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} interval={0} />
@@ -511,7 +563,7 @@ export function SimpleLineChart({
 }) {
   const empty = data.length < 2 ? <EmptyState icon={LineIcon} title={emptyTitle} description={emptyDescription} compact /> : null;
   return (
-    <Frame height={empty ? 160 : height} empty={empty}>
+    <Frame height={empty ? 160 : height} empty={empty} table={{ label: name, head: ["Period", name], rows: data.map((d) => [xFormatter(String(d[xKey])), inr(Number(d[yKey]))]) }}>
       <LineChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis dataKey={xKey} tickFormatter={xFormatter} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} minTickGap={16} />

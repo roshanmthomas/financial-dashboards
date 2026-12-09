@@ -1,6 +1,6 @@
 "use client";
 import { calcBd, listBd } from "@/lib/breakdowns";
-import { CalendarClock, Coins, Percent, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { BadgeIndianRupee, CalendarClock, Coins, Percent, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, PortfolioPerformanceChart } from "@/components/charts";
 import { DataTable, type Column } from "@/components/DataTable";
@@ -35,6 +35,9 @@ export default function InvestmentsPage() {
   const sips = useApi<SipSummary>("/api/analytics/sips");
   const holdingsRaw = useApi<Row[]>("/api/holdings");
   const sipRows = useApi<SipScheduleRow[]>("/api/sips/schedule");
+  // Realised gains come from the Tax centre's capital-gains calculation (one source).
+  const taxCg = useApi<{ tax_year: string; capital_gains: { rows: { id: number; name: string; gain: number; treatment: string }[] } }>("/api/tax").data;
+  const realised = taxCg ? { year: taxCg.tax_year, rows: taxCg.capital_gains.rows, total: taxCg.capital_gains.rows.reduce((a, r) => a + r.gain, 0) } : null;
   const hEd = useResourceEditor("holdings");
   const sEd = useResourceEditor("sips");
   const [tab, setTab] = useState("all");
@@ -170,7 +173,7 @@ export default function InvestmentsPage() {
           !!sips.data?.monthly_total && { label: "Adding every month", value: inr(sips.data.monthly_total) },
         ]}
       />
-      <div className="grid g-5">
+      <div className="grid g-6 kpi-6">
         <StatTile breakdown={listBd("Current value, by type", (pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), amount: c.current_value, note: `${c.count} holding(s)` })), t?.current_value, "Insurance cover is never counted. ULIPs show only their fund value on Insurance.")} icon={Wallet} tone="ink" label="Current value" value={inr(t?.current_value)} sub={t?.count ? `${t.count} holdings` : "No holdings yet"} />
         <StatTile breakdown={listBd("Invested, by type", (pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), amount: c.invested })), t?.invested)} icon={Coins} tone="slate" label="You invested" value={inr(t?.invested)} sub="Total cost of current holdings" />
         <StatTile breakdown={t ? calcBd("Gain / loss", [{ label: "Current value", value: t.current_value, op: "" }, { label: "You invested", value: t.invested, op: "−" }, ...(pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), value: c.gain, op: "" as const, tone: c.gain >= 0 ? ("pos" as const) : ("neg" as const), note: "gain" }))], { label: "Gain / loss", value: t.gain }, { formula: "Current value − invested" }) : null}
@@ -193,6 +196,14 @@ export default function InvestmentsPage() {
           label="Monthly SIPs"
           value={inr(sips.data?.monthly_total)}
           sub={`${sips.data?.count ?? 0} running${sips.data?.paused_count ? ` · ${sips.data.paused_count} paused` : ""}`}
+        />
+        <StatTile
+          breakdown={realised ? listBd(`Realised gains, tax year ${realised.year}`, realised.rows.map((r) => ({ label: r.name, amount: r.gain, note: r.treatment })), realised.total) : null}
+          icon={BadgeIndianRupee}
+          tone={realised && realised.total < 0 ? "neg" : "teal"}
+          label="Realised gain"
+          value={realised ? <span className={realised.total >= 0 ? "pos" : "neg"}>{inr(realised.total)}</span> : "—"}
+          sub={realised ? `Tax year ${realised.year} · ${realised.rows.length} sale${realised.rows.length === 1 ? "" : "s"}` : "From capital gains you record"}
         />
       </div>
       {!!t?.valued_at_cost_count && (

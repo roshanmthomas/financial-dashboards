@@ -1,4 +1,5 @@
 "use client";
+import { IncomeReport, LiabilityReport, ReconciliationReport, ReportExport } from "@/components/reports/ExtraReports";
 import { assetsBd, liabilitiesBd, listBd, netWorthBd } from "@/lib/breakdowns";
 import { useGlobalMonth } from "@/lib/month";
 import { AlertTriangle, CheckCircle2, Coins, Info, Landmark, Percent, Printer, ScrollText, TrendingUp, Wallet, XCircle } from "lucide-react";
@@ -12,7 +13,7 @@ import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, monthKey, pct, pctSigned, shiftMonth, titleCase } from "@/lib/format";
 import type { HistoryPoint, LoanRow, MonthSummary, Portfolio, Position, QualityCheck } from "@/lib/types";
 
-type Tab = "monthly" | "networth" | "investments" | "expenses" | "loans" | "quality";
+type Tab = "monthly" | "networth" | "investments" | "expenses" | "income" | "loans" | "liabilities" | "reconciliation" | "quality";
 
 export default function ReportsPage() {
   const [tab, setTab] = useState<Tab>("monthly");
@@ -21,7 +22,12 @@ export default function ReportsPage() {
       <PageHeader
         title="Reports & Audit"
         description="Printable reports built from your records, plus data-quality and reconciliation checks."
-        actions={<button className="btn" onClick={() => window.print()}><Printer size={15} /> Print / save as PDF</button>}
+        actions={
+          <div className="flex" style={{ gap: 8 }}>
+            <ReportExport tab={tab} />
+            <button className="btn sm" onClick={() => window.print()}><Printer size={15} /> PDF / print</button>
+          </div>
+        }
       />
       <div className="no-print">
         <Tabs
@@ -30,7 +36,10 @@ export default function ReportsPage() {
             { value: "networth", label: "Net worth" },
             { value: "investments", label: "Investments" },
             { value: "expenses", label: "Expenses" },
+            { value: "income", label: "Income" },
             { value: "loans", label: "Loans" },
+            { value: "liabilities", label: "Liabilities" },
+            { value: "reconciliation", label: "Reconciliation" },
             { value: "quality", label: "Data quality" },
           ]}
           value={tab}
@@ -43,6 +52,9 @@ export default function ReportsPage() {
       {tab === "expenses" && <ExpenseReport />}
       {tab === "loans" && <LoanReport />}
       {tab === "quality" && <QualityReport />}
+      {tab === "income" && <IncomeReport />}
+      {tab === "liabilities" && <LiabilityReport />}
+      {tab === "reconciliation" && <ReconciliationReport />}
     </>
   );
 }
