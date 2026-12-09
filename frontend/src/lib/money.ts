@@ -9,6 +9,7 @@ export type MoneyFlow = {
   total_in: number;
   total_out: number;
   kept: number;
+  spent?: number;
   saved?: { saved: number; rate: number | null; invested: number; principal_repaid: number; kept: number; unexplained_out: number };
   from_savings: number;
   salary_recorded: boolean;

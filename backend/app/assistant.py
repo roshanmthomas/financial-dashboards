@@ -304,7 +304,7 @@ def t_afford(db: Session, today: date, amount: float | str | None = None, month:
         "question": f"Spend {inr(amt)} in {_month_label(key)}",
         "expected_income": inr(income),
         "commitments_that_month": inr(p["commitments_total"]),
-        "card_spends_already_due_that_month": inr(p["spent"]),
+        "already_spent_that_month": inr(p["spent"]),
         "left_after_commitments": inr(free_before_daily),
         "typical_day_to_day_spending": inr(usual),
         "typical_based_on": used,
@@ -314,7 +314,7 @@ def t_afford(db: Session, today: date, amount: float | str | None = None, month:
                     f"tight: fits only if you spend about {inr(amt - after_daily)} less than usual that month"
                     if free_before_daily - amt >= 0 else "does not fit: it is more than what is left after commitments"),
         "basis": ("Estimate: expected salary minus SIPs, RDs, EMIs, premiums, bills and repayments due that month, "
-                  "minus card spends already billed to that month, minus your average day-to-day spending "
+                  "minus anything already spent that month (cards included, on the day spent), minus your average day-to-day spending "
                   "(rent and premiums left out of the average as they are commitments)."),
     }
 

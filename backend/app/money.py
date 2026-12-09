@@ -157,6 +157,68 @@ def _premium_types(db: Session) -> dict[int, str]:
 # ---------------------------------------------------------------------------
 # Money flow for one month
 # ---------------------------------------------------------------------------
+def monthly_expense(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    """v29.20: THE monthly expense. Every page that shows what was spent in a
+    month shows this figure (Overview, Expenses, Where money went, Transactions
+    for a month, Budgets, Next month budget, Credit Cards' share).
+
+    Rules: every expense row in the month, however it was paid (bank, UPI,
+    cash, any credit card, or someone else's money); a card spend counts on the
+    day it was made (unless "count card spends in the bill month" is switched
+    on). Not spending: transfers (incl. card bill payments), money spent for
+    someone else (lent), reversed rows, amounts deducted at source.
+    """
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    cards = {c.id: c.name for c in db.scalars(select(m.CreditCard))}
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    rows = [t for t in counted_transactions(db, start, end) if t.txn_type == "expense"]
+    per_card: dict[str, float] = defaultdict(float)
+    cats: dict[str, float] = defaultdict(float)
+    others: dict[str, float] = defaultdict(float)
+    bank = 0.0
+    for t in rows:
+        cats[t.category or "Uncategorised"] += t.amount
+        if t.funded_by_person_id:
+            others[people.get(t.funded_by_person_id, "Someone")] += t.amount
+        elif t.card_id and not t.account_id:
+            per_card[cards.get(t.card_id, "Credit card")] += t.amount
+        else:
+            bank += t.amount
+    total = sum(t.amount for t in rows)
+    card_total = sum(per_card.values())
+    accounts = {a.id: a.name for a in db.scalars(select(m.Account))}
+    method_label = {"upi": "UPI", "card": "Card", "cash": "Cash", "netbanking": "Bank transfer",
+                    "auto_debit": "Auto-debit", "cheque": "Cheque", "other": "Other"}
+
+    def paid_with(t) -> tuple[str, str]:
+        if t.funded_by_person_id:
+            return "others", f"{people.get(t.funded_by_person_id, 'Someone')}'s money"
+        if t.card_id and not t.account_id:
+            return "card", cards.get(t.card_id, "Credit card")
+        how = method_label.get(t.payment_method or "")
+        where = accounts.get(t.account_id) if t.account_id else None
+        return "bank", " · ".join(x for x in (where, how) if x) or "Bank / cash (not set)"
+
+    audit = []
+    for t in sorted(rows, key=lambda t: (t.txn_date, t.id)):
+        kind, label = paid_with(t)
+        audit.append({"id": t.id, "date": t.txn_date.isoformat(), "description": t.description,
+                      "payee": t.payee, "category": t.category or "Uncategorised", "amount": r2(t.amount),
+                      "paid_with": label, "paid_kind": kind, "source": t.source,
+                      # a card spend counted in its bill month (only when that setting is on)
+                      "spent_on": getattr(t, "paid_on", None).isoformat() if getattr(t, "paid_on", None) else None})
+    srt = lambda d: [{"label": k, "amount": r2(v)} for k, v in sorted(d.items(), key=lambda kv: -kv[1])]
+    return {
+        "month": key, "total": r2(total), "count": len(rows),
+        "cards_total": r2(card_total), "per_card": srt(per_card),
+        "bank_total": r2(bank), "others_total": r2(sum(others.values())), "paid_by_others": srt(others),
+        "categories": [{"category": c["label"], "amount": c["amount"]} for c in srt(cats)],
+        "rows": audit,
+    }
+
+
 def month_flow(db: Session, key: str | None = None, today: date | None = None) -> dict:
     today = today or date.today()
     key = _key(key, today)
@@ -271,6 +333,8 @@ def month_flow(db: Session, key: str | None = None, today: date | None = None) -
         "still_due": plan["still_due"],
         # v29.16: the one "saved" figure every page shows (money.month_savings)
         "saved": month_savings(db, key, today),
+        # v29.20: the one monthly expense every page shows (money.monthly_expense)
+        "spent": monthly_expense(db, key, today)["total"],
     }
 
 

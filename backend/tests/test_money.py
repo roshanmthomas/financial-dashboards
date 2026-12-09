@@ -579,3 +579,43 @@ def test_next_month_budget_counts_card_spends_when_made(client):
     assert b["expense"]["all_total"] == 38000 == client.get("/api/money/expenses?month=2026-11").json()["total"]
     assert b["commitments_total"] == 25000
     assert b["remaining"] == 131000 - 18000 - 25000
+
+
+def test_one_monthly_expense_on_every_page(client):
+    """v29.20: Overview, Expenses, Where money went, month summary, cash-flow
+    chart, Left this month, Next month budget and the monthly-expense API all
+    show the same figure; Credit Cards shows only the card part of it."""
+    today = date.today()
+    d = today.replace(day=1).isoformat()
+    bank = _bank(client)
+    card = _billing_card(client)
+    p = post(client, "people", {"name": "Demo friend"})
+    rows = [
+        {"description": "Groceries", "amount": 4000, "category": "Groceries", "account_id": bank["id"]},
+        {"description": "Online order", "amount": 2500, "category": "Shopping", "card_id": card["id"]},
+        {"description": "Fuel", "amount": 1500, "category": "Fuel", "card_id": card["id"]},
+        {"description": "Market", "amount": 700, "category": "Groceries", "funded_by_person_id": p["id"]},
+        # Not my spending: bought for a friend (lent).
+        {"description": "Gift for friend", "amount": 900, "category": "Gifts", "card_id": card["id"],
+         "scope": "for_person", "person_id": p["id"]},
+    ]
+    for r in rows:
+        post(client, "transactions", {"txn_date": d, "txn_type": "expense", **r})
+    want = 4000 + 2500 + 1500 + 700
+    key = month_key(today)
+    me = client.get(f"/api/money/monthly-expense?month={key}").json()
+    assert me["total"] == want and me["cards_total"] == 4000 and me["bank_total"] == 4000 and me["others_total"] == 700
+    # The audit table lists exactly the rows behind the figure, with the card/account used.
+    assert len(me["rows"]) == 4 and sum(r["amount"] for r in me["rows"]) == want
+    assert {r["paid_with"] for r in me["rows"] if r["paid_kind"] == "card"} == {"Demo pay card"}
+    assert any(r["paid_with"].startswith("Demo bank") for r in me["rows"])
+    seen = {
+        "overview": client.get("/api/analytics/overview").json()["kpis"]["monthly_expenses"]["value"],
+        "month-summary": client.get(f"/api/analytics/month-summary?month={key}").json()["expenses"],
+        "expenses": client.get(f"/api/money/expenses?month={key}").json()["total"],
+        "plan": client.get(f"/api/money/plan?month={key}").json()["spent"],
+        "flow": client.get(f"/api/money/flow?month={key}").json()["spent"],
+        "budget": client.get(f"/api/money/budget?month={key}").json()["expense"]["all_total"],
+        "cashflow": next(r for r in client.get("/api/analytics/cashflow?months=12").json() if r["month"] == key)["expenses"],
+    }
+    assert seen == {k: want for k in seen}, seen
