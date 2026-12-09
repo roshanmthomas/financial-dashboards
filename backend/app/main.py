@@ -12,12 +12,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, money, obligations, quality, showcase, statements, sync, tax
+from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, quality, showcase, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.20.1"
+APP_VERSION = "29.22.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -91,10 +91,13 @@ if os.environ.get("MYFINANCE_REQUIRE_PASSWORD") == "1" and not auth.enabled():
     # Cloud images set this so the app never starts open to the internet.
     raise RuntimeError("MYFINANCE_PASSWORD must be set (MYFINANCE_REQUIRE_PASSWORD=1).")
 
+demo.check_safe()
 init_db()
-if os.environ.get("MYFINANCE_DISABLE_AUTO_BACKUP") != "1":
+if os.environ.get("MYFINANCE_DISABLE_AUTO_BACKUP") != "1" and not demo.enabled():
     data_io.start_auto_backup_thread()
-mail_sync.start_scheduler()
+if not demo.enabled():
+    # Showcase mode never reads a real mailbox.
+    mail_sync.start_scheduler()
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +281,19 @@ ROUTERS = [
 @app.get("/api/health")
 def health():
     # Public endpoint: reveals no financial data.
-    return {"status": "ok", "version": APP_VERSION}
+    return {"status": "ok", "version": APP_VERSION, "demo": demo.enabled()}
+
+
+@app.post("/api/demo/reset")
+def demo_reset():
+    # Exists only in showcase mode, which never runs on a real finance.db.
+    if not demo.enabled():
+        raise HTTPException(404, "Not found")
+    try:
+        demo.reset()
+    except FileNotFoundError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
 
 
 @app.get("/api/meta")

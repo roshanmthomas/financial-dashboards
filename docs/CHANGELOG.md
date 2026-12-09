@@ -1,5 +1,29 @@
 # Changelog
 
+## 29.22.0 · 2026-12-09 · The whole app, redesigned
+
+Every page, form, chart and setting has a new look: a private bank's client portal with modern fintech clarity, plus an optional anime layer. **No calculation changed**: every figure from `/api/analytics`, `/api/money`, `/api/obligations` and `/api/tax` was compared with 29.21 on the demo data after each step and is identical.
+
+- **Four themes**: Private Wealth (default), Midnight Luxury, Anime Universe and Minimal. Pick one in Settings → Preferences or with the palette button; it follows you to the phone.
+- **Original anime artwork**: seven universes (Shinobi Dawn, Grand Voyage, Cursed Night, Moonlit Blade, Sky Warrior, Shadow Gate, Neon Grid), each page with its own scene. The art is drawn for Kosh and inspired by the genre; it does not use any series' characters, logos or names, which Kosh has no licence for (docs/ANIME_ASSETS.md). Intensity, characters, motion and parallax are adjustable.
+- **New shell**: sidebar groups that fold, a header with the page, date, month picker, search (Ctrl+K or /), Quick add, Ask Kosh, reminders, theme, settings and a profile menu. Every page opens with a hero.
+- **New sign-in page**: show-password toggle; errors never hint whether the password was close.
+- **Settings** gains Preferences, Notifications, Security, Integrations and Financial tabs.
+- **Charts**: every chart has a "View as table" with the same numbers, and colours that follow the theme.
+- **Expenses**: an "Every expense" tab with search, card/account/person, category and date filters and CSV export.
+- **Email Inbox**: views for Needs you, Pending, Booked, Already in Kosh and Ignored.
+- **Reports**: Income, Liabilities and Reconciliation reports; CSV and JSON export.
+- **Goals**: status (Reached, Date passed, In progress), amount remaining, linked account, close and reopen.
+- **Investments**: realised gain tile and a Portfolio Explorer treemap. **Forecast**: scenario switch and a What-if Simulator (labelled as a projection).
+- **Overview and Accounts**: Financial Story (the month in plain words), Wealth Timeline (recorded snapshots only, no filled-in months) and Achievements (proven by your records).
+- **Insurance** joins the redesign with every field and calculation unchanged; its figures now have hover breakdowns too.
+- **Showcase mode**: `python scripts/start_demo.py` runs Kosh on fictional demo data with an "Illustrative Demo Data" ribbon and a Reset button. It refuses to run on a finance.db (docs/SHOWCASE_MODE.md).
+- No database schema change. Display preferences are stored in the existing settings table.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat` (it rebuilds the frontend). **Roll back**: `git checkout 4cdbc8e` (the 29.21 merge), then `start.bat`; `git checkout main` returns to 29.22. Your data is untouched either way, since the database is not changed.
+
+**Known limitations**: goals can be closed and reopened but not paused; Overview and Ask Kosh always show the current month; a few cards keep their own month switch (kept in step with the header). Anime art is original SVG; licensed art can replace it file for file.
+
 ## 29.20.1 · 2026-12-09 · Email import books more by itself
 
 - **The first check reads the whole month so far** (from the 1st, and at least 7 days back), so December's spends are picked up as soon as Gmail is set up. Anything already in Kosh is skipped. `KOSH_MAIL_START=2026-11-01` in kosh.env reads from another date.

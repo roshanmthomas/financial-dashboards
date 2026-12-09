@@ -754,8 +754,7 @@ td.num,
 
 /* ------------------------------------------------------- demo indicator */
 .demo-ribbon {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 35;
   display: flex;
   gap: 10px;
@@ -767,6 +766,29 @@ td.num,
   color: #3d2f0d;
   background: repeating-linear-gradient(135deg, #f1dfae 0 12px, #ead39a 12px 24px);
   border-bottom: 1px solid #cdb478;
+}
+.demo-reset {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 10px;
+  border: 1px solid #b59a5a;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.demo-reset:hover {
+  background: #fff;
+}
+@media (max-width: 560px) {
+  .demo-long {
+    display: none;
+  }
+  .demo-reset {
+    white-space: nowrap;
+  }
 }
 
 /* -------------------------------------------------------------- phones */
@@ -1378,4 +1400,18 @@ td.num,
   .achievement-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* v29.22 · phone fixes found in the screenshot matrix */
+@media (max-width: 860px) {
+  html .bottom-nav {
+    background: color-mix(in srgb, var(--surface) 96%, transparent);
+  }
+  html .bn-add {
+    background: linear-gradient(145deg, var(--deep-2, #129080), var(--deep, #0b6a5f));
+  }
+}
+.due-chips .chip {
+  white-space: normal;
+  max-width: 100%;
 }
