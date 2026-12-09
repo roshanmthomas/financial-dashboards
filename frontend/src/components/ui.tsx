@@ -3,20 +3,52 @@ import { Explain, type Breakdown } from "./Explain";
 import type { LucideIcon } from "lucide-react";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Inbox, Minus, Search, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
-import { inr, inrCompact, inrSigned, isNum, pctSigned, type Maybe } from "@/lib/format";
+import { fmtMonth, inr, inrCompact, inrSigned, isNum, pctSigned, type Maybe } from "@/lib/format";
 import type { Comparison } from "@/lib/types";
 import { CountUp, SlideIndicator, useActiveIndicator } from "@/lib/motion";
+import { usePathname } from "next/navigation";
+import { MONTH_PAGES, groupFor, pageFor } from "@/lib/nav";
+import { useGlobalMonth } from "@/lib/month";
+import { AnimeHero } from "./anime/Anime";
 
 /* ------------------------------------------------------------- PageHeader */
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+/**
+ * v29.22 page hero: group eyebrow with the page icon, serif title, one-line
+ * description and actions. Private/Midnight/Minimal draw a quiet champagne
+ * contour; the Anime theme draws the page's (original) universe artwork.
+ */
+export function PageHeader({ title, description, actions, eyebrow }: { title: string; description?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode }) {
+  const pathname = usePathname() || "/";
+  const page = pageFor(pathname);
+  const Icon = page.icon;
+  const [month] = useGlobalMonth();
+  const monthPage = MONTH_PAGES.has(pathname.replace(/\/$/, "") || "/");
   return (
-    <div className="page-head">
-      <div>
+    <div className="page-head page-hero">
+      <PageContours />
+      <AnimeHero />
+      <div className="page-hero-text">
+        <div className="page-eyebrow">
+          <span className="page-eyebrow-icon" aria-hidden><Icon size={13} /></span>
+          {eyebrow ?? (groupFor(pathname) === page.label ? page.label : <>{groupFor(pathname)} · {page.label}</>)}
+          {monthPage && <span className="page-month-chip" key={month}>{fmtMonth(month, true)}</span>}
+        </div>
         <h2>{title}</h2>
         {description && <p>{description}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </div>
+  );
+}
+
+function PageContours() {
+  return (
+    <svg className="page-contours" viewBox="0 0 420 140" preserveAspectRatio="xMaxYMid slice" aria-hidden>
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <path key={i} d={`M0 ${118 - i * 14} C 90 ${96 - i * 16}, 170 ${130 - i * 12}, 260 ${92 - i * 14} S 380 ${70 - i * 10}, 420 ${60 - i * 9}`} fill="none" stroke="currentColor" strokeWidth="1" opacity={0.55 - i * 0.07} />
+      ))}
+      <circle cx="352" cy="38" r="16" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.45" />
+    </svg>
   );
 }
 

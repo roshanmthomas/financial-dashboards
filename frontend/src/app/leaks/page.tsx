@@ -8,7 +8,7 @@ import { Alert, ChartCard, EmptyState, LoadingState, PageHeader } from "@/compon
 import { NEG, SERIES } from "@/components/charts";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr } from "@/lib/format";
-import { MonthPicker, useGlobalMonth } from "@/lib/month";
+import { useGlobalMonth } from "@/lib/month";
 import type { LeakItem, LeaksData } from "@/lib/money";
 
 const ICONS: Record<string, typeof Droplets> = {
@@ -22,7 +22,7 @@ const ICONS: Record<string, typeof Droplets> = {
 };
 
 export default function LeaksPage() {
-  const [month, setMonth] = useGlobalMonth();
+  const [month] = useGlobalMonth();
   const { data, loading, error } = useApi<LeaksData>(`/api/money/leaks?month=${month}`);
   const tc = data?.true_cost;
   const subs = data?.items.find((i) => i.kind === "subscriptions");
@@ -37,7 +37,6 @@ export default function LeaksPage() {
       <PageHeader
         title="Leaks & True Cost"
         description="Money that slips away quietly: repeat charges, fees and interest, spending above your usual, and the real cost hidden inside EMIs and premiums."
-        actions={<MonthPicker month={month} onChange={setMonth} />}
       />
       {error && <Alert tone="error">{error}</Alert>}
       {loading && !data ? (

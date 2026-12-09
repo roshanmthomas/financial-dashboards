@@ -3,6 +3,9 @@ import { Inter, Source_Serif_4 } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import { BRAND } from "@/lib/brand";
 import "./globals.css";
+import "./themes.css";
+import "./design.css";
+import { PREFS_BOOT } from "@/lib/prefs-boot";
 
 // Fonts are downloaded at build time and self-hosted; no runtime requests.
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -21,7 +24,11 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-IN" className={`${inter.variable} ${serif.variable}`}>
+    <html lang="en-IN" className={`${inter.variable} ${serif.variable}`} data-theme="private" suppressHydrationWarning>
+      <head>
+        {/* Applies the saved theme before first paint (display only). */}
+        <script dangerouslySetInnerHTML={{ __html: PREFS_BOOT }} />
+      </head>
       <body>
         <AppShell>{children}</AppShell>
         <script

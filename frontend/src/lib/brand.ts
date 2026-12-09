@@ -4,4 +4,5 @@ export const BRAND = {
   tagline: "Private Wealth",
   mark: "K",
   description: "Your private wealth dashboard",
+  slogan: "Your wealth. Your journey.",
 };

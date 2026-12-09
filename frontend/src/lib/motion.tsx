@@ -14,10 +14,15 @@ export function useReducedMotion() {
   const [reduce, setReduce] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const on = () => setReduce(mq.matches);
+    // v29.22: Kosh's own "Reduce motion" preference counts too.
+    const on = () => setReduce(mq.matches || document.documentElement.dataset.motion === "reduced");
     on();
     mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    window.addEventListener("kosh:prefs", on);
+    return () => {
+      mq.removeEventListener("change", on);
+      window.removeEventListener("kosh:prefs", on);
+    };
   }, []);
   return reduce;
 }
