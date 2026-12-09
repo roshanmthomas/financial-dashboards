@@ -602,7 +602,12 @@ def card_bill_due(spent_on: date, billing_day: int, due_day: int) -> date:
 
 
 def _card_cycles(db: Session) -> dict[int, tuple[int, int]] | None:
-    """Cards whose spends count in the month their bill is due (None = setting off)."""
+    """Cards whose spends count in the month their bill is due (None = setting off).
+
+    v29.20: off unless switched on. The user wants every monthly expense figure
+    to count a card spend on the day it was made; the card bill itself still
+    follows its due date on Credit Cards and Upcoming Obligations. The older
+    key ``card_spends_when_due`` (on by default in v29.15) is ignored."""
     import json
 
     row = db.get(m.Setting, "salary")
@@ -610,7 +615,7 @@ def _card_cycles(db: Session) -> dict[int, tuple[int, int]] | None:
         cfg = json.loads(row.value) if row else {}
     except ValueError:
         cfg = {}
-    if cfg.get("card_spends_when_due") is False:
+    if cfg.get("card_spends_by_bill_month") is not True:
         return None
     return {c.id: (c.billing_day, c.due_day) for c in db.scalars(select(m.CreditCard))
             if c.billing_day and c.due_day}

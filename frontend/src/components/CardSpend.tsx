@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { CalendarClock, FileUp } from "lucide-react";
 import { useApi } from "@/lib/api";
+import { Explain } from "./Explain";
+import { listBd } from "@/lib/breakdowns";
 import { fmtDate, fmtMonth, inr } from "@/lib/format";
 import { MonthPicker, useGlobalMonth } from "@/lib/month";
 import { OTHER, SERIES } from "./charts";
@@ -84,6 +86,38 @@ export function CardSpend() {
           ))}
           <Link className="small" href="/close#import">Import another statement</Link>
         </div>
+      )}
+    </ChartCard>
+  );
+}
+
+type MonthlyExpense = { month: string; total: number; cards_total: number; per_card: { label: string; amount: number }[]; bank_total: number; others_total: number };
+
+/**
+ * v29.20: card spends only, counted on the day you spent (the same rows that make
+ * up the card part of your monthly expense on Overview and Expenses). Bank, UPI
+ * and cash spends are never shown here. Bills follow their own due dates below.
+ */
+export function CardsThisMonth() {
+  const [month] = useGlobalMonth();
+  const { data } = useApi<MonthlyExpense>(`/api/money/monthly-expense?month=${month}`);
+  if (!data) return null;
+  return (
+    <ChartCard
+      title={`Spent on cards in ${fmtMonth(month, true)}`}
+      subtitle="Card spends only, on the day you spent. Bank, UPI and cash are not included here."
+      action={<Link className="btn sm" href="/expenses">All expenses</Link>}
+    >
+      <div className="flex between wrap" style={{ gap: 12, alignItems: "baseline" }}>
+        <Explain breakdown={listBd("Card spends, by card", data.per_card, data.cards_total, `Part of your ${inr(data.total)} monthly expense (the rest: ${inr(data.bank_total)} bank, UPI & cash${data.others_total ? `, ${inr(data.others_total)} paid with others' money` : ""}). Each card's bill follows its own statement and due date.`)}>
+          <span className="serif big-num">{inr(data.cards_total)}</span>
+        </Explain>
+        <span className="muted small">of {inr(data.total)} spent in all</span>
+      </div>
+      {data.per_card.length > 0 ? (
+        <SegmentBar parts={data.per_card.map((c, i) => ({ label: c.label, value: c.amount, color: SERIES[(i + 1) % SERIES.length] }))} />
+      ) : (
+        <p className="muted small" style={{ marginBottom: 0 }}>No card spends recorded this month.</p>
       )}
     </ChartCard>
   );

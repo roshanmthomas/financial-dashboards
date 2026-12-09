@@ -24,7 +24,7 @@ type Budget = {
   month: string; next_month: string;
   income: number; income_recorded: number; usual_salary: number | null; income_source: "recorded" | "usual salary" | "none";
   expense: {
-    total: number; count: number; card_spends: number; other_spends: number; fixed_bills: number;
+    total: number; all_total: number; count: number; card_spends: number; other_spends: number; fixed_bills: number;
     fixed_items: { description: string; amount: number; date: string }[];
     by_how: { label: string; amount: number }[]; categories: { category: string; amount: number }[];
     days_gone: number; days_in_month: number; partial_month: boolean; projected: number | null; other_pages_spent: number; card_spends_counted_later: number;
@@ -40,6 +40,7 @@ type Budget = {
 };
 
 const BASIS_LABEL: Record<Basis, string> = { month: "As spent", projected: "At this pace", average: "3-month average" };
+const LINE_LABEL: Record<Basis, string> = { month: "Everyday spending", projected: "Everyday spending (at this pace)", average: "Everyday spending (3-month average)" };
 
 export function NextMonthBudget({ month }: { month: string }) {
   const { data: b, loading, error } = useApi<Budget>(`/api/money/budget?month=${month}`);
@@ -58,8 +59,8 @@ export function NextMonthBudget({ month }: { month: string }) {
   const nextM = fmtMonth(b.next_month, true);
   const gap = Math.round(e.card_spends_counted_later);
 
-  const expenseBd = listBd(
-    `Monthly expense, ${thisM}`,
+  const everydayBd = listBd(
+    `Everyday spending, ${thisM}`,
     e.by_how.map((h) => ({ label: h.label, amount: h.amount })),
     e.total,
     <>Card spends count on the day you spent. Spends for other people are money lent, and card bill payments are transfers: neither is counted. {e.fixed_bills > 0 ? <>Rent, premiums and bills ({inr(e.fixed_bills)}) are left out here because they come back below as next month&apos;s commitments.</> : null}</>,
@@ -72,7 +73,11 @@ export function NextMonthBudget({ month }: { month: string }) {
       ], { label: "Expected for the month", value: b.expense_options.projected }, { noBars: true })
     : basis === "average"
       ? listBd("3-month average", b.history.map((h) => ({ label: fmtMonth(h.month, true), amount: h.total })), b.expense_options.average, "Months with no spends recorded are left out of the average.")
-      : expenseBd;
+      : everydayBd;
+  const expenseBd = calcBd(`Monthly expense, ${thisM}`, [
+    { label: "Everyday spending (bank, UPI, cash & cards)", value: e.total, op: "+" },
+    { label: "Rent, premiums & bills paid", value: e.fixed_bills, op: "+" },
+  ], { label: "Monthly expense", value: e.all_total }, { foot: "The same figure as Expenses and Overview. Rent, premiums and bills are planned below as next month's commitments, so only everyday spending is used for the budget." });
   const incomeBd = calcBd(`Income for ${nextM}`, [
     { label: "Recorded for next month", value: b.income_recorded, op: "+" },
     { label: "Usual salary (not recorded yet)", value: b.income_source === "usual salary" ? b.usual_salary : 0, op: "+" },
@@ -85,7 +90,7 @@ export function NextMonthBudget({ month }: { month: string }) {
     b.friends_cover ? `People repay ${inr(b.friends_cover)} of these EMIs; that is added back.` : "Taken from your SIPs, RDs, EMIs, premiums and fixed bills. Nothing to enter.");
   const remainBd = calcBd(`Budget for ${nextM}`, [
     { label: `Income for ${nextM}`, value: b.income, op: "+" },
-    { label: `Monthly expense (${BASIS_LABEL[basis].toLowerCase()})`, value: expense, op: "−" },
+    { label: LINE_LABEL[basis], value: expense, op: "−" },
     { label: "SIPs, RDs, EMIs, premiums & bills", value: b.commitments_total, op: "−", tone: "neg" },
     { label: "People repaying EMIs", value: b.friends_cover, op: "+", tone: "pos" },
   ], { label: "Left for next month", value: remaining }, { formula: "Income − monthly expense − commitments" });
@@ -108,7 +113,7 @@ export function NextMonthBudget({ month }: { month: string }) {
           </div>
           <div className="safe-math">
             <div className="flex between"><span>Income for {nextM}</span><Explain breakdown={incomeBd}><b className="num pos">{inr(b.income)}</b></Explain></div>
-            <div className="flex between"><span>Monthly expense ({BASIS_LABEL[basis].toLowerCase()})</span><Explain breakdown={basisBd}><b className="num">− {inr(expense)}</b></Explain></div>
+            <div className="flex between"><span>{LINE_LABEL[basis]}</span><Explain breakdown={basisBd}><b className="num">− {inr(expense)}</b></Explain></div>
             <div className="flex between"><span>SIPs, RDs, EMIs, premiums & bills</span><Explain breakdown={commitBd}><b className="num neg">− {inr(b.commitments_total)}</b></Explain></div>
             {b.friends_cover > 0 && <div className="flex between"><span>People repaying EMIs</span><Explain breakdown={listBd("People repaying EMIs", b.friends_cover_items.map((f) => ({ label: `${f.person ?? "Someone"} · ${f.loan}`, amount: f.amount })), b.friends_cover)}><b className="num pos">+ {inr(b.friends_cover)}</b></Explain></div>}
             <div className="flex between total"><span>Left for {nextM}</span><Explain breakdown={remainBd}><b className="num">{inr(remaining)}</b></Explain></div>
@@ -118,7 +123,7 @@ export function NextMonthBudget({ month }: { month: string }) {
       </section>
 
       <div className="grid g-4 section">
-        <StatTile breakdown={expenseBd} icon={Wallet} tone="ochre" label="Monthly expense" value={inr(e.total)} sub={`${e.count} spends in ${thisM}, cards included`} />
+        <StatTile breakdown={expenseBd} icon={Wallet} tone="ochre" label="Monthly expense" value={inr(e.all_total)} sub={e.fixed_bills ? `${inr(e.total)} everyday + ${inr(e.fixed_bills)} rent & bills` : `${e.count} spends in ${thisM}, cards included`} />
         <StatTile breakdown={listBd(`Card spends, ${thisM}`, e.by_how.filter((h) => h.label !== "Bank, UPI & cash" && !h.label.startsWith("Paid by")).map((h) => ({ label: h.label, amount: h.amount })), e.card_spends, "Counted the day you swiped. The bill itself still follows its due date on Credit Cards and Upcoming Obligations.")} icon={CreditCard} tone="slate" label="Of which on cards" value={inr(e.card_spends)} sub={`${inr(e.other_spends)} by bank, UPI & cash`} />
         <StatTile breakdown={commitBd} icon={CalendarClock} tone="neg" label={`Committed in ${fmtMonth(b.next_month)}`} value={inr(b.commitments_total)} sub="SIPs, RDs, EMIs, premiums, bills" />
         <StatTile breakdown={incomeBd} icon={PiggyBank} tone="teal" label={`Income for ${fmtMonth(b.next_month)}`} value={inr(b.income)} sub={b.income_source === "usual salary" ? "Your usual salary" : b.income_source === "recorded" ? "Recorded" : "Not set"} />

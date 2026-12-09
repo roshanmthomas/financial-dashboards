@@ -27,7 +27,9 @@ export default function MoneyFlowPage() {
   const { data, loading, error } = useApi<MoneyFlow>(`/api/money/flow?month=${month}`);
   const buckets = useApi<Buckets>(`/api/money/buckets?month=${month}`).data;
   const gap = data?.uses.find((u) => u.key === "gap:out")?.amount ?? 0;
-  const spent = data ? data.uses.filter((u) => ["Spending", "Leaks", "Insurance", "Debt cost"].includes(u.group)).reduce((s, u) => s + u.amount, 0) : 0;
+  // v29.20: the one monthly expense (same as Overview and Expenses). Loan interest is shown apart.
+  const spent = data ? (data.spent ?? data.uses.filter((u) => ["Spending", "Leaks", "Insurance"].includes(u.group)).reduce((s, u) => s + u.amount, 0)) : 0;
+  const interest = data ? data.uses.filter((u) => u.group === "Debt cost").reduce((s, u) => s + u.amount, 0) : 0;
   const saved = data ? (data.saved?.saved ?? data.uses.filter((u) => ["Investing", "Debt repaid"].includes(u.group)).reduce((s, u) => s + u.amount, 0) + data.kept) : 0;
   const empty = data && data.total_in === 0 && data.total_out === 0;
 
@@ -70,7 +72,7 @@ export default function MoneyFlowPage() {
           />
           <div className="grid g-4 section">
             <StatTile breakdown={listBd("Money in", data.sources.map((x) => ({ label: x.label, amount: x.amount })), data.total_in, "Income, money back from people and anything the bank shows that no row explains.")} icon={ArrowDownLeft} tone="teal" label="Money in" value={inr(data.total_in)} sub={`${data.sources.length} source${data.sources.length === 1 ? "" : "s"}`} />
-            <StatTile breakdown={listBd("Spent", data.uses.filter((u) => ["Spending", "Leaks", "Insurance", "Debt cost"].includes(u.group)).map((u) => ({ label: u.label, amount: u.amount, note: u.group })), spent, "Includes insurance premiums, fees and loan interest. Loan principal is saving, not spending.")} icon={ArrowUpRight} tone="ochre" label="Spent" value={inr(spent)} sub={data.total_in ? `${pct((100 * spent) / data.total_in, 0)} of money in` : undefined} />
+            <StatTile breakdown={listBd("Spent", data.uses.filter((u) => ["Spending", "Leaks", "Insurance"].includes(u.group)).map((u) => ({ label: u.label, amount: u.amount, note: u.group })), spent, `The same monthly expense as Overview and Expenses: every spend, cards included, on the day spent.${interest > 0 ? ` Loan interest (${inr(interest)}) is part of your EMIs and shown in the flow below, not here.` : ""}`)} icon={ArrowUpRight} tone="ochre" label="Spent" value={inr(spent)} sub={data.total_in ? `${pct((100 * spent) / data.total_in, 0)} of money in` : undefined} />
             <StatTile breakdown={data.saved ? calcBd("Saved", [{ label: "Invested", value: data.saved.invested, op: "+" }, { label: "Loan principal repaid", value: data.saved.principal_repaid, op: "+" }, { label: "Kept in the bank", value: data.saved.kept, op: "+" }], { label: "Saved", value: data.saved.saved }, { formula: "Invested + loan principal + what stayed in the bank", foot: data.saved.unexplained_out ? `${inr(data.saved.unexplained_out)} left the bank with no record and is not counted as saved.` : undefined }) : null} icon={PiggyBank} tone="olive" label="Saved" value={inr(saved)} sub="Invested + loan principal + kept in the bank" />
             <StatTile breakdown={data ? { title: "Not recorded", formula: "Opening + money in − money out − closing, per bank account", lines: [{ label: "Bank balances fell by more than the rows say", value: gap, op: "" }], foot: "Add the missing rows, import a statement, or book it on Month-end close." } : null} icon={CircleHelp} tone={gap > 0 ? "neg" : "slate"} label="Not recorded" value={inr(gap)} sub={<Link href="/close">Find it on Month-end Close</Link>} />
           </div>

@@ -1,6 +1,6 @@
 # Changelog
 
-## 29.19.1 · 2026-12-09 · Email import books more by itself
+## 29.20.1 · 2026-12-09 · Email import books more by itself
 
 - **The first check reads the whole month so far** (from the 1st, and at least 7 days back), so December's spends are picked up as soon as Gmail is set up. Anything already in Kosh is skipped. `KOSH_MAIL_START=2026-11-01` in kosh.env reads from another date.
 - **Fewer questions**: spends at shops Kosh has no category for are now booked with the category left empty (they show as Uncategorised; add a category on Transactions any time). Salary credits within 10% of your usual salary (Month-end Close → Salary) are booked as Salary. ATM cash goes to your cash wallet if you have one, otherwise it counts as spent.

@@ -9,6 +9,7 @@ export type MoneyFlow = {
   total_in: number;
   total_out: number;
   kept: number;
+  spent?: number;
   saved?: { saved: number; rate: number | null; invested: number; principal_repaid: number; kept: number; unexplained_out: number };
   from_savings: number;
   salary_recorded: boolean;
@@ -53,4 +54,4 @@ export type Buckets = {
   config: { needs: string[]; wants: string[] };
 };
 
-export type SalarySetting = { usual_amount?: number | null; salary_day?: number | null; counts_for_next_month?: boolean; next_month_from_day?: number | null; card_spends_when_due?: boolean };
+export type SalarySetting = { usual_amount?: number | null; salary_day?: number | null; counts_for_next_month?: boolean; next_month_from_day?: number | null; card_spends_when_due?: boolean; card_spends_by_bill_month?: boolean };

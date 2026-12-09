@@ -124,7 +124,9 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   // v29.16: tiles and list start on this month, like the story above them ("All" shows everything)
   const [range, setRange] = useState<DateRange>(() => {
     const n = new Date();
-    return { from: `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-01`, to: "" };
+    const ym = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
+    const last = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+    return { from: `${ym}-01`, to: `${ym}-${String(last).padStart(2, "0")}` };
   });
   const phone = useIsPhone();
   const [showFilters, setShowFilters] = useState(false);
@@ -152,7 +154,10 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
   }, [data, q, type, category, account, range]);
 
   const totals = useMemo(() => {
-    const live = rows.filter((t) => t.status !== "reversed" && !t.deducted_at_source);
+    // v29.20: same rules as the monthly expense on every page: money spent for
+    // someone else is lent (People), not your spending.
+    const live = rows.filter((t) => t.status !== "reversed" && !t.deducted_at_source && t.scope !== "for_person");
+    const lent = rows.filter((t) => t.status !== "reversed" && t.scope === "for_person").reduce((s, t) => s + Number(t.amount), 0);
     const sum = (k: string) => live.filter((t) => t.txn_type === k).reduce((s, t) => s + Number(t.amount), 0);
     const cats = new Map<string, number>();
     live.filter((t) => t.txn_type === "expense").forEach((t) => cats.set(String(t.category || "Uncategorised"), (cats.get(String(t.category || "Uncategorised")) ?? 0) + Number(t.amount)));
@@ -165,7 +170,7 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
       live.filter((t) => t.txn_type === k).forEach((t) => mm.set(String(t.category || "Uncategorised"), (mm.get(String(t.category || "Uncategorised")) ?? 0) + Number(t.amount)));
       return Array.from(mm.entries()).sort((a, b) => b[1] - a[1]).map(([label, amount]) => ({ label, amount }));
     };
-    return { income: sum("income"), expense: sum("expense"), investment: sum("investment"), loan: sum("loan_payment"), topCats, count, biggest, byCat };
+    return { income: sum("income"), expense: sum("expense"), investment: sum("investment"), loan: sum("loan_payment"), topCats, count, biggest, byCat, lent };
   }, [rows]);
 
   const cols: Column<Row>[] = [
@@ -210,7 +215,7 @@ function TransactionList({ ed }: { ed: ReturnType<typeof useResourceEditor> }) {
     <>
       <div className="grid g-4">
         <StatTile breakdown={listBd("Money in, by category", totals.byCat("income"), totals.income, "For the rows shown by the filters. Transfers are left out.")} icon={ArrowDownCircle} tone="teal" label="Money in" value={<span className="pos">{inr(totals.income)}</span>} sub={`${totals.count("income")} income entries`} />
-        <StatTile breakdown={listBd("Spent, by category", totals.byCat("expense"), totals.expense, "For the rows shown by the filters.")} icon={ArrowUpCircle} tone="ochre" label="Spent" value={inr(totals.expense)} sub={totals.income > 0 ? `${pct((totals.expense / totals.income) * 100, 0)} of money in` : `${totals.count("expense")} expenses`} />
+        <StatTile breakdown={listBd("Spent, by category", totals.byCat("expense"), totals.expense, <>For the rows shown by the filters: bank, UPI, cash and card spends on the day spent. For a whole month it matches Overview and Expenses.{totals.lent > 0 ? ` ${inr(totals.lent)} spent for other people is lent, not counted.` : ""}</>)} icon={ArrowUpCircle} tone="ochre" label="Spent" value={inr(totals.expense)} sub={totals.income > 0 ? `${pct((totals.expense / totals.income) * 100, 0)} of money in` : `${totals.count("expense")} expenses`} />
         <StatTile breakdown={listBd("Invested, by category", totals.byCat("investment"), totals.investment, "EPF deducted at source is left out (already outside your take-home).")} icon={TrendingUp} tone="olive" label="Invested" value={inr(totals.investment)} sub={totals.income > 0 ? `${pct((totals.investment / totals.income) * 100, 0)} of money in` : `${totals.count("investment")} entries`} />
         <StatTile breakdown={listBd("Loan payments", totals.byCat("loan_payment"), totals.loan)} icon={Landmark} tone="slate" label="Loan payments" value={inr(totals.loan)} sub={`${totals.count("loan_payment")} EMIs and repayments`} />
       </div>
