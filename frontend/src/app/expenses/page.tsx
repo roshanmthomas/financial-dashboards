@@ -8,7 +8,9 @@ import { Insight } from "@/components/Insight";
 import { openQuickAdd } from "@/components/AppShell";
 import { AXIS, ChartTooltip, DonutChart, GRID, INK, Legend, OTHER, SERIES, StackedBarChart } from "@/components/charts";
 import { DivergingBars, RankBars, SegmentBar, StatTile } from "@/components/visuals";
-import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, StatusBadge } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, StatusBadge, Tabs } from "@/components/ui";
+import { NextMonthBudget } from "@/components/NextMonthBudget";
+import { useState } from "react";
 import { api, useApi } from "@/lib/api";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
@@ -35,6 +37,7 @@ type Plan = {
 
 export default function ExpensesPage() {
   const [month, setMonth] = useGlobalMonth();
+  const [tab, setTab] = useState<"month" | "budget">("month");
   const { data, loading, error } = useApi<Exp>(`/api/money/expenses?month=${month}`);
   const plan = useApi<Plan>(`/api/money/plan?month=${month}`).data;
   const ed = useResourceEditor("transactions", (r) => String(r.description));
@@ -61,6 +64,8 @@ export default function ExpensesPage() {
           </div>
         }
       />
+      <Tabs tabs={[{ value: "month", label: "This month" }, { value: "budget", label: "Next month budget" }]} value={tab} onChange={setTab} />
+      {tab === "budget" ? <NextMonthBudget month={month} /> : <>
       {error && <Alert tone="error">{error}</Alert>}
       {loading && !data ? (
         <LoadingState height={320} />
@@ -170,6 +175,7 @@ export default function ExpensesPage() {
           )}
         </>
       ) : null}
+      </>}
       {ed.element}
     </>
   );

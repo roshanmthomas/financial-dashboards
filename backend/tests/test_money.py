@@ -534,3 +534,42 @@ def test_budget_counts_every_spend_in_its_category(client):
                                   "txn_type": "expense", "category": "Rent", "scope": "personal"})
     b = client.get("/api/analytics/budgets").json()
     assert b["rows"][0]["actual"] == 25000
+
+
+def test_next_month_budget_counts_card_spends_when_made(client):
+    """v29.19: monthly expense counts personal card spends in the month they were
+    made; card bills still follow their due date elsewhere."""
+    bank = _bank(client, as_of=date(2026, 11, 1))
+    card = _billing_card(client)
+    client.put("/api/settings/salary", json={"usual_amount": 131000, "salary_day": 28})
+    p = post(client, "people", {"name": "Demo friend"})
+    post(client, "transactions", {"txn_date": "2026-11-05", "description": "Groceries", "amount": 6000,
+                                  "txn_type": "expense", "category": "Groceries", "account_id": bank["id"]})
+    post(client, "transactions", {"txn_date": "2026-11-08", "description": "Demo online order", "amount": 12000,
+                                  "txn_type": "expense", "category": "Shopping", "card_id": card["id"]})
+    post(client, "transactions", {"txn_date": "2026-11-09", "description": "Gift for friend", "amount": 3000,
+                                  "txn_type": "expense", "category": "Shopping", "card_id": card["id"],
+                                  "scope": "for_person", "person_id": p["id"]})
+    post(client, "transactions", {"txn_date": "2026-11-20", "description": "Card bill", "amount": 9000,
+                                  "txn_type": "transfer", "card_id": card["id"], "account_id": bank["id"]}, code=(200, 201, 422))
+    post(client, "sips", {"name": "Demo index fund", "amount": 5000, "day_of_month": 5})
+    b = client.get("/api/money/budget?month=2026-11").json()
+    assert b["next_month"] == "2026-12"
+    exp = b["expense"]
+    assert exp["total"] == 18000 and exp["card_spends"] == 12000  # friend's gift and card bill left out
+    assert exp["other_pages_spent"] == 6000                      # bill-month view puts the card spend in December
+    assert exp["card_spends_counted_later"] == 12000
+    assert b["income"] == 131000 and b["income_source"] == "usual salary"
+    assert b["commitments_total"] == 5000
+    assert b["remaining"] == 131000 - 18000 - 5000
+    # The bill-month figures on other pages are unchanged.
+    assert client.get("/api/money/plan?month=2026-11").json()["spent"] == 6000
+    # Rent paid this month comes back next month as a commitment: counted once.
+    post(client, "recurring-obligations", {"name": "Demo rent", "kind": "rent", "amount": 20000, "frequency": "monthly",
+                                           "next_due_date": "2026-11-03"})
+    post(client, "transactions", {"txn_date": "2026-11-03", "description": "Rent", "amount": 20000,
+                                  "txn_type": "expense", "category": "Rent", "account_id": bank["id"]})
+    b = client.get("/api/money/budget?month=2026-11").json()
+    assert b["expense"]["total"] == 18000 and b["expense"]["fixed_bills"] == 20000
+    assert b["commitments_total"] == 25000
+    assert b["remaining"] == 131000 - 18000 - 25000

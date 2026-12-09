@@ -1083,6 +1083,11 @@ def money_expenses(month: str | None = MONTH, db: Session = Depends(get_db)):
     return money.expenses_report(db, month)
 
 
+@app.get("/api/money/budget")
+def money_budget(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return money.next_month_budget(db, month)
+
+
 @app.get("/api/money/safe-to-spend")
 def money_safe(db: Session = Depends(get_db)):
     return money.safe_to_spend(db)
