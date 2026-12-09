@@ -55,6 +55,11 @@ Double-click `scripts\windows\setup_ai.bat`. It installs Ollama and downloads th
 `qwen3:8b` model (about 5 GB) so Ask Kosh can answer questions about your money,
 running entirely on this laptop. Details: [AI_ASSISTANT.md](AI_ASSISTANT.md).
 
+### 6. Optional: transactions from Gmail, three times a day
+Make a Google app password (myaccount.google.com/apppasswords), then double-click
+`scripts\windows\setup_gmail.bat`. Kosh then reads your bank, card, CRED and Groww alert
+emails at 8 AM, 1 PM and 8 PM and books or marks them; see docs/EMAIL_IMPORT.md.
+
 ## Everyday use
 - **Laptop:** open <http://127.0.0.1:8000>.
 - **Phone:** tap the Kosh icon, then **+** to add an expense.

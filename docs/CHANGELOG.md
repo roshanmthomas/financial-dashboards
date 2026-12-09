@@ -1,5 +1,15 @@
 # Changelog
 
+## 29.19.0 · 2026-12-09 · Transactions from Gmail, three times a day
+
+- **Kosh reads your alert emails at 8 AM, 1 PM and 8 PM** (India time) while it runs on the laptop, and catches up on a missed run when the laptop comes back on. Set up once with `scripts\windows\setup_gmail.bat` and a Google app password; see docs/EMAIL_IMPORT.md.
+- **Marked, not just added**: a SIP, RD, loan EMI, premium, bill or repayment due around that date for that amount is marked paid through the same path as the Mark paid button. Groww SIP confirmations mark the SIP instalment paid.
+- **Pairs the two halves of one payment**: a debit from one of your accounts and the credit into another becomes one transfer; a bank debit to CRED plus the card's "payment received" email becomes one card bill payment that also marks the bill paid. Transfers stay out of income and spending.
+- **Nothing twice**: an email for a transaction already in Kosh (Quick add, Mark paid, an import) is marked "Already in Kosh".
+- **New page: Email Inbox** (Money → Email Inbox). Anything Kosh isn't sure about (money from or to people, salary, unknown cards or accounts, uncategorised spends, ATM cash, emails it couldn't fully read) waits under **Needs you** with a suggestion. **Book it** as a spend, money in, a People entry, a transfer, a card bill or an investment; tick "Next time…" to teach Kosh the category. Every booked email has **Undo**.
+- Reads HDFC, Axis, ICICI credit card, CRED, Jupiter (Federal) and Groww alerts. Other banks' transaction emails still land in Needs you.
+- Gmail is opened read-only; the app password stays in kosh.env on the laptop.
+
 ## 29.18.0 · 2026-12-08 · See how every number is made
 
 - **Hover any figure to see how it adds up.** On every page except Insurance, the tiles, totals and the Overview hero open a breakdown card: each amount that makes up the figure, with a bar for its share, the operation (+, −, ÷) and the total. Calculated figures (utilisation, return, savings rate, tax) show their formula.

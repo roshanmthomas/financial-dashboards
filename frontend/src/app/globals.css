@@ -3157,3 +3157,8 @@ a.ask-source:hover { background: #cde7dd; }
   .ask-status { font-size: 12px; }
 }
 .ask-btn { color: var(--teal); }
+
+/* v29.19 Email Inbox */
+@keyframes kosh-spin { to { transform: rotate(360deg); } }
+.spin { animation: kosh-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
