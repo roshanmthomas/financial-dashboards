@@ -10,6 +10,7 @@ import { AXIS, ChartTooltip, DonutChart, GRID, INK, Legend, OTHER, SERIES, Stack
 import { DivergingBars, RankBars, SegmentBar, StatTile } from "@/components/visuals";
 import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, StatusBadge, Tabs } from "@/components/ui";
 import { NextMonthBudget } from "@/components/NextMonthBudget";
+import { ExpenseAudit } from "@/components/ExpenseAudit";
 import { useState } from "react";
 import { api, useApi } from "@/lib/api";
 import { useResourceEditor } from "@/components/forms";
@@ -165,6 +166,10 @@ export default function ExpensesPage() {
                 <ChartCard title="Six-month trend" subtitle="Your five biggest categories this month, and everything else">
                   <StackedBarChart rows={data.trend} series={data.trend_series} colorFor={(s) => colorOf(s)} height={280} />
                 </ChartCard>
+              </div>
+
+              <div className="section">
+                <ExpenseAudit month={month} onEdit={(id) => open(id)} onDelete={(id) => open(id, true)} />
               </div>
             </>
           )}

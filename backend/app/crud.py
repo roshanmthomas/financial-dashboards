@@ -83,8 +83,11 @@ def make_router(
     def list_items(
         db: Session = Depends(get_db),
         include_archived: bool = Query(True),
+        limit: int | None = Query(None, ge=1, le=5000),
     ):
         stmt = select(model).order_by(*(order if isinstance(order, tuple) else (order,)))
+        if limit:
+            stmt = stmt.limit(limit)  # v29.20: e.g. Overview's recent rows, not the whole history
         if not include_archived and hasattr(model, "archived"):
             stmt = stmt.where(model.archived.is_(False))
         return [to_dict(o) for o in db.scalars(stmt)]

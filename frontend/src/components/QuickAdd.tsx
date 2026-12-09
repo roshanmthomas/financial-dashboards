@@ -39,7 +39,7 @@ const METHODS: { value: Method; label: string }[] = [
 export function QuickAdd({ onClose }: { onClose: () => void }) {
   const cats = useApi<Row[]>("/api/categories");
   const accounts = useApi<Row[]>("/api/accounts");
-  const recent = useApi<Row[]>("/api/transactions");
+  const recent = useApi<Row[]>("/api/transactions?limit=300");
   const cards = useApi<Row[]>("/api/credit-cards");
   const people = useApi<Row[]>("/api/people");
   const salary = useApi<SalarySetting>("/api/settings/salary").data;

@@ -3,7 +3,7 @@ import { calcBd, listBd } from "@/lib/breakdowns";
 import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart } from "@/components/charts";
-import { CardSpend } from "@/components/CardSpend";
+import { CardSpend, CardsThisMonth } from "@/components/CardSpend";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
@@ -140,6 +140,9 @@ export default function CreditCardsPage() {
           </ChartCard>
         </div>
       )}
+      <div className="section">
+        <CardsThisMonth />
+      </div>
       <div className="section">
         <CardSpend />
       </div>
