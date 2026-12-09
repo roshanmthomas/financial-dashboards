@@ -14,6 +14,7 @@ import { AnimeBackground } from "./anime/Anime";
 import type { Obligation } from "@/lib/types";
 import { QuickAdd } from "./QuickAdd";
 import { Toaster } from "./Toast";
+import { DemoRibbon } from "./DemoRibbon";
 import { SlideIndicator, useActiveIndicator } from "@/lib/motion";
 
 /** Open the quick-add sheet from anywhere. */
@@ -471,6 +472,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <AppSidebar collapsed={collapsed} onToggle={toggle} onNavigate={() => setMobileOpen(false)} />
       <div className="scrim" onClick={() => setMobileOpen(false)} />
       <div className="main">
+        <DemoRibbon />
         <AppHeader onMenu={() => setMobileOpen(true)} />
         {MONTH_PAGES.has(pathname.replace(/\/$/, "") || "/") && (
           <div className="mobile-month">
