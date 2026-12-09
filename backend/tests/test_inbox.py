@@ -187,7 +187,8 @@ def test_card_spend_with_known_merchant_is_booked_and_moves_card(client):
     assert got["already_seen"] == 1 and len(rows(client)) == 1
 
 
-def test_uncertain_items_go_to_review_and_are_booked_your_way(client):
+def test_uncertain_items_go_to_review_and_are_booked_your_way(client, monkeypatch):
+    monkeypatch.setenv("KOSH_MAIL_ASK_CATEGORY", "on")  # strict mode: ask about shops with no category
     s = setup(client)
     ingest(mail(1, "hdfc", hdfc_card("75.00", "DEMO TEA STALL"), "Card"),
            mail(2, "icici", icici_card("90.00", "UPI-600000000009-DEMO"), "Card", ) | {"body": icici_card("90.00", "UPI-1-DEMO", last4="9999")},
@@ -319,17 +320,45 @@ def test_manual_entry_is_not_booked_twice(client):
     assert len(client.get("/api/transactions").json()) == 1
 
 
-def test_salary_like_credit_is_suggested_not_booked(client):
+def test_salary_close_to_usual_is_booked_and_a_further_one_is_asked(client):
     s = setup(client)
     client.put("/api/settings/salary", json={"usual_amount": 120000})
-    ingest(mail(1, "hdfc", "Amount received: INR 1,23456.00 Account: XX1111 Date: "
-                f"{D.strftime('%d-%b-%Y').upper()} Reference Details: NEFT Cr-DEMO0000001-DEMO EMPLOYER Need Help?",
-                "New Deposit Alert"))
+    body = lambda amt, n: ("Amount received: INR %s Account: XX1111 Date: %s Reference Details: NEFT Cr-DEMO000000%s-DEMO "
+                           "EMPLOYER Need Help?" % (amt, D.strftime('%d-%b-%Y').upper(), n))
+    ingest(mail(1, "hdfc", body("1,23456.00", 1), "New Deposit Alert"))
     (it,) = rows(client)
+    assert it["status"] == "booked" and "Salary" in it["reason"]
+    t = client.get(f"/api/transactions/{it['transaction_id']}").json()
+    assert (t["txn_type"], t["category"], t["amount"]) == ("income", "Salary", 123456.0)
+    # 20% off the usual amount: suggested, not booked.
+    ingest(mail(2, "hdfc", body("96,000.00", 2), "New Deposit Alert"))
+    it = next(r for r in rows(client) if r["amount"] == 96000)
     assert it["status"] == "review" and it["suggestion"]["category"] == "Salary"
     r = post(client, f"inbox/{it['id']}/accept", {"mode": "income", "category": "Salary", "account_id": s["hdfc"]["id"]})
-    t = client.get(f"/api/transactions/{r['transaction_id']}").json()
-    assert (t["txn_type"], t["category"], t["amount"]) == ("income", "Salary", 123456.0)
+    assert r["status"] == "booked"
+
+
+def test_shop_spends_without_a_category_are_booked_without_one(client):
+    s = setup(client)
+    ingest(mail(1, "hdfc", hdfc_card("75.00", "DEMO TEA STALL"), "Card"),
+           mail(2, "axis", axis_account("Debited", "349.00", "UPI/P2M/600000000040/DEMO HARDWARE"), "debited"),
+           mail(3, "axis", axis_account("Debited", "850.00", "UPI/P2A/600000000041/DEMO FRIEND"), "debited"),
+           mail(4, "hdfc", "Dear Card Holder, Thank you for using your HDFC Bank Debit Card ending 9999 for ATM "
+                f"withdrawal for Rs 2000.00 in DEMO TOWN at DEMO ATM on {D.strftime('%d-%m-%Y')} 18:26:19.", "Account update"))
+    by = {r["amount"]: r for r in rows(client)}
+    assert by[75.0]["status"] == by[349.0]["status"] == by[2000.0]["status"] == "booked"
+    assert by[850.0]["status"] == "review"  # money to a person: lent, repaid or spent? Only you know.
+    t = client.get(f"/api/transactions/{by[75.0]['transaction_id']}").json()
+    assert (t["txn_type"], t["category"], t["card_id"]) == ("expense", None, s["hcard"]["id"])
+    exp = client.get("/api/money/expenses").json()
+    assert "Uncategorised" in str(exp)
+
+
+def test_first_run_reads_from_the_start_of_the_month():
+    cfg = {"first_days": 7, "start": ""}
+    assert mail_sync.first_since(date(2026, 12, 9), cfg) == date(2026, 12, 1)
+    assert mail_sync.first_since(date(2026, 12, 3), cfg) == date(2026, 11, 26)  # at least a week
+    assert mail_sync.first_since(date(2026, 12, 9), {**cfg, "start": "2026-11-15"}) == date(2026, 11, 15)
 
 
 def test_paste_endpoint_and_status(client):

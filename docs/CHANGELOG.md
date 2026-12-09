@@ -1,5 +1,12 @@
 # Changelog
 
+## 29.19.1 · 2026-12-09 · Email import books more by itself
+
+- **The first check reads the whole month so far** (from the 1st, and at least 7 days back), so December's spends are picked up as soon as Gmail is set up. Anything already in Kosh is skipped. `KOSH_MAIL_START=2026-11-01` in kosh.env reads from another date.
+- **Fewer questions**: spends at shops Kosh has no category for are now booked with the category left empty (they show as Uncategorised; add a category on Transactions any time). Salary credits within 10% of your usual salary (Month-end Close → Salary) are booked as Salary. ATM cash goes to your cash wallet if you have one, otherwise it counts as spent.
+- HDFC UPI payments are told apart by the UPI id: shop ids are booked, personal ids (like name@okaxis or a phone number) still ask, because only you know if that money was lent, repaid or spent.
+- `KOSH_MAIL_ASK_CATEGORY=on` in kosh.env brings back asking about every uncategorised spend.
+
 ## 29.19.0 · 2026-12-09 · Transactions from Gmail, three times a day
 
 - **Kosh reads your alert emails at 8 AM, 1 PM and 8 PM** (India time) while it runs on the laptop, and catches up on a missed run when the laptop comes back on. Set up once with `scripts\windows\setup_gmail.bat` and a Google app password; see docs/EMAIL_IMPORT.md.

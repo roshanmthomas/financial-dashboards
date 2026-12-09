@@ -45,7 +45,19 @@ def config() -> dict:
     return {"address": addr, "password": pw, "configured": bool(addr and pw), "times": sorted(times) or [(8, 0), (13, 0), (20, 0)],
             "senders": mail_alerts.DEFAULT_SENDERS + extra,
             "first_days": int(os.environ.get("KOSH_MAIL_FIRST_DAYS") or 7),
+            "start": (os.environ.get("KOSH_MAIL_START") or "").strip(),
             "disabled": os.environ.get("KOSH_MAIL_SYNC") == "off"}
+
+
+def first_since(today: date, cfg: dict) -> date:
+    """The very first run reads from the 1st of this month (or KOSH_MAIL_START), and at
+    least KOSH_MAIL_FIRST_DAYS back, so the month so far is picked up in one go."""
+    if cfg.get("start"):
+        try:
+            return date.fromisoformat(cfg["start"])
+        except ValueError:
+            pass
+    return min(today.replace(day=1), today - timedelta(days=cfg.get("first_days", 7)))
 
 
 def get_state(db) -> dict:
@@ -198,7 +210,7 @@ def run(reason: str = "manual", imap_factory=None, cfg: dict | None = None) -> d
                 return {"ok": False, "error": st["last_error"]}
             last_ok = st.get("last_success")
             since = (datetime.fromisoformat(last_ok).date() - timedelta(days=2)) if last_ok else \
-                started.date() - timedelta(days=cfg["first_days"])
+                first_since(started.date(), cfg)
             try:
                 emails = fetch(cfg, since, imap_factory)
                 got = ingest(db, emails)
