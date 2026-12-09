@@ -1,5 +1,6 @@
 "use client";
 import { calcBd, listBd } from "@/lib/breakdowns";
+import { Explain } from "@/components/Explain";
 import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart } from "@/components/charts";
@@ -86,7 +87,7 @@ export default function CreditCardsPage() {
         <StatTile breakdown={listBd("Credit limit, per bank", groupsList.map((g) => ({ label: g.bank, amount: g.shared_limit, note: `${g.cards.length} card(s) share it` })), t?.total_limit, "Cards from one bank share one limit, so each bank counts once.")} icon={CreditCard} tone="ink" label="Total credit limit" value={inr(t?.total_limit)} sub={`${t?.bank_count ?? 0} bank(s), shared limits counted once`} />
         <StatTile breakdown={listBd("Outstanding, per card", allCards.map((c) => ({ label: c.name, amount: c.outstanding, note: c.bank })), t?.outstanding)} icon={Wallet} tone="ochre" label="Outstanding" value={inr(t?.outstanding)} sub={`Across ${t?.card_count ?? 0} card(s)`} />
         <StatTile breakdown={listBd("Card bills due", dues.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.status === "overdue" ? " · overdue" : ""}` })), statementTotal)} icon={CalendarClock} tone="olive" label="Bills due · next 45 days" value={inr(statementTotal)} sub={dues.length ? `${dues.length} card payment(s)` : "Nothing due"} />
-        <StatTile breakdown={t ? calcBd("Utilisation", [{ label: "Outstanding", value: t.outstanding, op: "" }, { label: "Total limit", value: t.total_limit, op: "÷" }, ...groupsList.map((g) => ({ label: g.bank, value: g.utilisation_pct ?? 0, pct: true, op: "" as const, note: `${inr(g.outstanding)} of ${inr(g.shared_limit)}`, tone: g.level === "high" ? ("neg" as const) : undefined }))], { label: "Overall", value: t.utilisation_pct ?? 0, pct: true }, { noBars: true, foot: "Under 30% is healthy for your credit score." }) : null}
+        <StatTile breakdown={t ? calcBd("Utilisation", [{ label: "Outstanding", value: t.outstanding, op: "" }, { label: "Total limit", value: t.total_limit, op: "÷" }, ...groupsList.map((g) => ({ label: g.bank, value: g.utilisation_pct ?? 0, pct: true, op: "" as const, note: `${inr(g.outstanding)} of ${inr(g.shared_limit)}`, tone: g.level === "high" ? ("neg" as const) : undefined }))], { label: "Overall", value: t.utilisation_pct ?? 0, pct: true }, { noBars: true, foot: <>Under 30% is healthy for your credit score.{t.emi_balance ? <> With card EMI balances ({inr(t.emi_balance)}) included: {pct(t.utilisation_with_emis_pct, 0)}.</> : null}</> }) : null}
           icon={Gauge}
           tone={ringTone(t?.level ?? "")}
           label="Overall utilisation"
@@ -170,8 +171,13 @@ export default function CreditCardsPage() {
                 <Ring value={g.utilisation_pct} tone={ringTone(g.level)} size={120} stroke={11} label={`${g.bank} utilisation`} center={pct(g.utilisation_pct, 0)} caption="utilised" />
                 <div className="stat-list" style={{ width: "100%" }}>
                   <StatLine label="Shared limit" value={inr(g.shared_limit)} />
-                  <StatLine label="Outstanding" value={inr(g.outstanding)} />
+                  <StatLine label="Outstanding" value={<Explain breakdown={listBd(`${g.bank}: outstanding`, g.cards.map((c) => ({ label: c.name, amount: c.outstanding })), g.outstanding, "The balances you entered for each card, plus spends and premiums charged to it in Kosh since then. Card EMI balances are not added here.")}><span>{inr(g.outstanding)}</span></Explain>} />
                   <StatLine label="Available" value={inr(g.available)} />
+                  {!!g.emi_balance && (
+                    <StatLine label="Card EMI balance" sub={g.utilisation_with_emis_pct != null ? `${pct(g.utilisation_with_emis_pct, 0)} used if included` : undefined}
+                      value={<Explain breakdown={listBd(`${g.bank}: card EMI balances`, g.cards.flatMap((c) => (c.emi_balances ?? []).map((e) => ({ label: e.name, amount: e.amount, note: c.name }))), g.emi_balance,
+                        `Banks usually block the remaining EMI balance on the limit. With it: ${inr(g.outstanding + g.emi_balance)} of ${inr(g.shared_limit)} (${pct(g.utilisation_with_emis_pct, 0)}). Not added to utilisation in case your outstanding already includes it.`)}><span>{inr(g.emi_balance)}</span></Explain>} />
+                  )}
                 </div>
                 {g.level === "high" && <span className="neg small flex" style={{ gap: 4 }}><AlertTriangle size={12} /> Above 50%</span>}
               </div>
@@ -204,9 +210,10 @@ export default function CreditCardsPage() {
                             <div style={{ textAlign: "right" }}>
                               <small>{c.current_due ? `Current due · ${fmtDate(c.current_due.due_date, true)}` : "Due day"}</small>
                               {c.current_due ? (
-                                <span title={c.current_due.basis === "statement" ? "From the statement" : "Billing cycle so far: spends, card EMIs and charges already known"}>
-                                  {inr(c.current_due.amount)}{c.current_due.basis === "estimated" ? " est." : c.current_due.basis !== "statement" ? " so far" : ""}
-                                </span>
+                                <Explain breakdown={listBd(`${c.name}: current due`, (c.current_due.parts ?? []).map((x) => ({ label: x.label, amount: x.amount, note: x.note })), c.current_due.amount,
+                                  c.current_due.basis === "statement" ? "From the statement you entered." : c.current_due.basis === "estimated" ? "Statement not entered: outstanding minus spends after the statement date." : "This billing cycle so far: your spends, spends for others, card EMIs and premiums/bills set to auto-charge to this card. Paying the bill is a transfer, not a new expense.")}>
+                                  <span>{inr(c.current_due.amount)}{c.current_due.basis === "estimated" ? " est." : c.current_due.basis !== "statement" ? " so far" : ""}</span>
+                                </Explain>
                               ) : (
                                 <span>{c.due_day ?? "—"}</span>
                               )}

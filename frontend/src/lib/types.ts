@@ -134,6 +134,8 @@ export type CreditSummary = {
     available: number;
     utilisation_pct: number | null;
     level: string;
+    emi_balance?: number;
+    utilisation_with_emis_pct?: number | null;
     cards: {
       id: number;
       name: string;
@@ -144,12 +146,14 @@ export type CreditSummary = {
       outstanding: number;
       statement_due: number | null;
       last_paid?: { amount: number | null; paid_on: string | null; due_date: string } | null;
-      current_due?: { amount: number; due_date: string; basis: "statement" | "cycle_so_far" | "month_so_far" | "estimated" } | null;
+      current_due?: { amount: number; due_date: string; basis: "statement" | "cycle_so_far" | "month_so_far" | "estimated"; parts?: { label: string; amount: number; note?: string }[] } | null;
+      emi_balance?: number;
+      emi_balances?: { name: string; amount: number }[];
       outstanding_as_of: string | null;
       share_of_group_pct: number | null;
     }[];
   }[];
-  totals: { total_limit: number; outstanding: number; available: number; utilisation_pct: number | null; level: string; card_count: number; bank_count: number };
+  totals: { total_limit: number; outstanding: number; available: number; utilisation_pct: number | null; level: string; card_count: number; bank_count: number; emi_balance?: number; utilisation_with_emis_pct?: number | null };
 };
 
 export type LoanRow = {
