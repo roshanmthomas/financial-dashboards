@@ -12,7 +12,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, money, obligations, quality, statements, sync, tax
+from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, money, obligations, quality, showcase, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
@@ -1100,6 +1100,27 @@ def money_budget(month: str | None = MONTH, db: Session = Depends(get_db)):
 @app.get("/api/money/safe-to-spend")
 def money_safe(db: Session = Depends(get_db)):
     return money.safe_to_spend(db)
+
+
+# ---------------------------------------------------------------------------
+# v29.22 showcase: financial story, achievements, what-if (all read-only)
+# ---------------------------------------------------------------------------
+@app.get("/api/showcase/story")
+def showcase_story(month: str | None = MONTH, db: Session = Depends(get_db)):
+    return showcase.financial_story(db, month or analytics.month_key(date.today()))
+
+
+@app.get("/api/showcase/achievements")
+def showcase_achievements(db: Session = Depends(get_db)):
+    return showcase.achievements(db)
+
+
+@app.get("/api/showcase/what-if")
+def showcase_what_if(monthly_investment: float = Query(0, ge=0, le=1e9), annual_return_pct: float = Query(8, ge=-20, le=30),
+                     years: int = Query(10, ge=1, le=40), loan_id: int | None = None, extra_emi: float = Query(0, ge=0, le=1e9),
+                     savings_rate_pct: float | None = Query(None, ge=0, le=100), db: Session = Depends(get_db)):
+    """Hypothetical projection from the user's inputs. Saves nothing."""
+    return showcase.what_if(db, monthly_investment, annual_return_pct, years, loan_id, extra_emi, savings_rate_pct)
 
 
 @app.get("/api/money/buckets")

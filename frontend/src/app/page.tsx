@@ -1,4 +1,5 @@
 "use client";
+import { Achievements, FinancialStory, WealthTimeline } from "@/components/showcase/Showcase";
 import { CountUp } from "@/lib/motion";
 import Link from "next/link";
 import {
@@ -17,7 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useState } from "react";
-import { CashFlowChart, DonutChart, NetWorthChart, PortfolioPerformanceChart } from "@/components/charts";
+import { CashFlowChart, DonutChart, NetWorthChart, PortfolioPerformanceChart, SavingsRateChart } from "@/components/charts";
 import { ObligationList, RecentTransactions } from "@/components/domain";
 import { openQuickAdd } from "@/components/AppShell";
 import { ConfirmationDialog } from "@/components/forms";
@@ -262,6 +263,17 @@ export default function OverviewPage() {
             </div>
           )}
         </ChartCard>
+      </div>
+
+      <div className="grid g-2 section">
+        <FinancialStory />
+        <ChartCard title="Savings Rate" subtitle="Saved ÷ income for each recorded month (months without records are left out)">
+          <SavingsRateChart months={cf.data} loading={cf.loading} />
+        </ChartCard>
+      </div>
+      <div className="grid g-main section">
+        <WealthTimeline />
+        <Achievements compact />
       </div>
 
       {/* H */}

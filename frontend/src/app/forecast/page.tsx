@@ -1,4 +1,5 @@
 "use client";
+import { WhatIfSimulator } from "@/components/showcase/Showcase";
 import { calcBd } from "@/lib/breakdowns";
 import { useEffect, useState } from "react";
 import { CalendarPlus, Percent, Telescope, Wallet } from "lucide-react";
@@ -112,6 +113,9 @@ export default function ForecastPage() {
               </div>
               <Legend items={[{ label: "Projected net worth", color: INK, dashed: true }, { label: "Projected investments", color: SERIES[0], dashed: true }]} />
             </ChartCard>
+          </div>
+          <div className="section">
+            <WhatIfSimulator />
           </div>
           <div className="section">
             <Alert tone="info">Method: investments grow at the assumed return (compounded monthly) and receive the monthly addition; other assets and liabilities are held flat. Taxes, inflation and loan amortisation are not modelled.</Alert>

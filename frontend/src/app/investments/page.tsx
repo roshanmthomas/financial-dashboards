@@ -1,4 +1,5 @@
 "use client";
+import { PortfolioExplorer } from "@/components/showcase/Showcase";
 import { calcBd, listBd } from "@/lib/breakdowns";
 import { BadgeIndianRupee, CalendarClock, Coins, Percent, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -227,6 +228,9 @@ export default function InvestmentsPage() {
         </ChartCard>
       </div>
 
+      <div className="section">
+        <PortfolioExplorer holdings={pf.data?.holdings} />
+      </div>
       {movers.length > 0 && (
         <div className="grid g-main section">
           <ChartCard title="What moved your portfolio" subtitle="Gain or loss in rupees, biggest movers first" footer={<>Bars to the right made money; bars to the left are below what you paid.</>}>
