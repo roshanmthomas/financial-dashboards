@@ -781,7 +781,7 @@ def card_emi_rows(db: Session, start: date, end: date, today: date) -> tuple[lis
                 if start <= d <= end:
                     done = (ln.id, d) in paid
                     rows.append({"source": "card_emi", "group": "Card EMIs",
-                                 "description": f"{ln.name} EMI" + (f" (on {card.name})" if card else ""),
+                                 "description": (ln.name if "emi" in ln.name.lower() else f"{ln.name} EMI") + (f" (on {card.name})" if card else ""),
                                  "due_date": d.isoformat(), "amount": round(ln.emi_amount, 2), "paid": done,
                                  "overdue": not done and d < today})
         if ln.for_person_id:
@@ -1097,3 +1097,138 @@ def card_bills(db: Session, key: str | None = None, today: date | None = None) -
         })
     out.sort(key=lambda r: -r["total"])
     return {"month": key, "cards": out}
+
+
+# ---------------------------------------------------------------------------
+# v29.19: next month's budget, with card spends counted when they are made
+# ---------------------------------------------------------------------------
+def _fixed_bill_txn_ids(db: Session, start: date, end: date) -> set[int]:
+    """Recorded spends that pay a fixed commitment (rent, premium, a bill).
+
+    Those come back next month as commitments, so they are left out of
+    "everyday spending" to avoid counting them twice."""
+    from .obligations import generate
+
+    ids = {x for x in db.scalars(select(m.ObligationMark.transaction_id)) if x}
+    ids |= {x for x in db.scalars(select(m.PremiumPayment.transaction_id)) if x}
+    for it in generate(db, days=(end - start).days, today=start, lookback=0, include_paid=True):
+        if it.get("matched_txn_id"):
+            ids.add(it["matched_txn_id"])
+    return ids
+
+
+def spend_month_expenses(db: Session, key: str, today: date | None = None) -> dict:
+    """Everything the user spent in a month, counted on the day it was spent:
+    bank, UPI and cash spends plus every personal credit-card spend (the card
+    bill itself is a transfer and is never counted). Money spent for someone
+    else is lent, not spent; spends paid with someone else's money count."""
+    from .analytics import _counted_rows
+
+    today = today or date.today()
+    start, end = month_bounds(key)
+    cards = {c.id: c.name for c in db.scalars(select(m.CreditCard))}
+    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    rows = [t for t in _counted_rows(db, start, end) if t.txn_type == "expense"]
+    fixed_ids = _fixed_bill_txn_ids(db, start, end)
+    everyday = [t for t in rows if t.id not in fixed_ids]
+    fixed = [t for t in rows if t.id in fixed_ids]
+
+    def how(t):
+        if t.funded_by_person_id:
+            return f"Paid by {people.get(t.funded_by_person_id, 'someone')}"
+        if t.card_id and not t.account_id:
+            return cards.get(t.card_id, "Credit card")
+        return "Bank, UPI & cash"
+
+    by_how: dict[str, float] = defaultdict(float)
+    cats: dict[str, float] = defaultdict(float)
+    for t in everyday:
+        by_how[how(t)] += t.amount
+        cats[t.category or "Uncategorised"] += t.amount
+    card_total = sum(t.amount for t in everyday if t.card_id and not t.account_id and not t.funded_by_person_id)
+    days_in = (end - start).days + 1
+    days_gone = (min(today, end) - start).days + 1 if today >= start else 0
+    total = sum(t.amount for t in everyday)
+    partial = start <= today < end
+    # What the other pages count this month: card spends there follow their
+    # bill's due date (Month-end close → Salary), so they can be lower.
+    due_view = sum(t.amount for t in counted_transactions(db, start, end) if t.txn_type == "expense")
+    from .analytics import _card_cycles, card_counts_on
+
+    cycles = _card_cycles(db)
+    moved = sum(t.amount for t in rows if (card_counts_on(t, cycles) or t.txn_date) > end)
+    return {
+        "month": key,
+        "total": r2(total),
+        "count": len(everyday),
+        "card_spends": r2(card_total),
+        "other_spends": r2(total - card_total),
+        "fixed_bills": r2(sum(t.amount for t in fixed)),
+        "fixed_items": [{"description": t.description, "amount": r2(t.amount), "date": t.txn_date.isoformat()} for t in fixed],
+        "by_how": [{"label": k, "amount": r2(v)} for k, v in sorted(by_how.items(), key=lambda kv: -kv[1])],
+        "categories": [{"category": k, "amount": r2(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])],
+        "days_gone": days_gone, "days_in_month": days_in, "partial_month": partial,
+        "projected": r2(total / days_gone * days_in) if partial and days_gone else None,
+        "other_pages_spent": r2(due_view),
+        "card_spends_counted_later": r2(moved),
+    }
+
+
+def next_month_budget(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    """Budget for the month after ``key``:
+
+        next month's income − monthly expense − next month's commitments
+
+    Monthly expense counts card spends on the day they were made (bank-based
+    figures elsewhere are unchanged). Commitments are what is already set up for
+    next month (SIPs, RDs, loan and card EMIs, premiums, fixed bills, repayment
+    plans, own share of chits), less what people repay towards EMIs of loans
+    taken for them. Three ways to read "monthly expense" are returned: the
+    month as recorded, the month at its current pace, and the last three full
+    months' average; ``basis`` says which one ``remaining`` uses."""
+    today = today or date.today()
+    key = _key(key, today)
+    start, _ = month_bounds(key)
+    nkey = month_key(add_months(start, 1))
+    nstart, nend = month_bounds(nkey)
+
+    exp = spend_month_expenses(db, key, today)
+    history = []
+    for i in range(3, 0, -1):
+        k = month_key(add_months(start, -i))
+        history.append({"month": k, "total": spend_month_expenses(db, k, today)["total"]})
+    months_with = [h for h in history if h["total"] > 0]
+    avg3 = r2(sum(h["total"] for h in months_with) / len(months_with)) if months_with else None
+
+    # Income that pays for next month: recorded (a month-end salary counts for
+    # next month when that setting is on), else the usual salary.
+    txns = [t for t in counted_transactions(db, nstart, nend) if t.txn_type == "income"]
+    recorded = sum(t.amount for t in txns)
+    sal = get_setting(db, "salary", {}) or {}
+    usual = float(sal["usual_amount"]) if sal.get("usual_amount") else None
+    has_salary = any((t.category or "") == "Salary" for t in txns)
+    income = recorded + (usual if usual and not has_salary else 0.0)
+    income_src = ("recorded" if has_salary else "usual salary" if usual else "recorded") if recorded or usual else "none"
+
+    plan = month_plan(db, nkey, today)
+    commitments = [r for r in plan["items"]]
+    commit_total = sum(r["amount"] for r in commitments)
+    cover = plan["friends_cover"]
+
+    basis = "projected" if exp["partial_month"] and exp["projected"] is not None else "month"
+    expense = {"month": exp["total"], "projected": exp["projected"], "average": avg3}
+    used = expense[basis] or 0.0
+    remaining = income - used - commit_total + cover
+    return {
+        "month": key, "next_month": nkey,
+        "income": r2(income), "income_recorded": r2(recorded), "usual_salary": r2(usual) if usual else None,
+        "income_source": income_src,
+        "expense": exp,
+        "expense_options": expense, "history": history, "basis": basis,
+        "commitments_total": r2(commit_total),
+        "commitments": commitments,
+        "commitment_groups": plan["groups"],
+        "friends_cover": r2(cover), "friends_cover_items": plan["friends_cover_items"],
+        "remaining": r2(remaining),
+        "per_day": r2(remaining / ((nend - nstart).days + 1)) if remaining > 0 else 0.0,
+    }
