@@ -17,7 +17,7 @@ import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import type { Row } from "@/lib/types";
 import { fmtDate, fmtMonth, inr, inrCompact, pct } from "@/lib/format";
-import { MonthPicker, useGlobalMonth } from "@/lib/month";
+import { useGlobalMonth } from "@/lib/month";
 
 type Exp = {
   month: string; previous_month: string; total: number; previous_total: number; change_pct: number | null; previous_same_period?: number; compare_label?: string; partial_month?: boolean; count: number;
@@ -37,7 +37,7 @@ type Plan = {
 };
 
 export default function ExpensesPage() {
-  const [month, setMonth] = useGlobalMonth();
+  const [month] = useGlobalMonth();
   const [tab, setTab] = useState<"month" | "budget">("month");
   const { data, loading, error } = useApi<Exp>(`/api/money/expenses?month=${month}`);
   const plan = useApi<Plan>(`/api/money/plan?month=${month}`).data;
@@ -59,10 +59,7 @@ export default function ExpensesPage() {
         title="Expenses"
         description="Everything you spent this month: by category, by day, by how you paid, and against last month. Commitments still due are counted in what's left."
         actions={
-          <div className="flex" style={{ gap: 8 }}>
-            <MonthPicker month={month} onChange={setMonth} />
-            <button className="btn primary sm" onClick={openQuickAdd}><Plus size={14} /> Add expense</button>
-          </div>
+          <button className="btn primary sm" onClick={openQuickAdd}><Plus size={14} /> Add expense</button>
         }
       />
       <Tabs tabs={[{ value: "month", label: "This month" }, { value: "budget", label: "Next month budget" }]} value={tab} onChange={setTab} />

@@ -30,15 +30,15 @@ import type { CashflowMonth, HistoryPoint } from "@/lib/types";
 import { EmptyState, LoadingState } from "../ui";
 
 /** Olive/teal categorical order (validated, see globals.css --c1..--c8). Assign in order, never cycle past 8: fold into "Other". */
-export const SERIES = ["#008f80", "#b07c22", "#3f6fa8", "#6b7d10", "#b4566c", "#2aa898", "#7d5fb0", "#c4672f"];
-export const OTHER = "#a3ada6";
+export const SERIES = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
+export const OTHER = "var(--c9)";
 /** Deep brand ink for the single "total" series (net worth, savings, invested). */
-export const INK = "#1f3d36";
-export const NEG = "#b5524a";
-export const GRID = "#e9ece2";
-export const AXIS = { fontSize: 11.5, fill: "#74827a" };
-export const CURSOR = { fill: "rgba(15,125,112,0.06)" };
-const BASE = "#cfd5c6";
+export const INK = "var(--ink)";
+export const NEG = "var(--negative)";
+export const GRID = "var(--grid)";
+export const AXIS = { fontSize: 11.5, fill: "var(--text-muted)" };
+export const CURSOR = { fill: "var(--cursor)" };
+const BASE = "var(--base-track)";
 /** One drawing rhythm for every chart. Recharts' default "auto" already skips animation when the OS asks for reduced motion. */
 const DRAW = { animationDuration: 850, animationEasing: "ease-out" as const };
 
@@ -199,7 +199,7 @@ export function DonutChart({
               innerRadius="64%"
               outerRadius="96%"
               paddingAngle={clean.length > 1 ? 1.5 : 0}
-              stroke="#fff"
+              stroke="var(--surface)"
               strokeWidth={2}
               isAnimationActive={false}
               onMouseEnter={(_, i) => setHover(i)}
@@ -389,7 +389,7 @@ export function HBarChart({
       <BarChart data={rows} layout="vertical" margin={{ top: 0, right: 16, left: 0, bottom: 0 }} barCategoryGap="28%">
         <CartesianGrid stroke={GRID} horizontal={false} />
         <XAxis type="number" tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} />
-        <YAxis type="category" dataKey="label" tick={{ ...AXIS, fill: "#4f5e57" }} tickLine={false} axisLine={false} width={118} />
+        <YAxis type="category" dataKey="label" tick={{ ...AXIS, fill: "var(--text-soft)" }} tickLine={false} axisLine={false} width={118} />
         <Tooltip cursor={CURSOR} content={<ChartTooltip />} />
         <Bar {...DRAW} dataKey="value" name={name} fill={color} radius={[0, 4, 4, 0]} maxBarSize={18} />
       </BarChart>
@@ -431,7 +431,7 @@ export function StackedBarChart({
             content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} total={{ label: "Total", value: (p) => series.reduce((s, k) => s + Number(p[k] ?? 0), 0) }} />}
           />
           {series.map((s, i) => (
-            <Bar {...DRAW} key={s} dataKey={s} name={s} stackId="a" fill={colors[i]} stroke="#fff" strokeWidth={1} maxBarSize={30} />
+            <Bar {...DRAW} key={s} dataKey={s} name={s} stackId="a" fill={colors[i]} stroke="var(--surface)" strokeWidth={1} maxBarSize={30} />
           ))}
         </BarChart>
       </Frame>

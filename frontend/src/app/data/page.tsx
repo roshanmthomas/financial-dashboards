@@ -2,7 +2,8 @@
 import { BadgeInfo, DatabaseBackup, Download, HardDrive, Plus, Receipt, ShieldCheck, TrendingUp, Upload } from "lucide-react";
 import { Insight } from "@/components/Insight";
 import { StatTile } from "@/components/visuals";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FinancialSettingsPanel, IntegrationsPanel, NotificationsPanel, PreferencesPanel, SecurityPanel } from "@/components/settings/SettingsPanels";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
@@ -19,12 +20,32 @@ type ImportResult = { ok: boolean; dry_run?: boolean; applied?: boolean; plan?: 
 
 const LS_KEYS = [
   { key: "myfinance.v29.sidebarCollapsed", purpose: "Remembers whether the sidebar is collapsed" },
+  { key: "kosh.nav.shut", purpose: "Sidebar groups you folded" },
+  { key: "kosh.prefs", purpose: "Copy of your display preferences (theme, artwork, motion) for a flash-free start" },
+  { key: "kosh.view.*", purpose: "Cards or Table view, per page" },
+];
+
+type Tab = "data" | "backup" | "import" | "security" | "integrations" | "preferences" | "financial" | "notifications" | "categories";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "data", label: "Data management" },
+  { value: "backup", label: "Backup" },
+  { value: "import", label: "Import & export" },
+  { value: "security", label: "Security" },
+  { value: "integrations", label: "Integrations" },
+  { value: "preferences", label: "Preferences" },
+  { value: "financial", label: "Financial settings" },
+  { value: "notifications", label: "Notifications" },
+  { value: "categories", label: "Categories" },
 ];
 
 const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${(n / 1024).toFixed(1)} KB`);
 
 export default function DataPage() {
-  const [tab, setTab] = useState<"backup" | "import" | "categories" | "storage">("backup");
+  const [tab, setTab] = useState<Tab>("data");
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+    if (t && TABS.some((x) => x.value === t)) setTab(t);
+  }, []);
   const info = useApi<Info>("/api/data/info");
   const history = useApi<Row[]>("/api/data/history");
   const backups = useApi<Backup[]>("/api/data/backups");
@@ -66,20 +87,16 @@ export default function DataPage() {
         <StatTile icon={BadgeInfo} tone="slate" label="App version" value={<span>{info.data ? `v${info.data.version}` : "—"}</span>} />
       </div>
       <div className="section">
-        <Tabs
-          tabs={[
-            { value: "backup", label: "Backup & restore" },
-            { value: "import", label: "Export & import" },
-            { value: "categories", label: "Categories" },
-            { value: "storage", label: "Storage & history" },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
+        <Tabs tabs={TABS} value={tab} onChange={setTab} />
         {tab === "backup" && <BackupPanel />}
         {tab === "import" && <ImportPanel />}
         {tab === "categories" && <CategoriesPanel />}
-        {tab === "storage" && (
+        {tab === "security" && <SecurityPanel />}
+        {tab === "integrations" && <IntegrationsPanel />}
+        {tab === "preferences" && <PreferencesPanel />}
+        {tab === "financial" && <FinancialSettingsPanel />}
+        {tab === "notifications" && <NotificationsPanel />}
+        {tab === "data" && (
           <div className="grid g-2">
             <ChartCard title="Local storage" subtitle="Where your data lives">
               <div className="stat-list">

@@ -105,10 +105,10 @@ export default function AccountsPage() {
       />
       <div className="grid g-3">
         <ChartCard title="Assets" subtitle="Verified balances and holdings">
-          <SegmentBar legend={false} height={10} parts={assetParts.map((a, i) => ({ label: a.label, value: a.value, color: i < SERIES.length ? SERIES[i] : "#a3ada6" }))} />
+          <SegmentBar legend={false} height={10} parts={assetParts.map((a, i) => ({ label: a.label, value: a.value, color: i < SERIES.length ? SERIES[i] : "var(--c9)" }))} />
           <div className="stat-list mt-1">
             {assetParts.map((a, i) => (
-              <StatLine key={a.key} label={<><span className="swatch" style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, marginRight: 8, background: i < SERIES.length ? SERIES[i] : "#a3ada6" }} />{a.label}</>} value={inr(a.value)} />
+              <StatLine key={a.key} label={<><span className="swatch" style={{ display: "inline-block", width: 9, height: 9, borderRadius: 3, marginRight: 8, background: i < SERIES.length ? SERIES[i] : "var(--c9)" }} />{a.label}</>} value={inr(a.value)} />
             ))}
             <StatLine total label="Total assets" value={inr(p?.total_assets)} />
           </div>

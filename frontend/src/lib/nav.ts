@@ -82,7 +82,7 @@ export const NAV: NavGroup[] = [
     label: "System",
     items: [
       { href: "/reports", label: "Reports & Audit", icon: ScrollText, description: "Monthly reports and data-quality checks" },
-      { href: "/data", label: "Data, Import & Settings", icon: Database, description: "Backup, restore, export and import" },
+      { href: "/data", label: "Data, Import & Settings", icon: Database, description: "Backups, import, security, integrations and preferences" },
     ],
   },
 ];
@@ -96,3 +96,12 @@ export function pageFor(pathname: string): NavItem {
   return pre ?? ALL_PAGES[0];
 }
 
+
+/** The sidebar group a page belongs to (used for header breadcrumbs and page heroes). */
+export function groupFor(pathname: string): string {
+  const href = pageFor(pathname).href;
+  return NAV.find((g) => g.items.some((i) => i.href === href))?.label ?? "Overview";
+}
+
+/** Pages that follow the one global month (header month picker shows on these). */
+export const MONTH_PAGES = new Set(["/money-flow", "/close", "/expenses", "/transactions", "/budgets", "/leaks", "/reports"]);

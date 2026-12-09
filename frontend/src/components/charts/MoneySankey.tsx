@@ -54,12 +54,12 @@ export function MoneySankey({ sources, uses, height = 420, maxUses = 10, compact
       <Layer>
         <Rectangle x={x} y={y} width={width} height={Math.max(h, 2)} fill={payload.color} fillOpacity={0.95} radius={2} />
         {!mid && (left || h >= (compact ? 9 : 6)) && (
-          <text x={tx} y={y + h / 2} textAnchor={anchor} dominantBaseline="middle" fontSize={fs} fill="#2a3a34">
+          <text x={tx} y={y + h / 2} textAnchor={anchor} dominantBaseline="middle" fontSize={fs} fill="var(--text)">
             <tspan fontWeight={600} dy={compact ? -6 : 0}>{payload.name.length > (compact ? 14 : 30) ? `${payload.name.slice(0, compact ? 13 : 29)}…` : payload.name}</tspan>
             {compact ? (
-              <tspan x={tx} dy={13} fill="#6b7a72">{inrCompact(payload.value)}</tspan>
+              <tspan x={tx} dy={13} fill="var(--text-muted)">{inrCompact(payload.value)}</tspan>
             ) : (
-              <tspan dx={6} fill="#6b7a72">{inrCompact(payload.value)}</tspan>
+              <tspan dx={6} fill="var(--text-muted)">{inrCompact(payload.value)}</tspan>
             )}
           </text>
         )}

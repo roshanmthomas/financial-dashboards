@@ -9,7 +9,7 @@ import { RankBars, SegmentBar, StatTile } from "@/components/visuals";
 import { Alert, ChartCard, EmptyState, LoadingState, PageHeader } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtMonth, inr, pct } from "@/lib/format";
-import { MonthPicker, useGlobalMonth } from "@/lib/month";
+import { useGlobalMonth } from "@/lib/month";
 import type { Buckets, MoneyFlow } from "@/lib/money";
 import { useIsPhone } from "@/lib/useMedia";
 import { SERIES, OTHER } from "@/components/charts";
@@ -22,7 +22,7 @@ const BUCKET_META: Record<string, { label: string; color: string; hint: string }
 };
 
 export default function MoneyFlowPage() {
-  const [month, setMonth] = useGlobalMonth();
+  const [month] = useGlobalMonth();
   const phone = useIsPhone();
   const { data, loading, error } = useApi<MoneyFlow>(`/api/money/flow?month=${month}`);
   const buckets = useApi<Buckets>(`/api/money/buckets?month=${month}`).data;
@@ -38,7 +38,6 @@ export default function MoneyFlowPage() {
       <PageHeader
         title="Where Money Went"
         description="Every rupee that came in this month, and exactly where it went. Transfers between your own accounts and card bill payments are not counted twice."
-        actions={<MonthPicker month={month} onChange={setMonth} />}
       />
       {error && <Alert tone="error">{error}</Alert>}
       {loading && !data ? (

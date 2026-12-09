@@ -1229,7 +1229,19 @@ def tax_get(year: int | None = Query(None, ge=2020, le=2100), db: Session = Depe
     return tax.tax_view(db, year_start=year)
 
 
-SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant"}
+SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant", "preferences"}
+
+# v29.22: display preferences only (theme, anime art, motion). Never used by any
+# calculation; validated so a bad value can't break the page.
+PREF_CHOICES = {
+    "theme": {"private", "midnight", "anime", "minimal"},
+    "universe": {"auto", "shinobi", "voyage", "cursed", "blade", "sky", "shadow", "neon", "none"},
+    "density": {"comfortable", "compact"},
+    "view": {"visual", "table"},
+}
+PREF_BOOLS = {"characters", "animate", "parallax", "reduce_motion", "art_everywhere", "sidebar_collapsed", "notify_obligations",
+              "notify_premiums", "notify_emis", "notify_cards", "notify_quality"}
+PREF_PERCENT = {"art_intensity", "mobile_art_intensity"}
 
 
 @app.get("/api/settings/{key}")
@@ -1260,6 +1272,16 @@ def setting_put(key: str, value: dict = Body(...), db: Session = Depends(get_db)
     if key == "spend_buckets":
         require(isinstance(value.get("needs", []), list) and isinstance(value.get("wants", []), list),
                 "needs and wants must be lists of category names")
+    if key == "preferences":
+        bad = [k for k in value if k not in PREF_CHOICES and k not in PREF_BOOLS and k not in PREF_PERCENT]
+        require(not bad, f"Unknown preferences: {', '.join(bad)}")
+        for k, allowed in PREF_CHOICES.items():
+            require(k not in value or value[k] in allowed, f"{k} must be one of {', '.join(sorted(allowed))}")
+        for k in PREF_BOOLS:
+            require(k not in value or isinstance(value[k], bool), f"{k} must be true or false")
+        for k in PREF_PERCENT:
+            v = value.get(k)
+            require(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100), f"{k} must be 0-100")
     if key == "assistant":
         err = assistant.validate_config(value)
         require(err is None, err or "")

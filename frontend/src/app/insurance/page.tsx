@@ -112,8 +112,8 @@ export default function InsurancePage() {
 
   const statusParts = [
     { label: "Active", value: active.length, color: SERIES[0] },
-    { label: "Inactive", value: inactive.length, color: "#b5524a", pattern: true },
-    { label: "Ended", value: ended, color: "#a3ada6" },
+    { label: "Inactive", value: inactive.length, color: "var(--negative)", pattern: true },
+    { label: "Ended", value: ended, color: "var(--c9)" },
   ];
 
   return (
@@ -213,7 +213,7 @@ export default function InsurancePage() {
                   label: String(p.name),
                   sub: `${p.status === "active" ? "Active" : "Inactive"}${p.fund_value_as_of ? ` · as of ${fmtDate(String(p.fund_value_as_of), true)}` : ""}`,
                   value: v,
-                  color: p.status === "active" ? SERIES[3] : "#b5524a",
+                  color: p.status === "active" ? SERIES[3] : "var(--negative)",
                   pattern: p.status !== "active",
                   right: p.ulip_fund_value == null ? <span className="badge warning">Missing</span> : undefined,
                 }))}

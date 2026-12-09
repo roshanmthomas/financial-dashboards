@@ -117,10 +117,8 @@ export function Explain({
 
   if (!has) return <>{children}</>;
 
-  // The Insurance page keeps its look: no breakdowns there.
-  const off = () => !!anchor.current?.closest('[data-page="/insurance"]');
+  // v29.22: breakdowns work on every page, Insurance included.
   const show = () => {
-    if (off()) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setOpen(true), 120);
   };
@@ -148,7 +146,7 @@ export function Explain({
         onBlur={hide}
         onClick={(e) => {
           // Tap on phone (or click on desktop) pins it open; a second tap closes.
-          if (off()) return;
+          
           e.stopPropagation();
           if (open && pinned) {
             setOpen(false);
@@ -160,7 +158,7 @@ export function Explain({
           }
         }}
         onKeyDown={(e) => {
-          if ((e.key === "Enter" || e.key === " ") && !off()) {
+          if ((e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             setOpen((o) => !o);
             setPinned(true);
