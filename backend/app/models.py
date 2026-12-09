@@ -608,6 +608,49 @@ class CapitalGain(TimestampMixin, Base):
 
 
 # --------------------------------------------------------------------------
+# v29.19: transactions read from email alerts (Gmail, three times a day)
+# --------------------------------------------------------------------------
+INBOX_STATUSES = ["pending", "review", "booked", "duplicate", "merged", "ignored"]
+
+
+class InboxItem(TimestampMixin, Base):
+    """One bank, card or SIP alert email, and what Kosh did with it.
+
+    ``pending`` waits for its other half (e.g. a bank debit to CRED waits for
+    the card's "payment received" email); ``review`` needs the user; ``booked``
+    became a transaction or marked an obligation paid; ``duplicate`` was already
+    in Kosh; ``merged`` is the second email about a payment already booked;
+    ``ignored`` was dismissed by the user. ``booking_json`` says exactly what was
+    written so Undo can take it back.
+    """
+
+    __tablename__ = "inbox_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(255), unique=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    sender: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    amount: Mapped[float] = mapped_column(Float)
+    txn_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    account_last4: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    card_last4: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    counterparty: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    info: Mapped[str | None] = mapped_column(Text, nullable=True)
+    facts_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggestion_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    booking_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True)
+    partner_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Set when the user acted on it (accept, ignore, undo): never re-booked automatically.
+    user_hold: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+
+# --------------------------------------------------------------------------
 # Data management
 # --------------------------------------------------------------------------
 class ImportHistory(Base):

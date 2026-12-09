@@ -1,6 +1,6 @@
 {
   "name": "myfinance-frontend",
-  "version": "29.18.0",
+  "version": "29.19.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",

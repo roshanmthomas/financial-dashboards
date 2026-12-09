@@ -11,12 +11,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, ledger, money, obligations, quality, statements, sync, tax
+from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, money, obligations, quality, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.18.0"
+APP_VERSION = "29.19.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -91,6 +91,7 @@ if os.environ.get("MYFINANCE_REQUIRE_PASSWORD") == "1" and not auth.enabled():
 init_db()
 if os.environ.get("MYFINANCE_DISABLE_AUTO_BACKUP") != "1":
     data_io.start_auto_backup_thread()
+mail_sync.start_scheduler()
 
 
 # ---------------------------------------------------------------------------
@@ -1110,6 +1111,93 @@ def import_statement(text: str = Body(...), card_id: int | None = Body(None), ac
         require(db.get(m.Account, account_id) is not None, "Unknown account")
     require(len(text) < 2_000_000, "The file is too large")
     return statements.import_statement(db, text, card_id, account_id, dry_run)
+
+
+# ---------------------------------------------------------------------------
+# v29.19: transactions from alert emails (fetched 08:00, 13:00, 20:00 IST)
+# ---------------------------------------------------------------------------
+INBOX_VIEWS = {"open": ("review", "pending"), "review": ("review",), "pending": ("pending",),
+               "done": ("booked", "duplicate", "merged", "ignored"), "all": tuple(m.INBOX_STATUSES)}
+
+
+@app.get("/api/inbox")
+def inbox_list(view: str = "open", limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db)):
+    one_of(view, list(INBOX_VIEWS), "view")
+    rows = db.scalars(select(m.InboxItem).where(m.InboxItem.status.in_(INBOX_VIEWS[view]))
+                      .order_by(m.InboxItem.txn_date.desc(), m.InboxItem.id.desc()).limit(limit))
+    return [inbox.to_row(db, it) for it in rows]
+
+
+@app.get("/api/inbox/status")
+def inbox_status():
+    return mail_sync.status()
+
+
+@app.post("/api/inbox/fetch")
+def inbox_fetch():
+    """Fetch now instead of waiting for the next run time."""
+    return mail_sync.run("manual")
+
+
+@app.post("/api/inbox/process")
+def inbox_process(db: Session = Depends(get_db)):
+    """Try the matching again, e.g. after adding a card or an account's last 4 digits."""
+    return inbox.process(db)
+
+
+@app.post("/api/inbox/paste")
+def inbox_paste(sender: str = Body(...), subject: str = Body(""), body: str = Body(...),
+                received_on: date | None = Body(None), db: Session = Depends(get_db)):
+    """Add one alert by pasting the email (for a bank Kosh doesn't fetch, or to test)."""
+    import hashlib
+
+    require(len(body) < 200_000, "The email is too long")
+    facts = mail_alerts.parse(sender, subject, body, received_on or inbox.today_ist())
+    require(facts is not None, "Kosh couldn't find a transaction in this email")
+    mid = "paste-" + hashlib.sha256(f"{sender}|{subject}|{body}".encode()).hexdigest()[:32]
+    it = inbox.add_alert(db, mid, sender, subject, datetime.combine(received_on or inbox.today_ist(), datetime.min.time()), facts)
+    require(it is not None, "This email was added before")
+    db.commit()
+    inbox.process(db)
+    db.refresh(it)
+    return inbox.to_row(db, it)
+
+
+def _inbox_item(db: Session, item_id: int) -> m.InboxItem:
+    it = db.get(m.InboxItem, item_id)
+    if it is None:
+        raise HTTPException(404, "Not found")
+    return it
+
+
+@app.post("/api/inbox/{item_id}/accept")
+def inbox_accept(item_id: int, body: dict = Body(...), db: Session = Depends(get_db)):
+    it = _inbox_item(db, item_id)
+    try:
+        inbox.accept(db, it, body)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return inbox.to_row(db, it)
+
+
+@app.post("/api/inbox/{item_id}/ignore")
+def inbox_ignore(item_id: int, db: Session = Depends(get_db)):
+    it = inbox.ignore(db, _inbox_item(db, item_id))
+    db.commit()
+    return inbox.to_row(db, it)
+
+
+@app.post("/api/inbox/{item_id}/undo")
+def inbox_undo(item_id: int, db: Session = Depends(get_db)):
+    try:
+        it = inbox.undo(db, _inbox_item(db, item_id))
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return inbox.to_row(db, it)
 
 
 @app.get("/api/categorise")
