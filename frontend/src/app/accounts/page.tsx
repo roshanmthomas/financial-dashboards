@@ -1,4 +1,5 @@
 "use client";
+import { Achievements, WealthTimeline } from "@/components/showcase/Showcase";
 import { Camera, Plus, Scale, Wallet } from "lucide-react";
 import { Insight, plural } from "@/components/Insight";
 import { useMemo, useState } from "react";
@@ -200,6 +201,10 @@ export default function AccountsPage() {
         </p>
       )}
 
+      <div className="grid g-main section">
+        <WealthTimeline />
+        <Achievements />
+      </div>
       <div className="grid g-main section">
         <ChartCard title="Net Worth Trend" subtitle="From captured month-end snapshots only">
           <NetWorthChart history={hist.data} loading={hist.loading} />

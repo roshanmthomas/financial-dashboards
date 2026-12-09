@@ -1,4 +1,5 @@
 "use client";
+import { FinancialStory } from "@/components/showcase/Showcase";
 import { IncomeReport, LiabilityReport, ReconciliationReport, ReportExport } from "@/components/reports/ExtraReports";
 import { assetsBd, liabilitiesBd, listBd, netWorthBd } from "@/lib/breakdowns";
 import { useGlobalMonth } from "@/lib/month";
@@ -70,6 +71,9 @@ function MonthlyReport() {
         <button className="btn sm no-print" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
         <strong key={month} className="serif month-flip" style={{ fontSize: 18, minWidth: 160, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
         <button className="btn sm no-print" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
+      </div>
+      <div className="no-print" style={{ marginBottom: 16 }}>
+        <FinancialStory month={month} />
       </div>
       {loading ? <LoadingState /> : !m || m.txn_count === 0 ? (
         <div className="card"><EmptyState title="No transactions in this month" /></div>
