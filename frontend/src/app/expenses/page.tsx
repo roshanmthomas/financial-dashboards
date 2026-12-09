@@ -38,7 +38,7 @@ type Plan = {
 
 export default function ExpensesPage() {
   const [month] = useGlobalMonth();
-  const [tab, setTab] = useState<"month" | "budget">("month");
+  const [tab, setTab] = useState<"month" | "every" | "budget">("month");
   const { data, loading, error } = useApi<Exp>(`/api/money/expenses?month=${month}`);
   const plan = useApi<Plan>(`/api/money/plan?month=${month}`).data;
   const ed = useResourceEditor("transactions", (r) => String(r.description));
@@ -62,8 +62,13 @@ export default function ExpensesPage() {
           <button className="btn primary sm" onClick={openQuickAdd}><Plus size={14} /> Add expense</button>
         }
       />
-      <Tabs tabs={[{ value: "month", label: "This month" }, { value: "budget", label: "Next month budget" }]} value={tab} onChange={setTab} />
-      {tab === "budget" ? <NextMonthBudget month={month} /> : <>
+      <Tabs tabs={[{ value: "month", label: "This month" }, { value: "every", label: "Every expense" }, { value: "budget", label: "Next month budget" }]} value={tab} onChange={setTab} />
+      {tab === "every" && (
+        <div className="section">
+          <ExpenseAudit month={month} onEdit={(id) => open(id)} onDelete={(id) => open(id, true)} />
+        </div>
+      )}
+      {tab === "budget" ? <NextMonthBudget month={month} /> : tab === "every" ? null : <>
       {error && <Alert tone="error">{error}</Alert>}
       {loading && !data ? (
         <LoadingState height={320} />
@@ -166,7 +171,7 @@ export default function ExpensesPage() {
               </div>
 
               <div className="section">
-                <ExpenseAudit month={month} onEdit={(id) => open(id)} onDelete={(id) => open(id, true)} />
+                <button className="btn sm" onClick={() => setTab("every")}>See every expense in {fmtMonth(month, true)} →</button>
               </div>
             </>
           )}

@@ -57,7 +57,9 @@ type Status = {
   waiting_for_pair: number;
 };
 type Mode = "spend" | "income" | "investment" | "transfer" | "card_payment" | "person" | "obligation";
-type View = "review" | "pending" | "done";
+type View = "review" | "pending" | "booked" | "known" | "ignored";
+/** v29.22: the "done" list split into Booked / Already in Kosh / Ignored (same API view, filtered by status). */
+const DONE_STATUSES: Record<string, string[]> = { booked: ["booked"], known: ["duplicate", "merged"], ignored: ["ignored"] };
 
 const KIND_LABEL: Record<string, string> = {
   account_debit: "Bank debit",
@@ -80,7 +82,9 @@ function when(iso: string | null) {
 export default function InboxPage() {
   const [view, setView] = useState<View>("review");
   const st = useApi<Status>("/api/inbox/status");
-  const list = useApi<Item[]>(`/api/inbox?view=${view}`);
+  const apiView = view === "review" || view === "pending" ? view : "done";
+  const raw = useApi<Item[]>(`/api/inbox?view=${apiView}`);
+  const list = { ...raw, data: raw.data && DONE_STATUSES[view] ? raw.data.filter((it) => DONE_STATUSES[view].includes(it.status)) : raw.data };
   const [busy, setBusy] = useState(false);
   const [booking, setBooking] = useState<Item | null>(null);
   const s = st.data;
@@ -151,7 +155,9 @@ export default function InboxPage() {
           tabs={[
             { value: "review", label: `Needs you${s?.waiting_for_you ? ` (${s.waiting_for_you})` : ""}` },
             { value: "pending", label: `Waiting${s?.waiting_for_pair ? ` (${s.waiting_for_pair})` : ""}` },
-            { value: "done", label: "Done" },
+            { value: "booked", label: "Booked" },
+            { value: "known", label: "Already in Kosh" },
+            { value: "ignored", label: "Ignored" },
           ]}
           value={view}
           onChange={setView}
@@ -163,13 +169,17 @@ export default function InboxPage() {
           ) : !list.data?.length ? (
             <EmptyState
               icon={view === "review" ? CheckCircle2 : Clock}
-              title={view === "review" ? "Nothing needs you" : view === "pending" ? "Nothing waiting" : "Nothing yet"}
+              title={view === "review" ? "Nothing needs you" : view === "pending" ? "Nothing waiting" : view === "booked" ? "Nothing booked yet" : view === "known" ? "No duplicates found" : "Nothing ignored"}
               description={
                 view === "pending"
                   ? "A bank debit to CRED waits up to 3 days for the card's own email, so Kosh knows which card was paid."
-                  : view === "done"
-                    ? "Booked, matched and duplicate emails show up here, with Undo."
-                    : undefined
+                  : view === "booked"
+                    ? "Emails Kosh turned into transactions show here, with Undo."
+                    : view === "known"
+                      ? "Emails for transactions already in Kosh (or paired with another email) show here."
+                      : view === "ignored"
+                        ? "Emails you chose to ignore show here, with Undo."
+                        : undefined
               }
             />
           ) : (

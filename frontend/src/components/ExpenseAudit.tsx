@@ -23,9 +23,29 @@ export function ExpenseAudit({ month, onEdit, onDelete }: { month: string; onEdi
   const { data, loading } = useApi<Monthly>(`/api/money/monthly-expense?month=${month}`);
   const [filter, setFilter] = useState<Filter>("all");
   const [cardName, setCardName] = useState("");
+  const [category, setCategory] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [q, setQ] = useState("");
+  const day = (r: AuditRow) => r.spent_on ?? r.date;
   const rows = useMemo(() => (data?.rows ?? []).filter((r) =>
-    (filter === "all" || r.paid_kind === filter) && (!cardName || r.paid_with === cardName)), [data, filter, cardName]);
-  const cardNames = useMemo(() => Array.from(new Set((data?.rows ?? []).filter((r) => r.paid_kind === "card").map((r) => r.paid_with))).sort(), [data]);
+    (filter === "all" || r.paid_kind === filter) && (!cardName || r.paid_with === cardName) && (!category || r.category === category) &&
+    (!from || day(r) >= from) && (!to || day(r) <= to) &&
+    (!q.trim() || `${r.description} ${r.payee ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))), [data, filter, cardName, category, from, to, q]);
+  // "Card" or "Account" picker follows the payment filter.
+  const cardNames = useMemo(() => Array.from(new Set((data?.rows ?? []).filter((r) => r.paid_kind === filter).map((r) => r.paid_with))).sort(), [data, filter]);
+  const categories = useMemo(() => Array.from(new Set((data?.rows ?? []).map((r) => r.category))).sort(), [data]);
+  const filtered = filter !== "all" || !!cardName || !!category || !!from || !!to || !!q.trim();
+  const exportCsv = () => {
+    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = [["Date", "Description", "Payee", "Category", "Paid with", "Amount"].join(","), ...rows.map((r) => [day(r), r.description, r.payee ?? "", r.category, r.paid_with, r.amount.toFixed(2)].map(esc).join(","))];
+    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `kosh-expenses-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const shown = rows.reduce((s, r) => s + r.amount, 0);
 
   const cols: Column<AuditRow>[] = [
@@ -54,14 +74,25 @@ export function ExpenseAudit({ month, onEdit, onDelete }: { month: string; onEdi
             ...(data?.others_total ? [{ value: "others" as Filter, label: `Others' money ${inr(data.others_total)}` }] : []),
           ]}
           value={filter}
-          onChange={(v) => { setFilter(v); if (v !== "card") setCardName(""); }}
+          onChange={(v) => { setFilter(v); setCardName(""); }}
         />
-        {filter === "card" && cardNames.length > 1 && (
-          <select className="input" style={{ width: "auto", height: 34 }} value={cardName} onChange={(e) => setCardName(e.target.value)} aria-label="Card">
-            <option value="">All cards</option>
+        <button className="btn sm" onClick={exportCsv} disabled={!rows.length}>Export CSV</button>
+      </div>
+      <div className="filter-row">
+        <input className="input" type="search" placeholder="Search spends" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search spends" />
+        {filter !== "all" && cardNames.length > 1 && (
+          <select className="input" value={cardName} onChange={(e) => setCardName(e.target.value)} aria-label={filter === "card" ? "Card" : filter === "bank" ? "Account" : "Person"}>
+            <option value="">{filter === "card" ? "All cards" : filter === "bank" ? "All accounts" : "Everyone"}</option>
             {cardNames.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         )}
+        <select className="input" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+          <option value="">All categories</option>
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <label className="filter-date"><span>From</span><input className="input" type="date" min={`${month}-01`} max={`${month}-31`} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="filter-date"><span>To</span><input className="input" type="date" min={`${month}-01`} max={`${month}-31`} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        {filtered && <button className="btn sm ghost" onClick={() => { setFilter("all"); setCardName(""); setCategory(""); setFrom(""); setTo(""); setQ(""); }}>Clear</button>}
       </div>
       <DataTable
         columns={cols}
@@ -82,7 +113,7 @@ export function ExpenseAudit({ month, onEdit, onDelete }: { month: string; onEdi
         )}
         footer={
           <tr>
-            <td colSpan={4} className="muted small">{rows.length} expense{rows.length === 1 ? "" : "s"}{filter !== "all" || cardName ? " shown" : ", the same total as Overview and Expenses"}</td>
+            <td colSpan={4} className="muted small">{rows.length} expense{rows.length === 1 ? "" : "s"}{filtered ? " shown (filtered)" : ", the same total as Overview and Expenses"}</td>
             <td className="num" style={{ textAlign: "right" }}><b>{inr(shown)}</b></td>
             <td />
           </tr>

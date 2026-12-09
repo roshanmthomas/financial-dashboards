@@ -36,6 +36,18 @@ export default function ForecastPage() {
             <label>Horizon</label>
             <Segmented options={[1, 3, 5, 10, 20].map((y) => ({ value: y, label: `${y}Y` }))} value={years} onChange={(v) => setYears(Number(v))} />
           </div>
+          <div className="field">
+            <label>Scenario</label>
+            <Segmented
+              options={[
+                { value: "6", label: "Cautious 6%" },
+                { value: "8", label: "Base 8%" },
+                { value: "11", label: "Optimistic 11%" },
+              ]}
+              value={["6", "8", "11"].includes(ret) ? ret : ("custom" as string)}
+              onChange={(v) => setRet(String(v))}
+            />
+          </div>
           <div className="field" style={{ width: 160 }}>
             <label htmlFor="ret">Expected annual return (%)</label>
             <input id="ret" className="input" type="number" step="0.5" min={-20} max={30} value={ret} onChange={(e) => setRet(e.target.value)} />

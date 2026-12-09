@@ -1,4 +1,5 @@
 "use client";
+import { useAnime, figureUrl } from "@/components/anime/Anime";
 import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, Cloud, Laptop, Lock, RotateCcw, Settings2, Sparkles } from "lucide-react";
@@ -192,6 +193,7 @@ export default function AskPage() {
         <div className="ask-scroll">
           {msgs.length === 0 && !busy ? (
             <div className="ask-empty">
+              <AnimeCompanion />
               <div className="ask-orb"><Sparkles size={22} /></div>
               <h3>What would you like to know?</h3>
               <p>
@@ -342,4 +344,11 @@ function AssistantSettings({ status, onSaved }: { status: Status; onSaved: () =>
       </div>
     </div>
   );
+}
+
+/** Optional anime companion beside the empty chat (decorative; Anime theme only). */
+function AnimeCompanion() {
+  const { on, universe, prefs } = useAnime();
+  if (!on || !prefs.characters) return null;
+  return <img className="ask-companion" src={figureUrl(universe)} alt="" aria-hidden loading="lazy" />;
 }
