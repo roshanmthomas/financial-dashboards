@@ -39,7 +39,7 @@ export default function OverviewPage() {
   const cf = useApi<CashflowMonth[]>(`/api/analytics/cashflow?months=12`);
   const pf = useApi<Portfolio>("/api/analytics/portfolio");
   const obs = useApi<Obligation[]>("/api/obligations/upcoming?days=45");
-  const txns = useApi<Row[]>("/api/transactions");
+  const txns = useApi<Row[]>("/api/transactions?limit=8");
   const [snap, setSnap] = useState(false);
   // v29.18: data behind the hover breakdowns
   const plan = useApi<PlanLike>("/api/money/plan").data;

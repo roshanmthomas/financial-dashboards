@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +17,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.19.0"
+APP_VERSION = "29.20.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -30,6 +31,8 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
+# v29.20: compress responses (JSON and the web app) — much faster over mobile data.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 DEFAULT_CATEGORIES = {
     "income": ["Salary", "Bonus", "Interest", "Dividend", "Rental income", "Refund", "Untracked money in", "Other income"],
@@ -1316,4 +1319,15 @@ _WEB = _web_dir()
 if _WEB is not None:
     from fastapi.staticfiles import StaticFiles
 
-    app.mount("/", StaticFiles(directory=_WEB, html=True), name="web")
+    class _WebFiles(StaticFiles):
+        """v29.20: built JS/CSS under /_next/static have content hashes in their
+        names, so the browser may keep them for a year instead of asking again
+        on every page (slow over mobile data)."""
+
+        async def get_response(self, path, scope):
+            resp = await super().get_response(path, scope)
+            if path.startswith("_next/static/") and resp.status_code == 200:
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return resp
+
+    app.mount("/", _WebFiles(directory=_WEB, html=True), name="web")

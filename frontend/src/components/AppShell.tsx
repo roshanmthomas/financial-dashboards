@@ -61,6 +61,8 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
                 <Link
                   key={it.href}
                   href={it.href}
+                  /* v29.20: don't download all 25 pages up front (slow on mobile data). */
+                  prefetch={false}
                   className={`nav-link ${active === it.href ? "active" : ""}`}
                   aria-current={active === it.href ? "page" : undefined}
                   title={collapsed ? it.label : undefined}

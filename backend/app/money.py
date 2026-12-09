@@ -1164,6 +1164,8 @@ def spend_month_expenses(db: Session, key: str, today: date | None = None) -> di
         "card_spends": r2(card_total),
         "other_spends": r2(total - card_total),
         "fixed_bills": r2(sum(t.amount for t in fixed)),
+        # v29.20: the same monthly expense every other page shows (everyday + fixed bills).
+        "all_total": r2(total + sum(t.amount for t in fixed)),
         "fixed_items": [{"description": t.description, "amount": r2(t.amount), "date": t.txn_date.isoformat()} for t in fixed],
         "by_how": [{"label": k, "amount": r2(v)} for k, v in sorted(by_how.items(), key=lambda kv: -kv[1])],
         "categories": [{"category": k, "amount": r2(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])],
