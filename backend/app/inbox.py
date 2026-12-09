@@ -42,6 +42,15 @@ PRIORITY = {"card_payment": 0, "sip_allotment": 1, "account_credit": 2, "account
 WAIT_DAYS = 3  # how long a bank debit to CRED waits for the card's own email
 
 
+def auto_uncategorised() -> bool:
+    """Book spends at shops Kosh has no category for (category left empty) instead of asking.
+
+    On by default so the review list stays small; KOSH_MAIL_ASK_CATEGORY=on asks instead."""
+    import os
+
+    return os.environ.get("KOSH_MAIL_ASK_CATEGORY", "").lower() not in ("on", "1", "yes", "true")
+
+
 def today_ist() -> date:
     return datetime.now(IST).date()
 
@@ -398,11 +407,36 @@ def _debit(db: Session, it: m.InboxItem, today: date) -> None:
         _book_txn(db, it, description=who or "Payment", txn_type="expense", category=cat, account_id=acct.id,
                   payee=who or None, payment_method="upi" if it.ref else None)
         return _done(it, "booked", f"Spend: {cat}")
-    if facts.get("p2p") is True or _looks_like_person(who):
+    p2p = facts.get("p2p")
+    if p2p is None:
+        p2p = _vpa_kind(it.info)
+    if p2p is True or (p2p is None and _looks_like_person(who)):
         return _review(it, f"Money sent to {who or 'someone'}: a spend, money lent, or a repayment?",
                        {"mode": "person", "account_id": acct.id, "person_kind": "lent"})
+    if auto_uncategorised():
+        _book_txn(db, it, description=who or "Payment", txn_type="expense", category=None, account_id=acct.id,
+                  payee=who or None, payment_method="upi" if it.ref else None)
+        return _done(it, "booked", f"Spend at {who or 'a shop'}: no category yet (add one on Transactions if you like)")
     return _review(it, f"Payment to {who or 'unknown'}: pick a category",
                    {"mode": "spend", "account_id": acct.id})
+
+
+MERCHANT_VPA = re.compile(r"paytm|razorpay|bharatpe|pinelabs|cashfree|payu|billdesk|okbiz|ikwik|yespay|"
+                          r"\bq\d{5,}@|merchant|@hdfcbank|\.rzp|gpay-\d|mswipe|petpooja|swiggy|zomato|bdpg", re.I)
+PERSON_VPA = re.compile(r"@ok(axis|sbi|hdfcbank|icici)\b|^\W*\d{10}@", re.I)
+
+
+def _vpa_kind(info: str | None) -> bool | None:
+    """From the UPI id in an HDFC alert: True = a person's UPI id, False = a shop's, None = can't tell."""
+    mt = re.search(r"UPI to (\S+)", info or "")
+    if not mt:
+        return None
+    vpa = mt.group(1)
+    if MERCHANT_VPA.search(vpa):
+        return False
+    if PERSON_VPA.search(vpa):
+        return True
+    return None
 
 
 def _looks_like_person(name: str) -> bool:
@@ -441,7 +475,12 @@ def _credit(db: Session, it: m.InboxItem, today: date) -> None:
         return _done(it, "booked", f"Money in: {cat}")
     sal = (db.get(m.Setting, "salary") and json.loads(db.get(m.Setting, "salary").value)) or {}
     usual = sal.get("usual_amount") if isinstance(sal, dict) else None
-    if cat == "Salary" or (usual and _close(it.amount, float(usual), 0.25) and re.search(r"neft|imps|rtgs|sal", text, re.I)):
+    bank_credit = re.search(r"neft|imps|rtgs|\bsal", text, re.I)
+    if bank_credit and (re.search(r"\bsal(ary)?\b", text, re.I) or (usual and _close(it.amount, float(usual), 0.10))):
+        _book_txn(db, it, description=who or "Salary", txn_type="income", category="Salary", account_id=acct.id,
+                  payee=who or None)
+        return _done(it, "booked", "Salary" + (" (within 10% of your usual salary)" if usual else ""))
+    if cat == "Salary" or (usual and _close(it.amount, float(usual), 0.25) and bank_credit):
         return _review(it, "Looks like your salary. Check it and accept.",
                        {"mode": "income", "category": "Salary", "account_id": acct.id})
     if who and _looks_like_person(who):
@@ -471,6 +510,10 @@ def _card_spend(db: Session, it: m.InboxItem, today: date) -> None:
         _book_txn(db, it, description=who or "Card spend", txn_type="expense", category=cat, card_id=card.id,
                   payee=who or None, payment_method="card")
         return _done(it, "booked", f"Card spend on {card.name}: {cat}")
+    if auto_uncategorised():
+        _book_txn(db, it, description=who or "Card spend", txn_type="expense", category=None, card_id=card.id,
+                  payee=who or None, payment_method="card")
+        return _done(it, "booked", f"Card spend on {card.name} at {who or 'a shop'}: no category yet")
     return _review(it, f"Spend on {card.name} at {who or 'unknown'}: pick a category",
                    {"mode": "spend", "card_id": card.id})
 
@@ -480,8 +523,22 @@ def _atm(db: Session, it: m.InboxItem, today: date) -> None:
     accts = [a for a in db.scalars(select(m.Account)) if not a.archived and a.kind in ("savings", "current")
              and facts.get("bank") and (a.institution or a.name).lower().startswith(facts["bank"].lower())]
     cash = [a for a in db.scalars(select(m.Account)) if not a.archived and a.kind == "cash"]
+    acct = accts[0] if len(accts) == 1 else None
+    if acct is not None:
+        dup = _existing(db, it, account_id=acct.id, types=("expense", "transfer"))
+        if dup is not None:
+            it.transaction_id = dup.id
+            return _done(it, "duplicate", f"Already in Kosh: {dup.description} on {dup.txn_date.strftime('%d %b')}")
+        if len(cash) == 1:
+            _book_txn(db, it, description="ATM cash withdrawal", txn_type="transfer", category="Cash withdrawal",
+                      account_id=acct.id, to_account_id=cash[0].id, payment_method="cash")
+            return _done(it, "booked", f"Cash: {acct.name} → {cash[0].name}")
+        if auto_uncategorised():
+            _book_txn(db, it, description="ATM cash withdrawal", txn_type="expense", category=None,
+                      account_id=acct.id, payment_method="cash")
+            return _done(it, "booked", f"Cash taken out of {acct.name}, counted as spent (no cash wallet in Kosh)")
     _review(it, "Cash withdrawn at an ATM: move it to your cash wallet, or record what it paid for.",
-            {"mode": "transfer", "account_id": accts[0].id if len(accts) == 1 else None,
+            {"mode": "transfer", "account_id": acct.id if acct else None,
              "to_account_id": cash[0].id if len(cash) == 1 else None, "category": "Cash withdrawal"})
 
 
