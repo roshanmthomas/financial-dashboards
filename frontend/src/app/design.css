@@ -1415,3 +1415,39 @@ td.num,
   white-space: normal;
   max-width: 100%;
 }
+
+/* v29.22 · one-time "new look" card */
+.newlook {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--champagne);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.newlook-icon { color: var(--champagne); }
+.newlook-text { flex: 1 1 260px; font-size: 13px; color: var(--text); }
+.newlook-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.newlook-opt {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.newlook-opt.on { border-color: var(--champagne); background: var(--champagne-soft); font-weight: 600; }
+.newlook-close { margin-left: auto; }
+@media (max-width: 860px) {
+  .newlook { position: relative; padding-right: 44px; }
+  .newlook-close { position: absolute; top: 8px; right: 8px; }
+}

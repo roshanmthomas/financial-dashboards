@@ -3,7 +3,8 @@ REM Kosh (MyFinance v29) - serves the web app and API on http://127.0.0.1:8000
 REM Your data stays in backend\finance.db. Nothing is reset or overwritten.
 REM
 REM   start.bat            run Kosh (first run installs and builds automatically)
-REM   start.bat rebuild    rebuild the web app first (after you update the code)
+REM   start.bat rebuild    rebuild the web app first (normally automatic: after
+REM                        a git pull the web app is rebuilt on the next start)
 REM   start.bat setup      install and build only, then exit
 REM   start.bat phone      also listen on your Wi-Fi network (password required)
 REM
@@ -18,10 +19,25 @@ if exist "%ROOT%kosh.env" (
   for /f "usebackq eol=# tokens=1,* delims==" %%a in ("%ROOT%kosh.env") do set "%%a=%%b"
 )
 
+REM The code version (git commit) the web app was last built from. When the code
+REM has changed since (git pull), packages are refreshed and the app is rebuilt.
+set "REV="
+for /f %%r in ('git -C "%ROOT%." rev-parse HEAD 2^>nul') do set "REV=%%r"
+set "BUILT="
+if exist "%ROOT%frontend\out\.kosh-build" set /p BUILT=<"%ROOT%frontend\out\.kosh-build"
+set "CHANGED="
+if defined REV if not "%REV%"=="%BUILT%" set "CHANGED=1"
+
 cd /d "%ROOT%frontend"
 if not exist node_modules ( call npm ci || goto :error )
-if /I "%MODE%"=="rebuild" if exist out rmdir /s /q out
+if defined CHANGED if exist out\index.html (
+  echo Kosh code was updated: refreshing packages and rebuilding the web app...
+  call npm ci || goto :error
+)
+if /I "%MODE%"=="rebuild" set "CHANGED=1"
+if defined CHANGED if exist out rmdir /s /q out
 if not exist out\index.html ( call npm run build || goto :error )
+if defined REV > out\.kosh-build echo %REV%
 
 cd /d "%ROOT%backend"
 if not exist .venv (
@@ -30,6 +46,7 @@ if not exist .venv (
   pip install -r requirements.txt || goto :error
 ) else (
   call .venv\Scripts\activate.bat
+  if defined CHANGED pip install -q -r requirements.txt
 )
 if /I "%MODE%"=="setup" (
   echo Kosh is installed and built.
