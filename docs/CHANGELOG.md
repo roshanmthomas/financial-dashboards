@@ -1,5 +1,10 @@
 # Changelog
 
+## 29.22.1 · 2026-12-10 · Updates show up by themselves
+
+- **start.bat now rebuilds the web app whenever the code has changed** (it remembers which git commit it last built). Before, a `git pull` followed by a plain `start.bat` (or a laptop restart) kept serving the old pages until you ran `start.bat rebuild`, so the 29.22 redesign could stay invisible.
+- **A one-time "Kosh has a new look" card** on the first page you open lists the four themes, including Anime Universe, so you can switch in one tap (phones too, where the header has no theme button). Close it with ×; Settings → Preferences keeps every option.
+
 ## 29.22.0 · 2026-12-09 · The whole app, redesigned
 
 Every page, form, chart and setting has a new look: a private bank's client portal with modern fintech clarity, plus an optional anime layer. **No calculation changed**: every figure from `/api/analytics`, `/api/money`, `/api/obligations` and `/api/tax` was compared with 29.21 on the demo data after each step and is identical.
