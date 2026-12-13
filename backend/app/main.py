@@ -12,12 +12,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, quality, showcase, statements, sync, tax
+from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, push, quality, showcase, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.22.1"
+APP_VERSION = "29.23.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -98,6 +98,8 @@ if os.environ.get("MYFINANCE_DISABLE_AUTO_BACKUP") != "1" and not demo.enabled()
 if not demo.enabled():
     # Showcase mode never reads a real mailbox.
     mail_sync.start_scheduler()
+    # v29.23: phone alerts (only does anything once a phone has turned alerts on).
+    push.start_scheduler()
 
 
 # ---------------------------------------------------------------------------
@@ -374,27 +376,7 @@ def a_people(db: Session = Depends(get_db)):
 
 @app.get("/api/analytics/budgets")
 def a_budgets(month: str | None = None, db: Session = Depends(get_db)):
-    key = month or analytics.month_key(date.today())
-    start, end = analytics.month_bounds(key)
-    txns = [t for t in analytics.counted_transactions(db, start, end) if t.txn_type == "expense"]
-    rows = []
-    for b in db.scalars(select(m.Budget).where(m.Budget.active.is_(True)).order_by(m.Budget.category)):
-        actual = sum(
-            t.amount for t in txns
-            # v29.16: the personal / shared split is gone; a budget counts every spend in its category
-            if (t.category or "Uncategorised") == b.category
-        )
-        rows.append({
-            "id": b.id, "category": b.category, "scope": b.scope,
-            "budget": analytics.r2(b.monthly_amount), "actual": analytics.r2(actual),
-            "remaining": analytics.r2(b.monthly_amount - actual),
-            "utilisation_pct": analytics.pct(actual, b.monthly_amount),
-        })
-    total_b = sum(r["budget"] for r in rows)
-    total_a = sum(r["actual"] for r in rows)
-    return {"month": key, "rows": rows, "totals": {
-        "budget": analytics.r2(total_b), "actual": analytics.r2(total_a),
-        "remaining": analytics.r2(total_b - total_a), "utilisation_pct": analytics.pct(total_a, total_b)}}
+    return analytics.budget_report(db, month or analytics.month_key(date.today()))
 
 
 @app.get("/api/analytics/allocation-review")
@@ -1278,6 +1260,81 @@ PREF_CHOICES = {
 PREF_BOOLS = {"characters", "animate", "parallax", "reduce_motion", "art_everywhere", "sidebar_collapsed", "notify_obligations",
               "notify_premiums", "notify_emis", "notify_cards", "notify_quality"}
 PREF_PERCENT = {"art_intensity", "mobile_art_intensity"}
+
+
+# ---------------------------------------------------------------------------
+# v29.23 phone alerts (Web Push)
+# ---------------------------------------------------------------------------
+@app.get("/api/push/status")
+def push_status(db: Session = Depends(get_db)):
+    st = push.get_state(db)
+    return {
+        "available": push.available(),
+        "public_key": push.public_key() if push.available() else None,
+        "settings": push.get_settings(db),
+        "devices": [push.device_row(r) for r in db.scalars(select(m.PushSubscription).order_by(m.PushSubscription.id))],
+        "history": list(reversed(st["history"][-15:])),
+        "last_run": st.get("last_run"),
+        "alert_time": "%02d:%02d" % push.alert_time(),
+        "laptop_note": "Alerts are sent by Kosh on your laptop, so they arrive only while it is on.",
+    }
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(subscription: dict = Body(...), device_name: str | None = Body(None), db: Session = Depends(get_db)):
+    require(push.available(), "Phone alerts need the pywebpush package: run start.bat once to install it")
+    try:
+        row = push.subscribe(db, subscription, device_name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return push.device_row(row)
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(endpoint: str | None = Body(None), id: int | None = Body(None), db: Session = Depends(get_db)):
+    q = select(m.PushSubscription)
+    row = db.scalar(q.where(m.PushSubscription.endpoint == endpoint)) if endpoint else db.get(m.PushSubscription, id or 0)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
+
+
+@app.put("/api/push/settings")
+def push_settings(value: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        return push.put_settings(db, value)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/push/test")
+def push_test(endpoint: str | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    require(push.available(), "Phone alerts need the pywebpush package: run start.bat once to install it")
+    rows = list(db.scalars(select(m.PushSubscription)))
+    if endpoint:
+        rows = [r for r in rows if r.endpoint == endpoint] or rows
+    require(rows, "No device has turned on alerts yet")
+    r = push.send_to(db, rows, {"title": "Kosh alerts are on", "body": "This is a test. Bills, EMIs, big spends and budgets will show up like this.",
+                                "url": "/data/?tab=notifications", "tag": "kosh-test"})
+    return {**r, "devices": len(rows)}
+
+
+@app.get("/api/push/preview")
+def push_preview(db: Session = Depends(get_db)):
+    """What a check right now would find (sent or not), without sending anything."""
+    today = push.now_ist().date()
+    cfg = push.get_settings(db)
+    st = push.get_state(db)
+    found = push.inbox_alerts(db, cfg, today) + push.due_alerts(db, cfg, today) + push.budget_alerts(db, cfg, today)
+    return [{**a, "already_sent": a["key"] in st["sent"]} for a in found]
+
+
+@app.post("/api/push/check")
+def push_check():
+    """Send any alerts that are due now (the daily check, run on demand)."""
+    r = push.run_checks("manual")
+    return {"ok": r.get("ok"), "new": len(r.get("new", [])), "pushed": r.get("pushed", 0), "error": r.get("error")}
 
 
 @app.get("/api/settings/{key}")

@@ -26,4 +26,6 @@ dist/
 
 # Local settings and logs (contain your password)
 kosh.env
+# Phone alert signing keys (v29.23)
+kosh-push-keys.json
 logs/

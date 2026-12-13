@@ -16,6 +16,7 @@ import { QuickAdd } from "./QuickAdd";
 import { Toaster } from "./Toast";
 import { DemoRibbon } from "./DemoRibbon";
 import { NewLookBanner } from "./NewLookBanner";
+import { IosInstallHint } from "./settings/PhoneAlerts";
 import { SlideIndicator, useActiveIndicator } from "@/lib/motion";
 
 /** Open the quick-add sheet from anywhere. */
@@ -482,6 +483,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         <main className="content">
           <NewLookBanner />
+          <IosInstallHint />
           {/* Keyed by route so each page plays its entrance (see "motion" in globals.css). */}
           <div className="page-anim" key={pathname} data-page={pathname.replace(/\/$/, "") || "/"}>
             {children}

@@ -49,6 +49,12 @@ def main() -> int:
         p = Path(str(live) + suffix)
         if p.exists():
             p.unlink()
+    # Fold any write-ahead log into the seed file first, or the copy can be empty.
+    import sqlite3
+
+    with sqlite3.connect(seed) as con:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.close()
     shutil.copyfile(seed, live)
 
     env = {**os.environ,

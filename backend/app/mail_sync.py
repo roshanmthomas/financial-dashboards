@@ -230,7 +230,11 @@ def run(reason: str = "manual", imap_factory=None, cfg: dict | None = None) -> d
             st.update({"last_success": started.isoformat(timespec="seconds"), "last_error": None,
                        "last_result": result, "last_slot_done": last_slot(started, cfg["times"]).isoformat()})
             put_state(db, st)
-            return {"ok": True, **result}
+        # v29.23: big spends and SIP debits from these emails go to the phone now.
+        from . import push
+
+        threading.Thread(target=push.after_import, name="kosh-push-import", daemon=True).start()
+        return {"ok": True, **result}
     finally:
         _lock.release()
 

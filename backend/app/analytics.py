@@ -1020,3 +1020,28 @@ def overview(db: Session, today: date | None = None) -> dict:
         "position": pos,
         "history_points": len(hist),
     }
+
+
+def budget_report(db: Session, key: str) -> dict:
+    """Budgets vs spend for one month (moved from the /api/analytics/budgets route
+    in v29.23 so phone alerts use the very same numbers)."""
+    start, end = month_bounds(key)
+    txns = [t for t in counted_transactions(db, start, end) if t.txn_type == "expense"]
+    rows = []
+    for b in db.scalars(select(m.Budget).where(m.Budget.active.is_(True)).order_by(m.Budget.category)):
+        actual = sum(
+            t.amount for t in txns
+            # v29.16: the personal / shared split is gone; a budget counts every spend in its category
+            if (t.category or "Uncategorised") == b.category
+        )
+        rows.append({
+            "id": b.id, "category": b.category, "scope": b.scope,
+            "budget": r2(b.monthly_amount), "actual": r2(actual),
+            "remaining": r2(b.monthly_amount - actual),
+            "utilisation_pct": pct(actual, b.monthly_amount),
+        })
+    total_b = sum(r["budget"] for r in rows)
+    total_a = sum(r["actual"] for r in rows)
+    return {"month": key, "rows": rows, "totals": {
+        "budget": r2(total_b), "actual": r2(total_a),
+        "remaining": r2(total_b - total_a), "utilisation_pct": pct(total_a, total_b)}}
