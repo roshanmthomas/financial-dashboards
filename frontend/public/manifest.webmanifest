@@ -2,6 +2,7 @@
   "name": "Kosh · Private Wealth",
   "short_name": "Kosh",
   "description": "Your private wealth dashboard",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

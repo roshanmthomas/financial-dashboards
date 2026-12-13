@@ -14,6 +14,7 @@ import { useApi } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
 import { THEMES, UNIVERSES, usePrefs, type Prefs } from "@/lib/prefs";
 import { sceneUrl } from "@/components/anime/Anime";
+import { IosInstallSteps, PhoneAlertsPanel, useDeviceEnv } from "@/components/settings/PhoneAlerts";
 
 function Toggle({ label, note, checked, onChange, disabled }: { label: string; note?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
@@ -121,8 +122,10 @@ export function PreferencesPanel() {
 export function NotificationsPanel() {
   const [p, update] = usePrefs();
   return (
-    <div className="grid g-2">
-      <ChartCard title="In-app reminders" subtitle="What the bell in the header counts. Kosh never sends email or push messages.">
+    <>
+    <PhoneAlertsPanel />
+    <div className="grid g-2" style={{ marginTop: "var(--gap)" }}>
+      <ChartCard title="In-app reminders" subtitle="What the bell in the header counts. Phone alerts are set above.">
         <div className="pref-list">
           <Toggle label="Upcoming obligations" note="SIPs, RDs, bills, repayments and netting due in 7 days" checked={p.notify_obligations} onChange={(v) => update({ notify_obligations: v })} />
           <Toggle label="Insurance premiums" checked={p.notify_premiums} onChange={(v) => update({ notify_premiums: v })} />
@@ -140,6 +143,7 @@ export function NotificationsPanel() {
         <p className="muted small" style={{ marginTop: 10 }}>Overdue items always show on the Obligations page whatever you choose here.</p>
       </ChartCard>
     </div>
+    </>
   );
 }
 
@@ -187,7 +191,7 @@ function useInstallPrompt() {
       setEvt(e as Event & { prompt: () => Promise<void> });
     };
     window.addEventListener("beforeinstallprompt", on);
-    setInstalled(window.matchMedia("(display-mode: standalone)").matches);
+    setInstalled(window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
     return () => window.removeEventListener("beforeinstallprompt", on);
   }, []);
   return { evt, installed };
@@ -197,6 +201,7 @@ export function IntegrationsPanel() {
   const mail = useApi<MailStatus>("/api/inbox/status");
   const ai = useApi<AiStatus>("/api/assistant/status");
   const { evt, installed } = useInstallPrompt();
+  const env = useDeviceEnv();
   const Ok = ({ ok }: { ok: boolean | undefined }) => (ok ? <CheckCircle2 size={16} className="pos" /> : <XCircle size={16} className="muted" />);
   return (
     <div className="grid g-2">
@@ -235,9 +240,11 @@ export function IntegrationsPanel() {
           <button className="btn primary sm" style={{ marginTop: 10 }} onClick={() => evt.prompt()}>
             <Download size={14} /> Install Kosh
           </button>
+        ) : env?.ios && !installed ? (
+          <div style={{ marginTop: 10 }}><IosInstallSteps compact /></div>
         ) : (
           <p className="muted small" style={{ marginTop: 10 }}>
-            <Smartphone size={13} style={{ verticalAlign: -2 }} /> On a phone: open Kosh in Chrome or Safari, then “Add to Home screen”.
+            <Smartphone size={13} style={{ verticalAlign: -2 }} /> On iPhone: open Kosh in Safari, tap Share, then “Add to Home Screen”. Then turn on alerts in Settings → Notifications.
           </p>
         )}
       </ChartCard>

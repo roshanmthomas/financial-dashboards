@@ -1,5 +1,16 @@
 # Changelog
 
+## 29.23.0 · 2026-12-13 · Kosh on your iPhone, with alerts
+
+- **Kosh as an iPhone app.** Add it to the Home Screen from Safari and it opens full screen with its own icon. The header now stays clear of the notch and Dynamic Island, and a one-time card in Safari shows how to add it.
+- **Phone alerts (push notifications)**, sent by Kosh on your laptop while it's on: card bills and loan EMIs due in 3 days and on the day, friends' repayments due or a day late, big spends from bank emails (₹5,000 or more), budgets at 80% and 100%, SIP debits, and optionally premiums and other bills. Each is sent once; tapping one opens the right page. More than four at once arrive as one summary.
+- **Settings → Notifications** has Turn on alerts, a test button, a switch for each alert, the days-before, big-spend amount and budget level, a "Due now" list and the last alerts sent.
+- Needs iOS 16.4+, the https Tailscale address and the new `pywebpush` package (start.bat installs it). Signing keys are generated in `kosh-push-keys.json` next to kosh.env and never committed.
+- No figure changed: every `/api/analytics`, `/api/money`, `/api/obligations`, `/api/tax` and `/api/showcase` GET response on the demo data is identical to 29.22.1. One new table (`push_subscriptions`) is added at start-up.
+- `scripts/start_demo.py` now folds the seed database's write-ahead log in before copying it, so the demo can't start empty.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`. Then on the iPhone follow docs/LAPTOP_SETUP.md step 4b.
+
 ## 29.22.1 · 2026-12-10 · Updates show up by themselves
 
 - **start.bat now rebuilds the web app whenever the code has changed** (it remembers which git commit it last built). Before, a `git pull` followed by a plain `start.bat` (or a laptop restart) kept serving the old pages until you ran `start.bat rebuild`, so the 29.22 redesign could stay invisible.

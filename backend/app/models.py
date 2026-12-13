@@ -670,6 +670,24 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
+class PushSubscription(Base):
+    """v29.23: a phone or browser that asked for Kosh alerts (Web Push).
+
+    Device-specific, so it is not part of JSON export/import; a database
+    backup keeps it like any other table.
+    """
+
+    __tablename__ = "push_subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    device_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 # Ordered for export/import (parents before children).
 EXPORT_ORDER = [
     Account,
