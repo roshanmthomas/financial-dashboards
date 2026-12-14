@@ -10,6 +10,8 @@ import { usePathname } from "next/navigation";
 import { MONTH_PAGES, groupFor, pageFor } from "@/lib/nav";
 import { useGlobalMonth } from "@/lib/month";
 import { AnimeHero } from "./anime/Anime";
+import { CinemaButton } from "./cinema/CinemaButton";
+import { FILMS } from "@/lib/films";
 
 /* ------------------------------------------------------------- PageHeader */
 /**
@@ -23,6 +25,7 @@ export function PageHeader({ title, description, actions, eyebrow }: { title: st
   const Icon = page.icon;
   const [month] = useGlobalMonth();
   const monthPage = MONTH_PAGES.has(pathname.replace(/\/$/, "") || "/");
+  const film = !!FILMS[pathname.replace(/\/$/, "") || "/"];
   return (
     <div className="page-head page-hero">
       <PageContours />
@@ -36,7 +39,12 @@ export function PageHeader({ title, description, actions, eyebrow }: { title: st
         <h2>{title}</h2>
         {description && <p>{description}</p>}
       </div>
-      {actions && <div className="page-actions">{actions}</div>}
+      {(actions || film) && (
+        <div className="page-actions">
+          {film && <CinemaButton />}
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
