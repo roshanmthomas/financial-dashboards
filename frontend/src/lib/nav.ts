@@ -104,4 +104,4 @@ export function groupFor(pathname: string): string {
 }
 
 /** Pages that follow the one global month (header month picker shows on these). */
-export const MONTH_PAGES = new Set(["/money-flow", "/close", "/expenses", "/transactions", "/budgets", "/leaks", "/reports"]);
+export const MONTH_PAGES = new Set(["/", "/ask", "/money-flow", "/close", "/expenses", "/transactions", "/budgets", "/leaks", "/reports"]);

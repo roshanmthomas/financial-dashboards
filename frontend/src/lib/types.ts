@@ -24,6 +24,10 @@ export type Position = {
 export type Overview = {
   as_of: string;
   month: string;
+  /** v29.25: a past month picked in the header */
+  is_past_month?: boolean;
+  position_basis?: "today" | "snapshot";
+  position_snapshot_date?: string | null;
   previous_snapshot_date: string | null;
   kpis: Record<
     "net_worth" | "total_investments" | "total_assets" | "total_liabilities" | "monthly_income" | "monthly_expenses",

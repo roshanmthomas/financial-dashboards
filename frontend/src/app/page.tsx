@@ -27,14 +27,21 @@ import { EveryRupeeRow } from "@/components/EveryRupee";
 import { Insight } from "@/components/Insight";
 import { Alert, ChartCard, CurrencyDisplay, ErrorState, KPICard, MiniKPI, PageHeader, Segmented, Sparkline, StatLine, TrendIndicator } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
-import { fmtDate, fmtMonth, inr, isNum, pct, pctSigned, todayISO } from "@/lib/format";
+import { useGlobalMonth } from "@/lib/month";
+import { fmtDate, fmtMonth, inr, isNum, monthKey, pct, pctSigned, todayISO } from "@/lib/format";
 import type { CashflowMonth, HistoryPoint, LoanRow, MonthSummary, Obligation, Overview, Portfolio, Row } from "@/lib/types";
 import type { MoneyFlow } from "@/lib/money";
 import { Explain, lines } from "@/components/Explain";
 import { assetsBd, calcBd, investmentsBd, leftBd, liabilitiesBd, listBd, netWorthBd, savedBd, type PlanLike } from "@/lib/breakdowns";
 
 export default function OverviewPage() {
-  const ov = useApi<Overview>("/api/analytics/overview");
+  // v29.25: Overview follows the header month. A past month shows that month's
+  // income, spends and plan; wealth comes from its month-end snapshot if recorded.
+  const [gMonth, setGMonth] = useGlobalMonth();
+  const curMonth = monthKey();
+  const past = gMonth < curMonth;
+  const mq = past ? `?month=${gMonth}` : "";
+  const ov = useApi<Overview>(`/api/analytics/overview${mq}`);
   const hist = useApi<HistoryPoint[]>("/api/analytics/networth-history");
   const [range, setRange] = useState<6 | 12>(6);
   const cf = useApi<CashflowMonth[]>(`/api/analytics/cashflow?months=12`);
@@ -43,9 +50,9 @@ export default function OverviewPage() {
   const txns = useApi<Row[]>("/api/transactions?limit=8");
   const [snap, setSnap] = useState(false);
   // v29.18: data behind the hover breakdowns
-  const plan = useApi<PlanLike>("/api/money/plan").data;
-  const msum = useApi<MonthSummary>("/api/analytics/month-summary").data;
-  const flowNow = useApi<MoneyFlow>("/api/money/flow").data;
+  const plan = useApi<PlanLike>(`/api/money/plan${mq}`).data;
+  const msum = useApi<MonthSummary>(`/api/analytics/month-summary${mq}`).data;
+  const flowNow = useApi<MoneyFlow>(`/api/money/flow${mq}`).data;
   const loansBd = useApi<LoanRow[]>("/api/analytics/loans").data;
   const sipsBd = useApi<{ sips: { name: string; monthly_equivalent: number; status: string }[] }>("/api/analytics/sips").data;
 
@@ -79,7 +86,7 @@ export default function OverviewPage() {
       )}
       {isNum(rate) && (k.monthly_income.value ?? 0) > 0 ? (
         <>
-          , and you have kept <b>{pct(rate, 0)}</b> of this month&apos;s income so far
+          , and you {past ? "kept" : "have kept"} <b>{pct(rate, 0)}</b> of {past ? `${fmtMonth(ov.data!.month, true)}'s income` : <>this month&apos;s income so far</>}
           {isNum(lastRate) ? <> (last month {pct(lastRate, 0)})</> : null}.
         </>
       ) : (
@@ -98,7 +105,7 @@ export default function OverviewPage() {
     <>
       <PageHeader
         title="Financial position"
-        description={ov.data ? <>As of {fmtDate(ov.data.as_of)}. All figures are calculated from your recorded data.</> : "Loading your position…"}
+        description={ov.data ? <>{past ? <>{fmtMonth(ov.data.month, true)}, as of {fmtDate(ov.data.as_of)}.</> : <>As of {fmtDate(ov.data.as_of)}.</>} All figures are calculated from your recorded data.</> : "Loading your position…"}
         actions={
           <>
             <button className="btn" onClick={() => setSnap(true)}>
@@ -111,6 +118,17 @@ export default function OverviewPage() {
         }
       />
       {ov.error && <ErrorState message={ov.error} onRetry={ov.reload} />}
+      {past && ov.data?.is_past_month && (
+        <div className="section" style={{ marginTop: 0 }}>
+          <Alert tone="info">
+            Showing <b>{fmtMonth(ov.data.month, true)}</b>: income, spending and what was left are for that month.{" "}
+            {ov.data.position_basis === "snapshot"
+              ? <>Net worth, assets and debts are from your {fmtDate(ov.data.position_snapshot_date, true)} snapshot.</>
+              : <>No snapshot was captured that month, so net worth, assets and debts are today&apos;s.</>}{" "}
+            <button className="link-btn" onClick={() => setGMonth(curMonth)}>Back to this month</button>
+          </Alert>
+        </div>
+      )}
       <Insight
         loading={loading && !ov.data}
         headline={headline}

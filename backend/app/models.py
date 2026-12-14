@@ -515,6 +515,21 @@ class Goal(TimestampMixin, Base):
     )
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.25 planner. All optional; a target_amount of 0 means "amount not set yet".
+    kind: Mapped[str | None] = mapped_column(String(20), nullable=True)  # GOAL_KINDS
+    paused: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    paused_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    target_min_amount: Mapped[float | None] = mapped_column(Float, nullable=True)  # low end of a range
+    per_year: Mapped[float | None] = mapped_column(Float, nullable=True)  # recurring goals (trips a year)
+    inflation_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expected_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    loan_pct: Mapped[float | None] = mapped_column(Float, nullable=True)  # share of the price on a loan
+    loan_rate_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    loan_tenure_years: Mapped[float | None] = mapped_column(Float, nullable=True)
+    extra_costs_pct: Mapped[float | None] = mapped_column(Float, nullable=True)  # stamp duty, registration...
+
+
+GOAL_KINDS = ["home", "vehicle", "marriage", "travel", "education", "emergency", "other"]
 
 
 class Budget(TimestampMixin, Base):

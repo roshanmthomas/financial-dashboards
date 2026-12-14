@@ -95,10 +95,11 @@ def _month_label(key: str) -> str:
     return date(int(y), int(mo), 1).strftime("%B %Y")
 
 
-def _resolve_month(value: str | None, today: date) -> str:
-    """Accept YYYY-MM, 'this'/'next'/'last' month or a month name; default this month."""
+def _resolve_month(value: str | None, today: date, focus: str | None = None) -> str:
+    """Accept YYYY-MM, 'this'/'next'/'last' month or a month name; default the
+    month picked in Kosh's header (v29.25), else this month."""
     if not value:
-        return month_key(today)
+        return focus or month_key(today)
     v = str(value).strip().lower()
     if re.fullmatch(r"\d{4}-\d{2}", v):
         month_bounds(v)
@@ -159,8 +160,8 @@ def t_snapshot(db: Session, today: date, **_) -> dict:
     }
 
 
-def t_spending(db: Session, today: date, month: str | None = None, **_) -> dict:
-    key = _resolve_month(month, today)
+def t_spending(db: Session, today: date, focus_month: str | None = None, month: str | None = None, **_) -> dict:
+    key = _resolve_month(month, today, focus_month)
     r = money.expenses_report(db, key, today)
     out = {
         "month": _month_label(key),
@@ -179,12 +180,12 @@ def t_spending(db: Session, today: date, month: str | None = None, **_) -> dict:
     return out
 
 
-def t_transactions(db: Session, today: date, text: str | None = None, category: str | None = None,
+def t_transactions(db: Session, today: date, focus_month: str | None = None, text: str | None = None, category: str | None = None,
                    month: str | None = None, kind: str | None = None, **_) -> dict:
     stmt = select(m.Transaction).where(m.Transaction.status != "reversed")
     label = []
     if month:
-        key = _resolve_month(month, today)
+        key = _resolve_month(month, today, focus_month)
         start, end = month_bounds(key)
         stmt = stmt.where(m.Transaction.txn_date >= start, m.Transaction.txn_date <= end)
         label.append(_month_label(key))
@@ -223,8 +224,8 @@ def t_upcoming(db: Session, today: date, days: int = 30, **_) -> dict:
     }
 
 
-def t_month_plan(db: Session, today: date, month: str | None = None, **_) -> dict:
-    key = _resolve_month(month, today)
+def t_month_plan(db: Session, today: date, focus_month: str | None = None, month: str | None = None, **_) -> dict:
+    key = _resolve_month(month, today, focus_month)
     p = money.month_plan(db, key, today)
     return {
         "month": _month_label(key),
@@ -426,6 +427,29 @@ def calculate(expression: str) -> float:
     return ev(tree)
 
 
+def t_goals(db: Session, today: date, **_) -> dict:
+    from . import planner
+
+    p = planner.plan(db, today)
+    r = p["retirement"]
+    goals = [{"goal": g["name"], "status": g["status"], "target_date": g["target_date"],
+              "cost_today": inr(g["amount_today"]), "cost_when_due_estimate": inr(g["future_cost"]),
+              "save_each_month": inr(g["monthly_needed"]), "inputs_missing": g["missing"] or None,
+              **({"home_loan_emi_estimate": inr(g["home_high"]["emi"]),
+                  "down_payment_estimate": inr(g["home_high"]["down_payment"])} if g.get("home_high") else {})}
+             for g in p["goals"] if g["status"] != "closed"]
+    return {
+        "goals": goals,
+        "goals_need_each_month": inr(p["totals"]["goals_monthly"]),
+        "retirement": {"retire_age": r["inputs"]["retire_age"], "corpus_now": inr(r["corpus_now"]),
+                       "corpus_needed_estimate": inr(r.get("corpus_needed")),
+                       "projected_corpus_estimate": inr(r.get("projected_corpus")),
+                       "extra_monthly_needed_estimate": inr(r.get("extra_monthly_needed")),
+                       "inputs_missing": r["missing"] or None},
+        "note": "Estimates use the inflation and return assumptions on the Plan page.",
+    }
+
+
 def t_calc(db: Session, today: date, expression: str = "", **_) -> dict:
     try:
         v = calculate(expression)
@@ -455,6 +479,10 @@ TOOLS: list[dict[str, Any]] = [
      "description": "Unpaid SIPs, RDs, EMIs, premiums, card bills, bills and repayments due in the next N days, "
                     "including overdue ones.",
      "params": {"days": {"type": "integer", "description": "How many days ahead (default 30)"}}},
+    {"name": "get_goals_plan", "label": "Goals & retirement", "fn": t_goals,
+     "description": "Life goals (home, bike, marriage, car, travel...), how much to save each month for each, "
+                    "home loan EMI estimate, paused goals, and the retirement plan (corpus needed vs projected).",
+     "params": {}},
     {"name": "get_month_plan", "label": "Month plan", "fn": t_month_plan,
      "description": "For any month (also future months): income, every commitment due that month and what is "
                     "left after them.",
@@ -493,13 +521,13 @@ def _schema(t: dict) -> dict:
     return {"type": "object", "properties": t["params"], "required": t.get("required", [])}
 
 
-def run_tool(db: Session, name: str, args: dict | None, today: date) -> dict:
+def run_tool(db: Session, name: str, args: dict | None, today: date, focus_month: str | None = None) -> dict:
     t = TOOL_BY_NAME.get(name)
     if not t:
         return {"error": f"Unknown tool {name}"}
     args = {k: v for k, v in (args or {}).items() if k in t["params"] and v not in (None, "")}
     try:
-        return t["fn"](db, today, **args)
+        return t["fn"](db, today, focus_month=focus_month, **args)
     except (ValueError, TypeError) as exc:
         return {"error": str(exc)}
 
@@ -507,10 +535,14 @@ def run_tool(db: Session, name: str, args: dict | None, today: date) -> dict:
 # ---------------------------------------------------------------------------
 # Prompt
 # ---------------------------------------------------------------------------
-def system_prompt(today: date) -> str:
+def system_prompt(today: date, focus_month: str | None = None) -> str:
+    focus = ""
+    if focus_month and focus_month != month_key(today):
+        focus = (f"The user is looking at {_month_label(focus_month)} in Kosh. When a question about a month "
+                 f"doesn't name one, it is about {_month_label(focus_month)} ({focus_month}).\n")
     return f"""You are Ask Kosh, the assistant inside Kosh, the user's personal finance dashboard in India.
 Today is {today.strftime('%A %d %B %Y')}.
-
+{focus}
 Rules:
 - Answer only from figures returned by your tools. Never guess or invent an amount, date, name or account.
   If the tools don't have it, say what is missing and which Kosh page to fill in.
@@ -600,7 +632,7 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 def _ollama_loop(db: Session, cfg: dict, question: str, history: list[dict], today: date) -> Iterator[dict]:
     tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                "parameters": _schema(t)}} for t in TOOLS]
-    msgs: list[dict] = [{"role": "system", "content": system_prompt(today)}, *history,
+    msgs: list[dict] = [{"role": "system", "content": system_prompt(today, cfg.get("focus_month"))}, *history,
                         {"role": "user", "content": question}]
     think: dict = {"think": False}  # Qwen3: answer straight away; dropped for models without thinking
     for _ in range(MAX_TOOL_ROUNDS):
@@ -637,7 +669,7 @@ def _ollama_loop(db: Session, cfg: dict, question: str, history: list[dict], tod
                 except ValueError:
                     args = {}
             yield _tool_event(name, args)
-            result = run_tool(db, name, args, today)
+            result = run_tool(db, name, args, today, cfg.get("focus_month"))
             msgs.append({"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)})
     yield {"type": "answer", "text": "I looked at several pages but couldn't finish the answer. Try asking more simply."}
 
@@ -653,7 +685,7 @@ def _claude_loop(db: Session, cfg: dict, question: str, history: list[dict], tod
     for _ in range(MAX_TOOL_ROUNDS):
         try:
             resp = client.messages.create(
-                model=cfg["claude_model"], max_tokens=16000, system=system_prompt(today), tools=tools,
+                model=cfg["claude_model"], max_tokens=16000, system=system_prompt(today, cfg.get("focus_month")), tools=tools,
                 messages=msgs, output_config={"effort": "low"},
             )
         except anthropic.AuthenticationError as exc:
@@ -675,7 +707,7 @@ def _claude_loop(db: Session, cfg: dict, question: str, history: list[dict], tod
         results = []
         for b in uses:
             yield _tool_event(b.name, b.input)
-            out = run_tool(db, b.name, b.input, today)
+            out = run_tool(db, b.name, b.input, today, cfg.get("focus_month"))
             results.append({"type": "tool_result", "tool_use_id": b.id,
                             "content": json.dumps(out, ensure_ascii=False), "is_error": "error" in out})
         msgs.append({"role": "user", "content": results})
@@ -689,11 +721,11 @@ def _tool_event(name: str | None, args: dict) -> dict:
 
 
 def ask(db: Session, question: str, history: list[dict] | None = None, today: date | None = None,
-        runner: Callable | None = None) -> Iterator[dict]:
+        runner: Callable | None = None, month: str | None = None) -> Iterator[dict]:
     """Yield events: {"type": "tool", ...} for each page looked at, then one
     {"type": "answer"} or {"type": "error"}, then {"type": "done"}."""
     today = today or date.today()
-    cfg = get_config(db)
+    cfg = {**get_config(db), "focus_month": month if month and re.fullmatch(r"\d{4}-\d{2}", month) else None}
     started = time.monotonic()
     loop = runner or {"ollama": _ollama_loop, "claude": _claude_loop}.get(cfg["provider"])
     if loop is None:
