@@ -6,6 +6,8 @@
 - **Goals know what they are**: home (price range, loan share, rate, tenure, stamp duty → down payment, EMI and EMI share of take-home), bike/car, marriage, travel (trips a year × cost per trip), education, emergency. A target of 0 means "amount not set yet": Plan lists every missing input instead of guessing.
 - **Pause / Resume goals** (`POST /api/goals/{id}/pause|resume`) next to Close / Reopen, on Plan and Goals & Budgets. Paused goals stay out of what goals need each month.
 - **Insurance adequacy**: life cover (active term/ULIP/LIC/endowment sums) vs 10× yearly income + loans + planned home loan; health cover vs the cover you want.
+- **"As soon as I can afford it" goals**: Plan suggests the earliest date from what you put away, after dated goals, one goal after another in priority order.
+- **Interest-only loans renewed yearly (gold loans)**: no EMI; the year's interest falls due on the renewal date in Upcoming obligations and the month plan; "Pay interest & renew" on Loans, and anything paid above the interest closes part of the loan.
 - **Overview and Ask Kosh follow the header month.** A past month shows that month's income, spends, plan and its month-end snapshot. Ask answers month questions for the picked month and has a new goals & retirement tool.
 
 ## 29.23.0 · 2026-12-13 · Kosh on your iPhone, with alerts

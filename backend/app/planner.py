@@ -95,6 +95,27 @@ def _avg_expense(db: Session, today: date, months: int = 3) -> tuple[float | Non
     return (sum(vals) / len(vals), used) if vals else (None, [])
 
 
+def saving_capacity(db: Session, today: date) -> tuple[float | None, list[str]]:
+    """What the user has been putting away a month: average "saved" of the last
+    complete months that have records (same figure as Plan's tile)."""
+    from .analytics import cashflow_by_month
+
+    rows = [r for r in cashflow_by_month(db, 4, today)[:-1] if r["txn_count"] > 0]
+    if not rows:
+        return None, []
+    return sum(r["savings"] for r in rows) / len(rows), [r["month"] for r in rows]
+
+
+def earliest_months(future_at, saved: float, rate_pct: float, room: float, limit: int = 240) -> int | None:
+    """Fewest months n such that saving `room` a month reaches the cost at month n."""
+    if room <= 0:
+        return None
+    for n in range(1, limit + 1):
+        if monthly_saving_needed(future_at(n), saved, n, rate_pct) <= room:
+            return n
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Goals
 # ---------------------------------------------------------------------------
@@ -119,10 +140,11 @@ def goal_plan(db: Session, g: m.Goal, s: dict, today: date, take_home: float | N
     missing: list[str] = []
     if amount <= 0:
         missing.append("per-trip cost" if kind == "travel" else "amount")
-    if not g.target_date and kind != "travel":
+    if not g.target_date and kind != "travel" and not g.asap:
         missing.append("target date")
     out: dict = {
         "id": g.id, "name": g.name, "kind": kind, "priority": g.priority, "status": goal_status(g),
+        "asap": bool(g.asap) and not g.target_date, "suggested_date": None, "suggested_months": None,
         "paused_on": g.paused_on.isoformat() if g.paused_on else None,
         "target_date": g.target_date.isoformat() if g.target_date else None,
         "months_left": months, "saved": r2(saved), "amount_today": r2(amount) if amount > 0 else None,
@@ -319,6 +341,51 @@ def insurance(db: Session, s: dict, pos: dict, take_home: float | None, home_loa
     }
 
 
+PRIO = {"high": 0, "medium": 1, "low": 2}
+
+
+def schedule_asap(db: Session, goals: list[dict], s: dict, today: date, capacity: float | None) -> None:
+    """Give each "as soon as possible" goal the earliest date it can be paid for.
+    Dated goals keep first call on what you put away; what is left goes to the
+    ASAP goals one after another in priority order (a goal starts getting money
+    once the one before it is bought). Travel and paused goals are left alone."""
+    rows = {g.id: g for g in db.scalars(select(m.Goal))}
+    active = [g for g in goals if g["status"] == "active"]
+    asap = sorted((g for g in active if g["asap"]), key=lambda g: (PRIO.get(g["priority"], 3), g["id"]))
+    committed = sum(g["monthly_needed"] or 0 for g in active if not g["asap"])
+    room = (capacity or 0) - committed
+    start = 0  # months from now when the next ASAP goal starts getting the money
+    for g in asap:
+        if g["amount_today"] is None:
+            continue  # already listed as missing
+        if capacity is None:
+            g["missing"].append("a full month of records")
+            continue
+        if room <= 0:
+            g["blocked_by"] = "dated goals already use all you put away"
+            continue
+        raw = rows[g["id"]]
+        infl = g["inflation_pct"] / 100
+        if g["kind"] == "home":
+            lp = (raw.loan_pct if raw.loan_pct is not None else s["home_loan_pct"]) / 100
+            share = 1 - lp + (raw.extra_costs_pct or 0) / 100
+        else:
+            share = 1.0
+        n = earliest_months(lambda k: g["amount_today"] * share * (1 + infl) ** ((start + k) / 12), g["saved"],
+                            g["return_pct"], room)
+        if n is None:
+            g["blocked_by"] = "would take over 20 years at today's pace"
+            continue
+        total = start + n
+        g["suggested_months"] = total
+        g["suggested_date"] = add_months(month_start(today), total).isoformat()
+        g["months_left"] = total
+        g["future_cost"] = r2(g["amount_today"] * (1 + infl) ** (total / 12))
+        g["monthly_needed"] = r2(monthly_saving_needed(g["amount_today"] * share * (1 + infl) ** (total / 12), g["saved"], n, g["return_pct"]))
+        g["starts_in_months"] = start
+        start = total
+
+
 # ---------------------------------------------------------------------------
 # Everything for the Plan page
 # ---------------------------------------------------------------------------
@@ -330,16 +397,21 @@ def plan(db: Session, today: date | None = None) -> dict:
     balances = {a.id: a.current_balance or 0.0 for a in db.scalars(select(m.Account))}
     goals = [goal_plan(db, g, s, today, take_home, balances) for g in db.scalars(select(m.Goal).order_by(m.Goal.target_date))]
     active = [g for g in goals if g["status"] == "active"]
+    capacity, cap_months = saving_capacity(db, today)
+    schedule_asap(db, goals, s, today, capacity)
     home_loan = next((g["home_high"]["loan"] for g in active if g.get("home_high")), None)
     sips = sip_summary(db, today)
     ret = retirement(db, s, today, pos, sips["monthly_total"] or 0)
     ins = insurance(db, s, pos, take_home, home_loan)
-    goal_monthly = sum(g["monthly_needed"] or 0 for g in active)
+    # ASAP goals are funded one after another: only the one being saved for now counts.
+    goal_monthly = sum(g["monthly_needed"] or 0 for g in active
+                       if not g["asap"] or g.get("starts_in_months") == 0)
     home_emi = sum(g["home_high"]["emi"] for g in active if g.get("home_high"))
     return {
         "as_of": today.isoformat(),
         "settings": {k: s.get(k) for k in sorted(SETTING_FIELDS | set(DEFAULTS))},
         "take_home": r2(take_home), "take_home_source": th_src,
+        "capacity": r2(capacity), "capacity_months": cap_months,
         "goals": goals,
         "totals": {"goals_monthly": r2(goal_monthly), "retirement_extra": ret.get("extra_monthly_needed"),
                    "home_emi": r2(home_emi) if home_emi else None,

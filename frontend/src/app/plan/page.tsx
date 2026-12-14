@@ -42,6 +42,7 @@ export default function PlanPage() {
     const act = goals.filter((g) => g.status === "active").sort((a, b) => (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || String(a.target_date ?? "9").localeCompare(String(b.target_date ?? "9")));
     let running = 0;
     const withStatus = act.map((g) => {
+      if (g.asap && g.suggested_date) return { ...g, cumulative: running, fstatus: (g.starts_in_months ?? 0) > 0 ? "queued" : "on_track" };
       running += g.monthly_needed ?? 0;
       const reached = g.amount_today != null && g.kind !== "travel" && g.saved >= (g.future_cost ?? g.amount_today);
       const status = g.missing.length ? "needs" : reached ? "reached" : g.months_left != null && g.months_left <= 0 ? "past" : capacity == null ? "unknown" : running <= capacity ? "on_track" : "shortfall";
@@ -113,7 +114,7 @@ export default function PlanPage() {
       <div className="grid g-4">
         <StatTile breakdown={capacity != null ? calcBd("What you can put away", complete.map((m) => ({ label: fmtMonth(m.month), value: m.savings, op: "" as const })), { label: `Average of ${complete.length}`, value: capacity }, { formula: "Saved = invested + loan principal + kept in the bank" }) : null}
           icon={PiggyBank} tone="olive" label="What you put away" value={<CurrencyDisplay value={capacity} colored />} sub={complete.length ? `Average of the last ${complete.length} month(s)` : "Needs a full month of records"} />
-        <StatTile breakdown={listBd("Goals: save each month", goals.filter((g) => g.status === "active" && (g.monthly_needed ?? 0) > 0).map((g) => ({ label: g.name, amount: g.monthly_needed ?? 0, note: g.kind === "travel" ? `${g.per_year} trip(s) a year` : `${g.months_left} month(s) left` })), needTotal, "Paused goals and goals still missing an amount or date are left out.")}
+        <StatTile breakdown={listBd("Goals: save each month", goals.filter((g) => g.status === "active" && (g.monthly_needed ?? 0) > 0 && !(g.starts_in_months ?? 0)).map((g) => ({ label: g.name, amount: g.monthly_needed ?? 0, note: g.kind === "travel" ? `${g.per_year} trip(s) a year` : `${g.months_left} month(s) left` })), needTotal, "Paused goals and goals still missing an amount or date are left out.")}
           icon={Flag} tone={capacity != null && needTotal > capacity ? "warn" : "teal"} label="Goals need" value={inr(needTotal)} sub="each month, active goals" />
         <StatTile icon={Sunset} tone="plum" label={`Retire at ${r?.inputs.retire_age ?? "—"}`}
           value={r?.extra_monthly_needed != null ? inr(r.extra_monthly_needed) : "—"}
@@ -172,7 +173,7 @@ export default function PlanPage() {
 
       <section className="card section">
         <div className="card-head" style={{ paddingBottom: 12 }}>
-          <div><h3>Life goals</h3><p>Cost grows with prices until the date; save each month is what to set aside from now. Funded in priority order from what you put away.</p></div>
+          <div><h3>Life goals</h3><p>Cost grows with prices until the date; save each month is what to set aside from now. Dated goals come first; &quot;as soon as possible&quot; goals then get what is left, one after another in priority order.</p></div>
           {closedCount > 0 && <button className="btn sm ghost" onClick={() => setShowClosed((v) => !v)}>{showClosed ? "Hide" : "Show"} {closedCount} closed</button>}
         </div>
         <DataTable
@@ -180,7 +181,9 @@ export default function PlanPage() {
           loading={pl.loading && !pl.data}
           empty={<EmptyState icon={Flag} title="No goals yet" description="Add a home, a bike, a wedding, travel or anything you are saving for." action={<button className="btn sm primary" onClick={() => gEd.create({ kind: "other" })}>Add a goal</button>} />}
           columns={[
-            { key: "name", header: "Goal", render: (g) => <div><div className="cell-main">{g.name}</div><div className="cell-sub">{KIND_LABEL[g.kind] ?? "Goal"} · {g.priority} priority · {g.kind === "travel" ? `${g.per_year ?? "?"} trip(s) a year` : g.target_date ? fmtDate(g.target_date) : "no date yet"}</div></div> },
+            { key: "name", header: "Goal", render: (g) => <div><div className="cell-main">{g.name}</div><div className="cell-sub">{KIND_LABEL[g.kind] ?? "Goal"} · {g.priority} priority · {g.kind === "travel" ? `${g.per_year ?? "?"} trip(s) a year` : g.target_date ? fmtDate(g.target_date) : g.asap ? "as soon as possible" : "no date yet"}</div>
+              {g.asap && g.suggested_date && <div className="cell-sub pos">Earliest: around {fmtMonth(g.suggested_date.slice(0, 7), true)}{g.starts_in_months ? ` (saving starts in ${g.starts_in_months} mo)` : ""}</div>}
+              {g.asap && g.blocked_by && <div className="cell-sub neg">Can't date it yet: {g.blocked_by}</div>}</div> },
             { key: "today", header: "Cost today", align: "right", render: (g) => (g.amount_today == null ? <span className="muted">not set</span> : <>{rangeText(g.amount_min_today, g.amount_today)}{g.kind === "travel" && <div className="cell-sub">per trip</div>}</>) },
             { key: "future", header: "When due (est.)", align: "right", render: (g) => (g.kind === "travel" ? (g.yearly_cost != null ? <>{inr(g.yearly_cost)}<div className="cell-sub">a year</div></> : "—") : rangeText(g.future_cost_min, g.future_cost)) },
             { key: "progress", header: "Saved", width: 120, render: (g) => <div style={{ minWidth: 90 }}><div className="num">{inr(g.saved)}</div>{g.future_cost ? <ProgressIndicator value={(g.saved / (g.home_high?.down_payment ?? g.future_cost)) * 100} tone="gold" /> : null}</div> },
@@ -193,6 +196,7 @@ export default function PlanPage() {
                   needs: <StatusBadge label={`Needs ${g.missing.join(", ")}`} tone="warning" />,
                   reached: <StatusBadge label="Reached" tone="positive" />,
                   on_track: <StatusBadge label="Fundable" tone="positive" />,
+                  queued: <StatusBadge label="Next in line" tone="info" />,
                   shortfall: <StatusBadge label="Shortfall" tone="negative" />,
                   past: <StatusBadge label="Date passed" tone="warning" />,
                   unknown: <StatusBadge label="Needs a month of records" tone="" />,
@@ -219,7 +223,7 @@ export default function PlanPage() {
       {(homes.length > 0 || travel.length > 0) && (
         <div className="grid g-2 section">
           {homes.map((g) => (
-            <ChartCard key={g.id} title={`${g.name}: home loan`} subtitle={`${g.target_date ? `Buying around ${fmtDate(g.target_date)}` : "No date yet"} · ${g.loan!.loan_pct}% on a loan at ${g.loan!.rate_pct}% for ${g.loan!.tenure_years} years`}
+            <ChartCard key={g.id} title={`${g.name}: home loan`} subtitle={`${g.target_date ? `Buying around ${fmtDate(g.target_date)}` : g.suggested_date ? `Earliest around ${fmtMonth(g.suggested_date.slice(0, 7), true)}` : "No date yet"} · ${g.loan!.loan_pct}% on a loan at ${g.loan!.rate_pct}% for ${g.loan!.tenure_years} years`}
               action={rowOf(g.id) ? <button className="btn sm" onClick={() => gEd.edit(rowOf(g.id)!)}>Change</button> : undefined}>
               <div className="stat-list">
                 <StatLine label="Price when you buy (est.)" value={rangeText(g.home_low?.price, g.home_high!.price)} sub={`${pct(g.inflation_pct, 0)} a year price rise`} />

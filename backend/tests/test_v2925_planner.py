@@ -139,3 +139,50 @@ def test_ask_focus_month():
     assert "October 2026" in assistant.system_prompt(today, "2026-10")
     assert "looking at" not in assistant.system_prompt(today, "2026-12")
     assert "get_goals_plan" in assistant.TOOL_BY_NAME
+
+
+def test_asap_goals_get_earliest_dates_in_turn(c, monkeypatch):
+    # what you put away: ₹50,000 a month (no transactions needed for this unit)
+    monkeypatch.setattr(planner, "saving_capacity", lambda db, today: (50000.0, ["2026-11"]))
+    c.post("/api/goals", json={"name": "Bike", "kind": "vehicle", "priority": "high", "target_amount": 500000,
+                               "asap": True, "inflation_pct": 0, "expected_return_pct": 0})
+    c.post("/api/goals", json={"name": "Car", "kind": "vehicle", "priority": "low", "target_amount": 300000,
+                               "asap": True, "inflation_pct": 0, "expected_return_pct": 0})
+    c.post("/api/goals", json={"name": "Marriage", "kind": "marriage", "target_amount": 0, "asap": True})
+    dated = add_months(date.today(), 20).isoformat()
+    c.post("/api/goals", json={"name": "Trip fund", "kind": "other", "target_amount": 200000, "target_date": dated,
+                               "inflation_pct": 0, "expected_return_pct": 0})
+    p = _plan(c)
+    g = {x["name"]: x for x in p["goals"]}
+    # dated goal takes ₹10,000 a month first, leaving ₹40,000
+    assert g["Trip fund"]["monthly_needed"] == 10000
+    assert g["Bike"]["suggested_months"] == 13  # 5,00,000 / 40,000 = 12.5 -> 13 months
+    assert g["Bike"]["missing"] == [] and g["Bike"]["suggested_date"]
+    # the car starts once the bike is bought: 3,00,000 / 40,000 = 7.5 -> 8 more months
+    assert g["Car"]["starts_in_months"] == 13 and g["Car"]["suggested_months"] == 21
+    assert g["Marriage"]["missing"] == ["amount"]
+    # only the goal being saved for now counts in this month's need
+    assert p["totals"]["goals_monthly"] == round(10000 + g["Bike"]["monthly_needed"], 2)
+    assert c.post("/api/goals", json={"name": "x", "target_amount": 1, "asap": True, "target_date": dated}).status_code == 422
+
+
+def test_gold_loan_interest_only_renewal(c):
+    renew = add_months(date.today(), 1)
+    r = c.post("/api/loans", json={"name": "Gold loan", "loan_type": "gold", "principal": 200000,
+                                   "outstanding_principal": 200000, "interest_rate": 4, "emi_amount": 0,
+                                   "interest_only": True, "renewal_date": renew.isoformat()})
+    assert r.status_code == 201, r.text
+    lid = r.json()["id"]
+    items = [i for i in c.get("/api/obligations/upcoming?days=60").json() if i["source"] == "loan" and i["source_id"] == lid]
+    assert len(items) == 1 and items[0]["amount"] == 8000 and items[0]["due_date"] == renew.isoformat()
+    row = next(x for x in c.get("/api/analytics/loans").json() if x["id"] == lid)
+    assert row["interest_only"] and row["yearly_interest"] == 8000 and row["next_due_date"] == renew.isoformat()
+    # still a liability
+    assert c.get("/api/analytics/position").json()["loan_outstanding"] == 200000
+    # pay the interest plus ₹20,000 to close part of it, via Upcoming obligations
+    res = c.post("/api/obligations/mark", json={"source": "loan", "source_id": lid, "due_date": renew.isoformat(),
+                                                 "status": "paid", "amount": 28000})
+    assert res.status_code == 200, res.text
+    assert res.json()["outstanding_principal"] == 180000
+    row = next(x for x in c.get("/api/analytics/loans").json() if x["id"] == lid)
+    assert row["next_due_date"] == add_months(renew, 12).isoformat() and row["yearly_interest"] == 7200

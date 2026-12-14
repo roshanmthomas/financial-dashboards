@@ -16,6 +16,11 @@ export type GoalPlan = {
   kind: string;
   priority: string;
   status: "active" | "paused" | "closed";
+  asap: boolean;
+  suggested_date: string | null;
+  suggested_months: number | null;
+  starts_in_months?: number;
+  blocked_by?: string;
   paused_on: string | null;
   target_date: string | null;
   months_left: number | null;
@@ -74,6 +79,7 @@ export type Planner = {
   settings: Record<string, unknown>;
   take_home: number | null;
   take_home_source: string;
+  capacity: number | null;
   goals: GoalPlan[];
   totals: { goals_monthly: number; retirement_extra: number | null; home_emi: number | null; paused: number; missing_inputs: number };
   retirement: Retirement;

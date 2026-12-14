@@ -170,6 +170,8 @@ def v_rd(d, db, obj):
 
 
 def v_loan(d, db, obj):
+    if d.get("interest_only"):
+        require(d.get("repayment_mode") != "card_emi", "An interest-only loan can't be a card EMI")
     non_negative(d, "principal", "outstanding_principal", "interest_rate", "emi_amount", "friend_share")
     day_of_month(d, "emi_day")
     one_of(d.get("status"), ["active", "closed"], "status")
@@ -218,6 +220,7 @@ def v_goal(d, db, obj):
     one_of(d.get("kind"), m.GOAL_KINDS, "kind")
     require(d.get("loan_pct") is None or d["loan_pct"] <= 100, "loan share must be 0-100%")
     lo, hi = d.get("target_min_amount"), d.get("target_amount")
+    require(not (d.get("asap") and d.get("target_date")), "Pick either a target date or 'as soon as I can afford it'")
     require(not (lo and hi) or lo <= hi, "the low end of the range must not be above the target amount")
 
 
@@ -551,7 +554,15 @@ def _mark_loan(db: Session, loan_id: int, due: date, status: str, paid_on: date,
             m.LoanPayment.loan_id == ln.id, m.LoanPayment.due_date == due, m.LoanPayment.status == "paid"))
         require(p is not None, "No payment is recorded for this EMI")
         return loan_reverse(p.id, db)
-    amt = amount if amount is not None else ln.emi_amount
+    if ln.interest_only:
+        # Renewal of an interest-only loan: the year's interest; anything paid
+        # above it closes part of the loan.
+        yearly = obligations.yearly_interest(ln)
+        amt = amount if amount is not None else yearly
+        if interest is None:
+            interest = yearly
+    else:
+        amt = amount if amount is not None else ln.emi_amount
     if interest is None:  # estimate from the rate; the statement figure can be entered instead
         interest = round((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 1200, 2)
     interest = round(min(max(interest, 0.0), amt), 2)

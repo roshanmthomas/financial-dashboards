@@ -46,6 +46,10 @@ def _stepped_dates(first: date, freq: str, start: date, end: date):
         d = add_months(first, n)
 
 
+def yearly_interest(ln: m.Loan) -> float:
+    return round((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 100, 2)
+
+
 def generate(db: Session, days: int = 60, today: date | None = None, lookback: int = LOOKBACK_DAYS,
              include_paid: bool = False) -> list[dict]:
     today = today or date.today()
@@ -98,6 +102,15 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
 
     cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
     for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active")):
+        if ln.interest_only:
+            # Gold-loan style: the year's interest is due at each renewal.
+            if ln.renewal_date and ln.interest_rate and ln.outstanding_principal:
+                for d in _stepped_dates(ln.renewal_date, "annual", start, end):
+                    add("loan", ln.id, d, f"{ln.name} interest & renewal · {d.strftime('%b %Y')}", "Loan interest",
+                        yearly_interest(ln), note="Pay the year's interest to renew; anything extra closes part of the loan")
+                    if (ln.id, d) in paid:
+                        items[-1]["paid_on"] = paid[(ln.id, d)].isoformat()
+            continue
         if not ln.emi_amount or ln.repayment_mode == "card_emi":
             continue  # card EMIs are paid with (and listed under) the card bill
         card = cards.get(ln.card_id) if ln.card_id else None
