@@ -59,7 +59,10 @@ export function LoanForm({ row, summary, onClose }: { row: Row | null; summary?:
     new_person: "",
     friend_share: str(row?.friend_share),
     notes: str(row?.notes),
+    renewal_date: str(row?.renewal_date),
   }));
+  // v29.25: gold-loan style: interest paid yearly at renewal, no EMI
+  const [interestOnly, setInterestOnly] = useState(!!row?.interest_only);
   const [dateMode, setDateMode] = useState<"remaining" | "start">(row?.start_date && summary?.remaining_months == null ? "start" : "remaining");
   const [forFriend, setForFriend] = useState(!!row?.for_person_id);
   const [shareMode, setShareMode] = useState<"full" | "fixed">(row?.friend_share != null ? "fixed" : "full");
@@ -131,10 +134,12 @@ export function LoanForm({ row, summary, onClose }: { row: Row | null; summary?:
         principal: Number(v.principal),
         outstanding_principal: Number(v.outstanding_principal),
         interest_rate: num(v.interest_rate),
-        emi_amount: num(v.emi_amount) ?? 0,
+        emi_amount: interestOnly ? 0 : num(v.emi_amount) ?? 0,
+        interest_only: interestOnly,
+        renewal_date: interestOnly ? v.renewal_date || null : null,
         emi_day: day >= 1 && day <= 31 ? day : 5,
-        tenure_months: num(v.tenure_months),
-        start_date: sched ? isoOf(sched.start) : v.start_date || null,
+        tenure_months: interestOnly ? null : num(v.tenure_months),
+        start_date: interestOnly ? v.start_date || null : sched ? isoOf(sched.start) : v.start_date || null,
         for_person_id: personId,
         friend_share: forFriend && shareMode === "fixed" ? share : null,
         friend_from_date: forFriend ? friendFrom : null,
@@ -210,10 +215,17 @@ export function LoanForm({ row, summary, onClose }: { row: Row | null; summary?:
         <FormSection title="Amount and tenure">
           {field(<>Original principal (₹)<span className="neg"> *</span></>, text("principal", "number", { min: 0, step: "0.01" }), { id: "l-principal" })}
           {field(<>Outstanding principal (₹)<span className="neg"> *</span></>, text("outstanding_principal", "number", { min: 0, step: "0.01" }), { id: "l-outstanding_principal" })}
-          {field("EMI (₹)", text("emi_amount", "number", { min: 0, step: "0.01" }), { id: "l-emi_amount" })}
+          <div className="field wide">
+            <label className="flex" style={{ gap: 8 }}>
+              <input type="checkbox" checked={interestOnly} onChange={(e) => setInterestOnly(e.target.checked)} disabled={isCard} />
+              Interest only, renewed every year (like a gold loan)
+            </label>
+          </div>
           {field("Interest rate (% p.a.)", text("interest_rate", "number", { step: "0.01" }), { id: "l-interest_rate" })}
-          {field("Tenure (months)", text("tenure_months", "number", { min: 1, step: 1 }), { id: "l-tenure_months", hint: "Total EMIs, e.g. 60 for 5 years" })}
-          {dateMode === "remaining"
+          {interestOnly && field("Next renewal date", text("renewal_date", "date"), { id: "l-renewal_date", hint: Number(v.outstanding_principal) > 0 && Number(v.interest_rate) > 0 ? <>About <strong>₹{Math.round(Number(v.outstanding_principal) * Number(v.interest_rate) / 100).toLocaleString("en-IN")}</strong> interest a year, due on this date. Paying more closes part of the loan.</> : "The year's interest falls due on this date" })}
+          {!interestOnly && field("EMI (₹)", text("emi_amount", "number", { min: 0, step: "0.01" }), { id: "l-emi_amount" })}
+          {!interestOnly && field("Tenure (months)", text("tenure_months", "number", { min: 1, step: 1 }), { id: "l-tenure_months", hint: "Total EMIs, e.g. 60 for 5 years" })}
+          {interestOnly ? null : dateMode === "remaining"
             ? field("EMIs left (months)", text("remaining", "number", { min: 0, step: 1 }), {
                 id: "l-remaining",
                 hint: <>Include this month&apos;s EMI if it is not due yet. <button type="button" className="link-btn small" onClick={() => setDateMode("start")}>Enter start date instead</button></>,
@@ -222,7 +234,7 @@ export function LoanForm({ row, summary, onClose }: { row: Row | null; summary?:
                 id: "l-start_date",
                 hint: <button type="button" className="link-btn small" onClick={() => setDateMode("remaining")}>Enter months left instead</button>,
               })}
-          <div className="field wide">
+          {!interestOnly && <div className="field wide">
             <span className="hint">
               {sched ? (
                 <>
@@ -233,7 +245,7 @@ export function LoanForm({ row, summary, onClose }: { row: Row | null; summary?:
                 "Enter the tenure and EMIs left to work out the start and end dates."
               )}
             </span>
-          </div>
+          </div>}
         </FormSection>
 
         <FormSection title="Someone else repays this">

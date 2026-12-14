@@ -12,12 +12,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, push, quality, showcase, statements, sync, tax
+from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, planner, push, quality, showcase, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.23.0"
+APP_VERSION = "29.25.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -170,6 +170,8 @@ def v_rd(d, db, obj):
 
 
 def v_loan(d, db, obj):
+    if d.get("interest_only"):
+        require(d.get("repayment_mode") != "card_emi", "An interest-only loan can't be a card EMI")
     non_negative(d, "principal", "outstanding_principal", "interest_rate", "emi_amount", "friend_share")
     day_of_month(d, "emi_day")
     one_of(d.get("status"), ["active", "closed"], "status")
@@ -211,8 +213,15 @@ def v_policy(d, db, obj):
 
 
 def v_goal(d, db, obj):
-    require(d.get("target_amount") is None or d["target_amount"] > 0, "target_amount must be greater than zero")
-    non_negative(d, "current_amount")
+    # v29.25: 0 means "amount not decided yet"; the planner asks for it.
+    require(d.get("target_amount") is None or d["target_amount"] >= 0, "target_amount cannot be negative")
+    non_negative(d, "current_amount", "target_min_amount", "per_year", "inflation_pct", "expected_return_pct",
+                 "loan_pct", "loan_rate_pct", "loan_tenure_years", "extra_costs_pct")
+    one_of(d.get("kind"), m.GOAL_KINDS, "kind")
+    require(d.get("loan_pct") is None or d["loan_pct"] <= 100, "loan share must be 0-100%")
+    lo, hi = d.get("target_min_amount"), d.get("target_amount")
+    require(not (d.get("asap") and d.get("target_date")), "Pick either a target date or 'as soon as I can afford it'")
+    require(not (lo and hi) or lo <= hi, "the low end of the range must not be above the target amount")
 
 
 def v_budget(d, db, obj):
@@ -315,8 +324,36 @@ def meta():
 # Analytics
 # ---------------------------------------------------------------------------
 @app.get("/api/analytics/overview")
-def a_overview(db: Session = Depends(get_db)):
-    return analytics.overview(db)
+def a_overview(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"), db: Session = Depends(get_db)):
+    return analytics.overview(db, month=month)
+
+
+@app.get("/api/planner")
+def planner_get(db: Session = Depends(get_db)):
+    """v29.25: retirement, life goals (home loan, recurring travel...) and insurance adequacy."""
+    return planner.plan(db)
+
+
+@app.post("/api/goals/{goal_id}/pause")
+def goal_pause(goal_id: int, db: Session = Depends(get_db)):
+    """Pause a goal: kept with its savings, left out of what goals need each month."""
+    g = db.get(m.Goal, goal_id)
+    if g is None:
+        raise HTTPException(404, "Goal not found")
+    require(not g.archived, "Reopen the goal before pausing it")
+    g.paused, g.paused_on = True, date.today()
+    db.commit()
+    return to_dict(g)
+
+
+@app.post("/api/goals/{goal_id}/resume")
+def goal_resume(goal_id: int, db: Session = Depends(get_db)):
+    g = db.get(m.Goal, goal_id)
+    if g is None:
+        raise HTTPException(404, "Goal not found")
+    g.paused, g.paused_on = False, None
+    db.commit()
+    return to_dict(g)
 
 
 @app.get("/api/analytics/position")
@@ -517,7 +554,15 @@ def _mark_loan(db: Session, loan_id: int, due: date, status: str, paid_on: date,
             m.LoanPayment.loan_id == ln.id, m.LoanPayment.due_date == due, m.LoanPayment.status == "paid"))
         require(p is not None, "No payment is recorded for this EMI")
         return loan_reverse(p.id, db)
-    amt = amount if amount is not None else ln.emi_amount
+    if ln.interest_only:
+        # Renewal of an interest-only loan: the year's interest; anything paid
+        # above it closes part of the loan.
+        yearly = obligations.yearly_interest(ln)
+        amt = amount if amount is not None else yearly
+        if interest is None:
+            interest = yearly
+    else:
+        amt = amount if amount is not None else ln.emi_amount
     if interest is None:  # estimate from the rate; the statement figure can be entered instead
         interest = round((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 1200, 2)
     interest = round(min(max(interest, 0.0), amt), 2)
@@ -1247,7 +1292,7 @@ def tax_get(year: int | None = Query(None, ge=2020, le=2100), db: Session = Depe
     return tax.tax_view(db, year_start=year)
 
 
-SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant", "preferences"}
+SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant", "preferences", "planner"}
 
 # v29.22: display preferences only (theme, anime art, motion). Never used by any
 # calculation; validated so a bad value can't break the page.
@@ -1375,6 +1420,20 @@ def setting_put(key: str, value: dict = Body(...), db: Session = Depends(get_db)
         for k in PREF_PERCENT:
             v = value.get(k)
             require(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 100), f"{k} must be 0-100")
+    if key == "planner":
+        bad = [k for k in value if k not in planner.SETTING_FIELDS]
+        require(not bad, f"Unknown planner fields: {', '.join(bad)}")
+        for k, v in value.items():
+            if k == "corpus_buckets":
+                require(isinstance(v, list) and all(b in analytics.ALLOCATION_LABELS for b in v), "unknown savings bucket")
+            elif v not in (None, ""):
+                require(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0, f"{k} must be a positive number")
+        age, ra = value.get("current_age"), value.get("retire_age")
+        require(not age or 16 <= age <= 100, "age must be 16-100")
+        require(not ra or 30 <= ra <= 90, "retirement age must be 30-90")
+        require(not (age and ra) or ra > age, "retirement age must be above your age")
+        le = value.get("life_expectancy")
+        require(not le or not ra or le > ra, "life expectancy must be above the retirement age")
     if key == "assistant":
         err = assistant.validate_config(value)
         require(err is None, err or "")
@@ -1392,13 +1451,14 @@ def assistant_status(db: Session = Depends(get_db)):
 
 
 @app.post("/api/assistant/ask")
-def assistant_ask(question: str = Body(..., min_length=1, max_length=2000), history: list[dict] = Body([])):
+def assistant_ask(question: str = Body(..., min_length=1, max_length=2000), history: list[dict] = Body([]),
+                  month: str | None = Body(None, pattern=r"^\d{4}-\d{2}$")):
     """Streams newline-delimited JSON events: tool steps, then the answer."""
     from fastapi.responses import StreamingResponse
 
     def events():
         with SessionLocal() as db:  # own session: lives as long as the stream
-            for ev in assistant.ask(db, question, history):
+            for ev in assistant.ask(db, question, history, month=month):
                 yield json.dumps(ev, ensure_ascii=False) + "\n"
 
     return StreamingResponse(events(), media_type="application/x-ndjson",

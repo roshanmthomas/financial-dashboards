@@ -6,6 +6,8 @@ import { ArrowUp, Cloud, Laptop, Lock, RotateCcw, Settings2, Sparkles } from "lu
 import { Alert, PageHeader, Segmented } from "@/components/ui";
 import { API_URL, api, invalidate, useApi } from "@/lib/api";
 import { toast } from "@/components/Toast";
+import { useGlobalMonth } from "@/lib/month";
+import { fmtMonth, monthKey } from "@/lib/format";
 
 type Status = {
   provider: "ollama" | "claude" | "off";
@@ -35,6 +37,7 @@ const PAGE: Record<string, string> = {
   find_transactions: "/transactions",
   get_upcoming_payments: "/obligations",
   get_month_plan: "/expenses",
+  get_goals_plan: "/plan",
   check_affordability: "/expenses",
   get_credit_cards: "/credit-cards",
   get_loans: "/loans",
@@ -80,6 +83,9 @@ export default function AskPage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // v29.25: questions without a month are about the month picked in the header
+  const [month, setMonth] = useGlobalMonth();
+  const focus = month !== monthKey() ? month : null;
   const [live, setLive] = useState<Step[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -116,7 +122,7 @@ export default function AskPage() {
       const res = await fetch(`${API_URL}/api/assistant/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, history }),
+        body: JSON.stringify({ question, history, ...(focus ? { month: focus } : {}) }),
         credentials: "include",
         cache: "no-store",
       });
@@ -180,6 +186,12 @@ export default function AskPage() {
         }
       />
 
+      {focus && (
+        <Alert tone="info">
+          Questions that don&apos;t name a month are answered for <b>{fmtMonth(focus, true)}</b>, the month picked above.{" "}
+          <button className="link-btn" onClick={() => setMonth(monthKey())}>Use this month</button>
+        </Alert>
+      )}
       {statusError && <Alert tone="error">{statusError}</Alert>}
       {status && (
         <div className={`ask-status ${status.private ? "private" : status.provider === "claude" ? "online" : ""} ${ready ? "" : "not-ready"}`}>

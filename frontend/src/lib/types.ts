@@ -24,6 +24,10 @@ export type Position = {
 export type Overview = {
   as_of: string;
   month: string;
+  /** v29.25: a past month picked in the header */
+  is_past_month?: boolean;
+  position_basis?: "today" | "snapshot";
+  position_snapshot_date?: string | null;
   previous_snapshot_date: string | null;
   kpis: Record<
     "net_worth" | "total_investments" | "total_assets" | "total_liabilities" | "monthly_income" | "monthly_expenses",
@@ -158,6 +162,9 @@ export type CreditSummary = {
 
 export type LoanRow = {
   id: number;
+  interest_only?: boolean;
+  renewal_date?: string | null;
+  yearly_interest?: number | null;
   recorded_emis?: { due_date: string; transaction_id: number; paid_on: string }[];
   interest_estimate?: { interest_to_date: number; interest_left: number; interest_total: number } | null;
   name: string;

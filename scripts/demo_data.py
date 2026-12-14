@@ -99,9 +99,13 @@ def main() -> int:
     post("loans", {"name": "Friend A's phone EMI", "lender": "Demo Bank", "loan_type": "consumer", "principal": 60000, "outstanding_principal": 40000, "interest_rate": 15, "emi_amount": 5400, "emi_day": 6, "start_date": iso(add_months(today, -4).replace(day=6)), "tenure_months": 12, "repayment_mode": "card_emi", "card_id": c1["id"], "for_person_id": p1["id"]})
     post("repayment-plans", {"person_id": p2["id"], "direction": "pay", "instalment_amount": 5000, "next_due_date": iso(today + timedelta(days=9))})
 
-    post("goals", {"name": "Home down payment", "target_amount": 2500000, "current_amount": 650000, "target_date": iso(add_months(today, 36)), "priority": "high"})
+    post("goals", {"name": "Demo flat", "kind": "home", "target_amount": 9000000, "target_min_amount": 8000000, "current_amount": 650000, "target_date": iso(add_months(today, 36)), "priority": "high", "extra_costs_pct": 7})
     post("goals", {"name": "Emergency fund (6 months)", "target_amount": 450000, "target_date": iso(add_months(today, 8)), "priority": "high", "linked_account_id": 2})
-    post("goals", {"name": "Europe holiday", "target_amount": 400000, "current_amount": 80000, "target_date": iso(add_months(today, 14)), "priority": "low"})
+    post("goals", {"name": "Europe holiday", "kind": "travel", "per_year": 1, "target_amount": 400000, "priority": "low"})
+    post("goals", {"name": "Weekend trips", "kind": "travel", "per_year": 4, "target_amount": 0, "priority": "low"})
+    g = post("goals", {"name": "New car", "kind": "vehicle", "target_amount": 900000, "target_date": iso(add_months(today, 30)), "priority": "medium"})
+    post(f"goals/{g['id']}/pause", {})
+    post("goals", {"name": "Wedding", "kind": "marriage", "target_amount": 0, "target_date": iso(add_months(today, 24)), "priority": "high"})
     for cat, amt, scope in [("Groceries", 14000, "all"), ("Dining", 6000, "all"), ("Rent", 32000, "shared"), ("Transport", 5000, "all"), ("Shopping", 8000, "all")]:
         post("budgets", {"category": cat, "monthly_amount": amt, "scope": scope})
     post("recurring-obligations", {"name": "House rent", "kind": "rent", "amount": 32000, "frequency": "monthly", "next_due_date": iso(today.replace(day=1) + timedelta(days=31 - today.day if today.day < 28 else 5))})
@@ -163,6 +167,7 @@ def main() -> int:
     c.post("/api/import/statement", json={"text": stmt, "card_id": c1["id"], "dry_run": False}).raise_for_status()
     c.put("/api/settings/salary", json={"usual_amount": 168000, "salary_day": 1}).raise_for_status()
     c.put("/api/settings/tax_profile", json={"gross_salary": 2400000, "tds_paid": 180000, "hra_exemption": 120000}).raise_for_status()
+    c.put("/api/settings/planner", json={"current_age": 32, "retire_age": 55, "monthly_epf": 7200, "health_cover_target": 2000000, "gross_annual_salary": 2400000}).raise_for_status()
     post("capital-gains", {"name": "Demo Flexi Cap Fund units", "asset_type": "equity_mf", "buy_date": "2022-05-10", "sell_date": iso(today - timedelta(days=20)), "cost": 150000, "sale_value": 232000})
     print(f"Demo database created at {target}")
     return 0

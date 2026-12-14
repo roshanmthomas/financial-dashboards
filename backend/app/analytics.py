@@ -453,6 +453,10 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                 "interest_rate": ln.interest_rate,
                 "emi_amount": r2(ln.emi_amount),
                 "emi_day": day,
+                # v29.25: interest-only (gold loan) renewed yearly
+                "interest_only": bool(ln.interest_only),
+                "renewal_date": ln.renewal_date.isoformat() if ln.renewal_date else None,
+                "yearly_interest": r2((ln.outstanding_principal or 0) * (ln.interest_rate or 0) / 100) if ln.interest_only else None,
                 "status": ln.status,
                 "next_due_date": next_due.isoformat() if next_due else None,
                 "overdue_due_dates": [d.isoformat() for d in unpaid if d < today],
@@ -476,6 +480,18 @@ def loan_rows(db: Session, today: date | None = None) -> list[dict]:
                 "friend": friends.get(ln.id),
             }
         )
+        if ln.interest_only:
+            # Next renewal that has not been paid (missed ones up to 31 days back stay due).
+            paid_dues = {p.due_date for p in lp if p.due_date}
+            nxt = None
+            if ln.renewal_date:
+                k, d = 0, ln.renewal_date
+                while d < today - timedelta(days=31) or d in paid_dues:
+                    k += 12
+                    d = add_months(ln.renewal_date, k)
+                nxt = d
+            out[-1].update({"next_due_date": nxt.isoformat() if nxt else None, "emi_amount": 0.0,
+                            "overdue_due_dates": [nxt.isoformat()] if nxt and nxt < today else []})
     return out
 
 
@@ -931,9 +947,24 @@ def _overdue_receivables(db: Session, today: date, days: int = 60) -> float:
                   for d in fr.get("pending_due_dates", []) if d < cut))
 
 
-def overview(db: Session, today: date | None = None) -> dict:
+def overview(db: Session, today: date | None = None, month: str | None = None) -> dict:
+    """v29.25: `month` (YYYY-MM, a past month) shows that month: income, spends,
+    savings and the month plan as of its last day, and wealth figures from the
+    month-end snapshot recorded in it (today's position if none was recorded)."""
     today = today or date.today()
+    position_basis = "today"
+    past_snap = None
+    if month and month < month_key(today):
+        today = month_bounds(month)[1]
+        past_snap = db.scalar(select(m.NetWorthSnapshot)
+                              .where(m.NetWorthSnapshot.snapshot_date >= month_start(today),
+                                     m.NetWorthSnapshot.snapshot_date <= today)
+                              .order_by(m.NetWorthSnapshot.snapshot_date.desc()).limit(1))
+        position_basis = "snapshot" if past_snap else "today"
     pos = position(db)
+    if past_snap:
+        pos = {**pos, "total_assets": r2(past_snap.total_assets), "total_liabilities": r2(past_snap.total_liabilities),
+               "net_worth": r2(past_snap.net_worth), "total_investments": r2(past_snap.total_investments)}
     hist = networth_history(db)
     prev = previous_month_snapshot(db, today)
     cf = cashflow_by_month(db, 12, today)
@@ -1014,6 +1045,9 @@ def overview(db: Session, today: date | None = None) -> dict:
     return {
         "as_of": today.isoformat(),
         "month": this_m["month"],
+        "is_past_month": bool(month and month < month_key(date.today())),
+        "position_basis": position_basis,
+        "position_snapshot_date": past_snap.snapshot_date.isoformat() if past_snap else None,
         "previous_snapshot_date": prev.snapshot_date.isoformat() if prev else None,
         "kpis": kpis,
         "secondary": secondary,

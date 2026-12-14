@@ -5,6 +5,7 @@ import { Flag, Gauge, Plus, Target, Wallet, PiggyBank } from "lucide-react";
 import { Insight, joinList } from "@/components/Insight";
 import { Ring, StatTile } from "@/components/visuals";
 import { useState } from "react";
+import Link from "next/link";
 import { HBarChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
@@ -44,8 +45,10 @@ export default function GoalsBudgetsPage() {
   const daysIn = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
   const elapsed = isCurrent ? (today.getDate() / daysIn) * 100 : month < monthKey() ? 100 : 0;
   const over = (b.data?.rows ?? []).filter((r) => r.remaining < -0.5);
-  const goalTarget = live.reduce((t, g) => t + Number(g.target_amount), 0);
-  const goalSaved = live.reduce((t, g) => t + Math.min(saved(g), Number(g.target_amount)), 0);
+  // v29.25: paused goals and goals without an amount yet stay out of the totals
+  const counted = live.filter((g) => !g.paused && Number(g.target_amount) > 0);
+  const goalTarget = counted.reduce((t, g) => t + Number(g.target_amount), 0);
+  const goalSaved = counted.reduce((t, g) => t + Math.min(saved(g), Number(g.target_amount)), 0);
   const goalPct = goalTarget > 0 ? (goalSaved / goalTarget) * 100 : null;
   const util = b.data?.totals.utilisation_pct;
 
@@ -112,14 +115,15 @@ export default function GoalsBudgetsPage() {
           const target = Number(g.target_amount);
           const prog = target > 0 ? (s / target) * 100 : null;
           let monthly: number | null = null;
-          if (g.target_date && s < target) {
+          if (g.target_date && target > 0 && s < target) {
             const end = new Date(String(g.target_date));
             const now = new Date();
             const months = (end.getFullYear() - now.getFullYear()) * 12 + (end.getMonth() - now.getMonth());
             monthly = months > 0 ? (target - s) / months : null;
           }
           const passed = !!g.target_date && new Date(String(g.target_date)) < new Date() && s < target;
-          const status = s >= target ? ["Reached", "positive"] : passed ? ["Date passed", "negative"] : g.target_date ? ["In progress", "info"] : ["No target date", ""];
+          const status = g.paused ? ["Paused", "warning"] : !(target > 0) ? ["Amount not set", "warning"] : s >= target ? ["Reached", "positive"] : passed ? ["Date passed", "negative"] : g.target_date ? ["In progress", "info"] : ["No target date", ""];
+          if (g.paused) monthly = null;
           return (
             <AnimeGoalCard className="card-pad" key={g.id}>
               <div className="flex between">
@@ -135,12 +139,12 @@ export default function GoalsBudgetsPage() {
               <div className="flex between mt-2" style={{ alignItems: "center", gap: 12 }}>
                 <div>
                   <div className="kpi-value num" style={{ fontSize: 24 }}>{inr(s)}</div>
-                  <div className="muted small">saved of {inr(target)}</div>
+                  <div className="muted small">{target > 0 ? <>saved of {inr(target)}</> : "saved · amount not set yet"}</div>
                 </div>
                 <Ring value={prog} tone={prog != null && prog >= 100 ? "teal" : "olive"} size={64} stroke={7} label={`${g.name} progress`} center={prog != null ? `${Math.round(Math.min(prog, 999))}%` : "—"} />
               </div>
               <div className="goal-meta">
-                <span>Remaining <b className="num">{inr(Math.max(0, target - s))}</b></span>
+                <span>{target > 0 ? <>Remaining <b className="num">{inr(Math.max(0, target - s))}</b></> : <Link href="/plan">Set it on Plan</Link>}</span>
                 <StatusBadge label={status[0]} tone={status[1]} />
               </div>
               <div className="flex between small muted" style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border)", gap: 8 }}>
@@ -148,7 +152,14 @@ export default function GoalsBudgetsPage() {
                   {g.linked_account_id ? `From ${String((accounts.data ?? []).find((x) => x.id === g.linked_account_id)?.name ?? "linked account")}` : "Updated by hand"}
                   {monthly ? <> · <b className="num">{inr(monthly)}</b>/month needed</> : null}
                 </span>
-                <button className="link-btn" onClick={async () => { await mutate(`/api/goals/${g.id}`, "PATCH", { archived: true }); toast(`${String(g.name)} closed`); }}>Close goal</button>
+                <span className="flex" style={{ gap: 10 }}>
+                  {g.paused ? (
+                    <button className="link-btn" onClick={async () => { await mutate(`/api/goals/${g.id}/resume`, "POST"); toast(`${String(g.name)} resumed`); }}>Resume</button>
+                  ) : (
+                    <button className="link-btn" title="Keep the goal and its savings, but stop counting it in what goals need each month" onClick={async () => { await mutate(`/api/goals/${g.id}/pause`, "POST"); toast(`${String(g.name)} paused`); }}>Pause</button>
+                  )}
+                  <button className="link-btn" onClick={async () => { await mutate(`/api/goals/${g.id}`, "PATCH", { archived: true }); toast(`${String(g.name)} closed`); }}>Close goal</button>
+                </span>
               </div>
             </AnimeGoalCard>
           );
@@ -161,7 +172,7 @@ export default function GoalsBudgetsPage() {
               <div className="dt-card flex between" key={g.id} style={{ gap: 10 }}>
                 <div>
                   <div className="cell-main">{String(g.name)}</div>
-                  <div className="cell-sub">Closed · target {inr(Number(g.target_amount))}</div>
+                  <div className="cell-sub">Closed · target {Number(g.target_amount) > 0 ? inr(Number(g.target_amount)) : "not set"}</div>
                 </div>
                 <button className="btn sm" onClick={async () => { await mutate(`/api/goals/${g.id}`, "PATCH", { archived: false }); toast(`${String(g.name)} reopened`); }}>Reopen</button>
               </div>

@@ -231,10 +231,12 @@ export default function LoansPage() {
               </div>
             </div>
             <div className="stat-list mt-1">
-              <StatLine label="EMI" value={inr(l.emi_amount)} sub={`day ${l.emi_day}`} />
+              {l.interest_only
+                ? <StatLine label="Interest a year" value={inr(l.yearly_interest)} sub="no EMI · paid at renewal" />
+                : <StatLine label="EMI" value={inr(l.emi_amount)} sub={`day ${l.emi_day}`} />}
               <StatLine label="Interest rate" value={l.interest_rate != null ? `${l.interest_rate}% p.a.` : "—"} />
               <StatLine label="Next due" value={l.next_due_date ? fmtDate(l.next_due_date) : "—"} />
-              <StatLine label="EMIs left" value={l.remaining_months != null && l.tenure_months ? `${l.remaining_months} of ${l.tenure_months}` : "—"} sub={l.end_date ? `ends ${fmtDate(l.end_date, true)} ${l.end_date.slice(0, 4)}` : !l.start_date ? "add months left" : undefined} />
+              {l.interest_only ? <StatLine label="Renews" value="Every year" sub={l.next_due_date ? `next ${fmtDate(l.next_due_date, true)}` : "add the renewal date"} /> : <StatLine label="EMIs left" value={l.remaining_months != null && l.tenure_months ? `${l.remaining_months} of ${l.tenure_months}` : "—"} sub={l.end_date ? `ends ${fmtDate(l.end_date, true)} ${l.end_date.slice(0, 4)}` : !l.start_date ? "add months left" : undefined} />}
               <StatLine label="Payments recorded" value={`${l.payments_count} · ${inr(l.total_paid)}`} />
               {l.interest_estimate && (
                 <StatLine label="Interest, whole loan" value={inr(l.interest_estimate.interest_total)} sub={`${inr(l.interest_estimate.interest_left)} still to pay · estimate`} />
@@ -268,9 +270,9 @@ export default function LoansPage() {
               </div>
             )}
             <div className="flex mt-1" style={{ gap: 6 }}>
-              {l.status === "active" && l.emi_amount > 0 && (
+              {l.status === "active" && (l.emi_amount > 0 || (l.interest_only && !!l.next_due_date)) && (
                 <button className="btn teal sm" style={{ flex: 1 }} onClick={() => setPaying(l)}>
-                  <Check size={14} /> Mark EMI paid
+                  <Check size={14} /> {l.interest_only ? "Pay interest & renew" : "Mark EMI paid"}
                 </button>
               )}
               {l.friend?.next_due_date && (
@@ -367,8 +369,10 @@ function PayDialog({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
   const [alsoEarlier, setAlsoEarlier] = useState(false);
   const earlier = dueOptions.filter((d) => d < due);
   const monthOf = (d: string) => new Date(`${d}T00:00:00`).toLocaleString("en-IN", { month: "short", year: "numeric" });
-  const [amount, setAmount] = useState(String(loan.emi_amount));
-  const [interest, setInterest] = useState(String(Math.min(estInterest, loan.emi_amount)));
+  // Interest-only (gold loan): the year's interest; pay more to close part of it.
+  const base = loan.interest_only ? loan.yearly_interest ?? 0 : loan.emi_amount;
+  const [amount, setAmount] = useState(String(base));
+  const [interest, setInterest] = useState(String(loan.interest_only ? base : Math.min(estInterest, loan.emi_amount)));
   const fullyRepaid = !!loan.friend && loan.friend.monthly_share >= loan.emi_amount;
   const [record, setRecord] = useState(!fullyRepaid);
   const friendDue = loan.friend?.pending_due_dates ?? [];
