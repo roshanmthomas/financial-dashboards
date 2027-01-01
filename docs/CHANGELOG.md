@@ -1,5 +1,14 @@
 # Changelog
 
+## 29.27.0 · 2027-01-01 · Midnight Emerald, dark and light
+
+- **Two new themes on every tab**: Midnight Emerald (dark) and Emerald Light. Same layouts and figures; new colours, sans-serif figures, emerald hero, buttons and card faces.
+- **Sun/moon button** in the header, on phones too, switches between the two. The choice is saved for every device, like any theme.
+- A one-time card offers the new design. Your current theme stays until you pick one.
+- Fixed in all dark themes: small grey text on Month-end Close and Leaks, and the axis labels of the Plan retirement chart, were almost invisible.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
 ## 29.26.0 · 2027-01-01 · Links between tabs, and duplicates
 
 - **Data → Links & duplicates**: finds payments, people, cards, accounts and policies recorded twice, commitments counted in two tabs, and missing or broken links. Every fix is previewed with the totals it moves, backed up first, and applied all or nothing.

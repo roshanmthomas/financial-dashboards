@@ -18,7 +18,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.26.0"
+APP_VERSION = "29.27.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -1323,7 +1323,7 @@ SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant", "preferen
 # v29.22: display preferences only (theme, anime art, motion). Never used by any
 # calculation; validated so a bad value can't break the page.
 PREF_CHOICES = {
-    "theme": {"private", "midnight", "anime", "minimal"},
+    "theme": {"private", "midnight", "emerald", "emerald-light", "anime", "minimal"},
     "universe": {"auto", "shinobi", "voyage", "cursed", "blade", "sky", "shadow", "neon", "none"},
     "density": {"comfortable", "compact"},
     "view": {"visual", "table"},

@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeftRight, Bell, CalendarClock, Check, ChevronDown, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Palette, Plus, Search, Settings, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Bell, CalendarClock, Check, ChevronDown, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Moon, Palette, Sun, Plus, Search, Settings, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useApi } from "@/lib/api";
 import { fmtDate, inr } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { ALL_PAGES, MONTH_PAGES, NAV, groupFor, pageFor } from "@/lib/nav";
 import { MonthPicker, useGlobalMonth } from "@/lib/month";
-import { THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
+import { EMERALD_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
 import { KoshLogo } from "./brand/KoshLogo";
 import { AnimeBackground } from "./anime/Anime";
 import type { Obligation } from "@/lib/types";
@@ -283,6 +283,19 @@ function Notifications() {
   );
 }
 
+/** v29.27: one tap between the dark and light Emerald design (phones too). */
+function ModeToggle() {
+  const [prefs, update] = usePrefs();
+  const other = EMERALD_PAIR[prefs.theme];
+  if (!other) return null;
+  const toLight = other === "emerald-light";
+  return (
+    <button className="icon-btn mode-toggle" aria-label={toLight ? "Switch to light" : "Switch to dark"} title={toLight ? "Switch to light" : "Switch to dark"} onClick={() => update({ theme: other })}>
+      {toLight ? <Sun size={17} /> : <Moon size={17} />}
+    </button>
+  );
+}
+
 function ThemeMenu() {
   const [prefs, update] = usePrefs();
   const [open, setOpen] = useState(false);
@@ -425,6 +438,7 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
           <Sparkles size={17} />
         </Link>
         <Notifications />
+        <ModeToggle />
         <ThemeMenu />
         <Link href="/data" className="icon-btn hide-mobile" aria-label="Data and settings" title="Data & settings">
           <Settings size={17} />

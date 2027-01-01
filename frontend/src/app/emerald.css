@@ -1,0 +1,79 @@
+/* ==========================================================================
+   Kosh v29.27 · Emerald design (dark: "emerald", light: "emerald-light")
+   Loaded last. Same layouts as every other theme; this file gives the pair its
+   fintech character: sans figures, mint accents on a midnight emerald hero,
+   rounder cards and a flat, high-contrast action colour. Colours are tokens in
+   themes.css; literals here only sit on surfaces that are dark in both modes.
+   ========================================================================== */
+[data-theme^="emerald"] {
+  --font-serif: var(--font-inter), system-ui, sans-serif;
+  --radius: 16px;
+  --radius-lg: 20px;
+  --mint: #8ff0cc;
+  --hero-spark: #8ff0cc;
+  --on-hero: #c3e2d5;
+  --action: var(--deep);
+  --action-hover: var(--deep-3);
+  --on-action: #ffffff;
+}
+[data-theme="emerald"] {
+  --action: #2fd3a0;
+  --action-hover: #55e2b6;
+  --on-action: #03231a;
+}
+
+/* Figures and headings: one confident grotesk, tightened at display sizes. */
+[data-theme^="emerald"] :is(h1, h2, h3, .kpi-value, .stat-value, .hero-stat-value) { letter-spacing: -0.02em; }
+[data-theme^="emerald"] .kpi-value { font-weight: 650; }
+[data-theme^="emerald"] .hero-value { letter-spacing: -0.035em; font-weight: 650; }
+
+/* Actions */
+[data-theme^="emerald"] :is(.btn.primary, .btn.teal) {
+  background: var(--action);
+  border-color: var(--action);
+  color: var(--on-action);
+  box-shadow: none;
+}
+[data-theme^="emerald"] :is(.btn.primary, .btn.teal):hover:not(:disabled) {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+  color: var(--on-action);
+}
+[data-theme^="emerald"] .bn-add { background: var(--action); color: var(--on-action); box-shadow: 0 8px 20px -6px rgba(4, 120, 87, 0.6); }
+[data-theme="emerald"] :is(.icon-btn .dot, .ag-date i) { color: #03231a; }
+
+/* Wealth hero: midnight emerald in both modes. */
+[data-theme^="emerald"] .hero { border-radius: 24px; color: #e9fff6; box-shadow: 0 18px 44px -18px rgba(4, 60, 44, 0.55); }
+[data-theme="emerald"] .hero { border: 1px solid rgba(143, 240, 204, 0.16); }
+[data-theme^="emerald"] :is(.hero-label, .hero-sub, .hero-bar-legend, .hero-stat-top, .hero-stat-note) { color: var(--on-hero); }
+[data-theme^="emerald"] .hero-stat-top svg { color: var(--mint); }
+[data-theme^="emerald"] .hero-stat { background: rgba(2, 24, 18, 0.34); border-color: rgba(143, 240, 204, 0.16); }
+[data-theme^="emerald"] .hero-stat:hover { background-color: rgba(2, 24, 18, 0.5); }
+[data-theme^="emerald"] .hero-bar { background: rgba(143, 240, 204, 0.22); }
+[data-theme^="emerald"] .hero-bar > div { background: var(--mint); }
+
+/* Card faces: three emerald depths instead of olive. */
+[data-theme^="emerald"] .cc-face { background: radial-gradient(260px 160px at 100% 0%, rgba(143, 240, 204, 0.3), transparent 70%), linear-gradient(135deg, #042a20, #0a6b4e); }
+[data-theme^="emerald"] .cc-face:nth-child(2) { background: radial-gradient(240px 180px at 0% 100%, rgba(47, 211, 160, 0.28), transparent 70%), linear-gradient(135deg, #0b1f2b, #0d5560); }
+[data-theme^="emerald"] .cc-face:nth-child(3n) { background: radial-gradient(260px 160px at 100% 0%, rgba(143, 240, 204, 0.22), transparent 70%), linear-gradient(135deg, #065f46, #0a7f5d); }
+[data-theme^="emerald"] .cc-share > span { background: var(--mint); }
+
+/* Page header: the page's colour lives here, a mint edge replaces the gold rule. */
+[data-theme^="emerald"] .page-hero { border-color: var(--teal-line); }
+[data-theme^="emerald"] .page-hero::after { background: linear-gradient(90deg, var(--teal), transparent 70%); }
+[data-theme^="emerald"] .ask-orb { background: radial-gradient(circle at 30% 30%, #8ff0cc, #12a877 55%, #04372a); }
+
+/* Login */
+[data-theme^="emerald"] .login-art { color: #e9fff6; background: linear-gradient(160deg, #031d16, #07503b 60%, #0a6b4e); }
+[data-theme^="emerald"] .login-art::after { background: linear-gradient(180deg, rgba(3, 29, 22, 0.55), rgba(3, 29, 22, 0.15) 45%, rgba(3, 29, 22, 0.85)); }
+[data-theme^="emerald"] :is(.login-art p, .login-points) { color: var(--on-hero); }
+[data-theme^="emerald"] :is(.login-brand small, .login-points svg) { color: var(--mint); }
+
+/* The sidebar is dark in both modes, so its accents stay mint. */
+[data-theme^="emerald"] .sidebar { --champagne: #8ff0cc; }
+
+/* Big serif figures elsewhere rely on the serif's colour; the sans needs weight. */
+[data-theme^="emerald"] .big-num { font-weight: 650; letter-spacing: -0.03em; }
+
+/* The story banner's one-time sheen is tuned for white cards; keep it a glint on dark. */
+[data-theme="emerald"] .insight::after { background: linear-gradient(90deg, transparent, rgba(143, 240, 204, 0.1), transparent); }

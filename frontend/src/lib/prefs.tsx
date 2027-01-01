@@ -8,7 +8,7 @@ import { api } from "./api";
  * gets the same look, and cached in localStorage so the theme is applied
  * before first paint. Preferences never feed any financial calculation.
  */
-export type Theme = "private" | "midnight" | "anime" | "minimal";
+export type Theme = "private" | "midnight" | "emerald" | "emerald-light" | "anime" | "minimal";
 export type Universe = "auto" | "shinobi" | "voyage" | "cursed" | "blade" | "sky" | "shadow" | "neon" | "none";
 
 export type Prefs = {
@@ -50,9 +50,24 @@ export const DEFAULT_PREFS: Prefs = {
 export const THEMES: { value: Theme; label: string; note: string; swatch: string[] }[] = [
   { value: "private", label: "Private Wealth", note: "Light, elegant, sage ivory and forest", swatch: ["#f2f3ec", "#163029", "#0f7d70", "#b9a16a"] },
   { value: "midnight", label: "Midnight Luxury", note: "Deep navy with champagne and teal", swatch: ["#080f19", "#121c27", "#20b8a5", "#d8c28c"] },
+  { value: "emerald", label: "Midnight Emerald", note: "Dark fintech look: near-black green with bright emerald", swatch: ["#04120e", "#0a1d18", "#2fd3a0", "#8ff0cc"] },
+  { value: "emerald-light", label: "Emerald Light", note: "The same design in daylight: white, mint and deep emerald", swatch: ["#f0f6f3", "#042a20", "#047857", "#34c796"] },
   { value: "anime", label: "Anime Universe", note: "Cinematic dark with original anime-style scenes", swatch: ["#090c1e", "#3b2f8f", "#46b5ff", "#ff9a4d"] },
   { value: "minimal", label: "Minimal", note: "White, forest green and grey; maximum readability", swatch: ["#fafaf7", "#ffffff", "#163029", "#6f7672"] },
 ];
+
+/** The emerald design is one look in two modes; the header's sun/moon button flips between them. */
+export const EMERALD_PAIR: Partial<Record<Theme, Theme>> = { emerald: "emerald-light", "emerald-light": "emerald" };
+
+/** Browser / iPhone status-bar colour for each theme. */
+const BAR_COLOR: Record<Theme, string> = {
+  private: "#163029",
+  midnight: "#080f19",
+  emerald: "#04120e",
+  "emerald-light": "#042a20",
+  anime: "#090c1e",
+  minimal: "#163029",
+};
 
 /** Original anime-inspired universes. Names are generic on purpose (no franchise artwork or names). */
 export const UNIVERSES: { value: Exclude<Universe, "auto" | "none">; label: string; mood: string; inspired: string }[] = [
@@ -131,7 +146,7 @@ export function applyPrefs(p: Prefs, animate = false) {
   el.style.setProperty("--art-intensity", String(p.art_intensity / 100));
   el.style.setProperty("--art-intensity-mobile", String(p.mobile_art_intensity / 100));
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", p.theme === "midnight" ? "#080f19" : p.theme === "anime" ? "#090c1e" : "#163029");
+  if (meta) meta.setAttribute("content", BAR_COLOR[p.theme] ?? "#163029");
 }
 
 export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void] {
