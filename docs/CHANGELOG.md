@@ -1,5 +1,14 @@
 # Changelog
 
+## 29.30.1 · 2027-01-01 · No blank page after an update
+
+- After an update the old Kosh program could keep running and serve the new screens, which then stopped with "Application error". `start.bat` now stops a running Kosh before it rebuilds and starts.
+- The screens check the program's version. If they differ, Kosh says what to do instead of failing.
+- A fault in one page shows a message on that page, and the menu keeps working.
+- Pages are checked with the laptop on each visit, so an old saved page is not mixed with new files.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
 ## 29.30.0 · 2027-01-01 · Glass look
 
 - **Glass** (dark) and **Glass Light**: cards, tabs, sidebar, top bar and dialogs are see-through frosted panes over one soft emerald, blue and violet backdrop. Layouts and figures are unchanged. The sun/moon button switches between the two.

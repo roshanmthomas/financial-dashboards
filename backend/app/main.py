@@ -19,7 +19,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.30.0"
+APP_VERSION = "29.30.1"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -1633,6 +1633,10 @@ if _WEB is not None:
             resp = await super().get_response(path, scope)
             if path.startswith("_next/static/") and resp.status_code == 200:
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                # v29.30.1: pages are asked for again each time, so an update never
+                # mixes an old saved page with new files (a 304 keeps this cheap).
+                resp.headers["Cache-Control"] = "no-cache"
             return resp
 
     app.mount("/", _WebFiles(directory=_WEB, html=True), name="web")

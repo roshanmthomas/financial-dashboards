@@ -28,6 +28,10 @@ if exist "%ROOT%frontend\out\.kosh-build" set /p BUILT=<"%ROOT%frontend\out\.kos
 set "CHANGED="
 if defined REV if not "%REV%"=="%BUILT%" set "CHANGED=1"
 
+REM Stop a Kosh that is already running. Left running after an update, the old program
+REM would serve the new screens, and they cannot work together.
+call "%ROOT%scripts\windows\stop_kosh.bat" --quiet
+
 cd /d "%ROOT%frontend"
 if not exist node_modules ( call npm ci || goto :error )
 if defined CHANGED if exist out\index.html (
@@ -56,9 +60,9 @@ if "%HOST%"=="0.0.0.0" if not defined MYFINANCE_PASSWORD (
   echo Set a password first: run scripts\windows\setup_laptop.bat, or put MYFINANCE_PASSWORD=... in kosh.env
   goto :error
 )
+REM Kept on one line: Windows must not read this file again after an update changed it.
 echo [%date% %time%] Kosh starting on %HOST%:8000
-uvicorn app.main:app --host %HOST% --port 8000 --timeout-keep-alive 75
-goto :eof
+uvicorn app.main:app --host %HOST% --port 8000 --timeout-keep-alive 75 & exit /b
 
 :error
 echo Kosh could not start. See docs\LAPTOP_SETUP.md.

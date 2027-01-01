@@ -8,6 +8,7 @@ import { fmtDate, fmtMonth, inr } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { ALL_PAGES, HUBS, groupFor, hubFor, pageFor, tintOf } from "@/lib/nav";
 import { MonthPicker, monthState, useGlobalMonth } from "@/lib/month";
+import { Guard, UpdateNotice, useVersionMismatch } from "@/components/Guard";
 import { THEME_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
 import { KoshLogo } from "./brand/KoshLogo";
 import { AnimeBackground } from "./anime/Anime";
@@ -97,7 +98,7 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
             </div>
           );
         })}
-        {!collapsed && <SideGlance onNavigate={onNavigate} />}
+        {!collapsed && <Guard quiet><SideGlance onNavigate={onNavigate} /></Guard>}
       </nav>
       <div className="sidebar-foot">
         <button className="collapse-btn" onClick={onToggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
@@ -541,6 +542,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
   // v29.28: the pages are pre-built files, so the month inside them is the month
   // of the build. Draw month bar and page only in the browser, where today is known.
+  const mismatch = useVersionMismatch();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     setReady(true);
@@ -574,7 +576,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <IosInstallHint />
           {/* Keyed by route so each page plays its entrance (see "motion" in globals.css). */}
           <div className="page-anim" key={pathname} data-page={pathname.replace(/\/$/, "") || "/"}>
-            {ready && children}
+            {ready && (mismatch ? <UpdateNotice kind={mismatch} /> : <Guard>{children}</Guard>)}
           </div>
         </main>
       </div>
