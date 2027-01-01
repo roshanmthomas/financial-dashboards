@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarClock, Landmark, Plus, ReceiptIndianRupee, Scale, TrendingUp } from "lucide-react";
 import { Insight } from "@/components/Insight";
 import { Meter, StatTile } from "@/components/visuals";
-import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented, StatusBadge } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented, StatusBadge, More } from "@/components/ui";
 import { useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
 import { mutate, useApi } from "@/lib/api";
@@ -101,10 +101,23 @@ export default function TaxPage() {
                 <StatTile breakdown={calcBd("Paid so far", [{ label: "TDS deducted", value: Number(data.profile.tds_paid ?? 0), op: "+" }, { label: "Advance / self-assessment", value: Number(data.profile.advance_tax_paid ?? 0), op: "+" }], { label: "Paid", value: data.paid ?? 0 })} icon={Landmark} tone="olive" label="Paid so far" value={inr(data.paid)} sub="TDS + advance tax" meter={{ value: chosen && chosen.total_tax ? Math.min(100, (100 * (data.paid ?? 0)) / chosen.total_tax) : 0, label: "Share of tax paid" }} />
                 <StatTile breakdown={chosen ? calcBd(data.remaining! >= 0 ? "Still to pay" : "Likely refund", [{ label: `Tax, ${data.chosen} regime`, value: chosen.total_tax, op: "" }, { label: "Paid so far", value: data.paid ?? 0, op: "−" }], { label: data.remaining! >= 0 ? "Still to pay" : "Refund", value: Math.abs(data.remaining ?? 0) }) : null} icon={CalendarClock} tone={data.remaining! > 0 ? "neg" : "teal"} label={data.remaining! >= 0 ? "Still to pay" : "Likely refund"} value={inr(Math.abs(data.remaining ?? 0))} sub={`on the ${data.chosen} regime`} />
               </div>
-              <div className="grid g-2 section">
-                {(["new", "old"] as const).map((k) => <RegimeCard key={k} r={data[k]!} best={data.better === k} />)}
-              </div>
             </>
+          )}
+
+          {data.advance_tax && data.advance_tax.length > 0 && (
+            <div className="section">
+              <ChartCard title="Advance tax dates" subtitle="Due when tax after TDS is ₹10,000 or more. Amounts are cumulative, less what's already paid.">
+                <div className="grid g-4">
+                  {data.advance_tax.map((a) => (
+                    <div key={a.due_date} className={`card card-pad ${a.passed ? "muted" : ""}`}>
+                      <div className="eyebrow">{fmtDate(a.due_date)}</div>
+                      <div className="serif" style={{ fontSize: 20 }}>{inr(Math.max(a.cumulative_amount, 0))}</div>
+                      <div className="small muted">{a.cumulative_pct}% of the year&apos;s tax{a.passed ? " · date passed" : ""}</div>
+                    </div>
+                  ))}
+                </div>
+              </ChartCard>
+            </div>
           )}
 
           <div className="grid g-2 section">
@@ -148,28 +161,19 @@ export default function TaxPage() {
             </ChartCard>
           </div>
 
-          {data.advance_tax && data.advance_tax.length > 0 && (
-            <div className="section">
-              <ChartCard title="Advance tax dates" subtitle="Due when tax after TDS is ₹10,000 or more. Amounts are cumulative, less what's already paid.">
-                <div className="grid g-4">
-                  {data.advance_tax.map((a) => (
-                    <div key={a.due_date} className={`card card-pad ${a.passed ? "muted" : ""}`}>
-                      <div className="eyebrow">{fmtDate(a.due_date)}</div>
-                      <div className="serif" style={{ fontSize: 20 }}>{inr(Math.max(a.cumulative_amount, 0))}</div>
-                      <div className="small muted">{a.cumulative_pct}% of the year&apos;s tax{a.passed ? " · date passed" : ""}</div>
-                    </div>
-                  ))}
-                </div>
-              </ChartCard>
-            </div>
-          )}
-
           {data.missing.length > 0 && (
             <div className="section"><Alert tone="warning">Still needed: {data.missing.join(" · ")}</Alert></div>
           )}
-          <div className="section">
-            <Alert tone="info">{data.assumptions.join(" ")}</Alert>
-          </div>
+          {data.new && data.old && (
+            <More title="How the tax is worked out" hint="Both regimes, line by line">
+              <div className="grid g-2 section">
+                {(["new", "old"] as const).map((k) => <RegimeCard key={k} r={data[k]!} best={data.better === k} />)}
+              </div>
+            </More>
+          )}
+          <More title="What this estimate assumes" hint="Rules and rates used">
+            <p className="small" style={{ margin: 0 }}>{data.assumptions.join(" ")}</p>
+          </More>
         </>
       ) : null}
     </>

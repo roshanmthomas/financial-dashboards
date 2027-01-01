@@ -9,7 +9,7 @@ import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
-import { Alert, ChartCard, EmptyState, PageHeader, StatLine, StatusBadge, Tabs } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, PageHeader, StatLine, StatusBadge, Tabs, More } from "@/components/ui";
 import { API_URL, api, invalidate, mutate, useApi } from "@/lib/api";
 import { titleCase } from "@/lib/format";
 import type { Row } from "@/lib/types";
@@ -56,7 +56,7 @@ export default function DataPage() {
   const records = info.data ? Object.values(info.data.counts).reduce((a, b) => a + b, 0) : 0;
   return (
     <>
-      <PageHeader title="Data, Import & Settings" description="Everything stays on this computer. Backups are copies of your SQLite database; nothing is sent anywhere." />
+      <PageHeader title="Settings & data" description="Everything stays on this computer. Backups are copies of your SQLite database; nothing is sent anywhere." />
       <Insight
         loading={info.loading && !info.data}
         icon={ShieldCheck}
@@ -107,15 +107,6 @@ export default function DataPage() {
                 <StatLine label="Backup folder" value={<code style={{ fontSize: 12, wordBreak: "break-all" }}>{info.data?.backup_dir}</code>} />
                 <StatLine label="Backend URL" value={<code style={{ fontSize: 12 }}>{API_URL}</code>} />
               </div>
-              <h4 className="mt-2" style={{ fontSize: 13 }}>Browser localStorage keys</h4>
-              <p className="muted small">Only interface preferences are kept in the browser. All financial records are in the database.</p>
-              <div className="stat-list">
-                {LS_KEYS.map((k) => <StatLine key={k.key} label={<code style={{ fontSize: 12 }}>{k.key}</code>} value={<span className="muted small">{k.purpose}</span>} />)}
-              </div>
-              <h4 className="mt-2" style={{ fontSize: 13 }}>Records per table</h4>
-              <div className="stat-list">
-                {info.data && Object.entries(info.data.counts).map(([k, v]) => <StatLine key={k} label={titleCase(k)} value={v} />)}
-              </div>
             </ChartCard>
             <ChartCard title="Import & backup history" subtitle="Most recent first">
               <DataTable
@@ -132,6 +123,19 @@ export default function DataPage() {
                 ]}
               />
             </ChartCard>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <More title="Technical details" hint="Browser settings kept, and records in each table">
+              <h4 className="mt-2" style={{ fontSize: 13 }}>Browser localStorage keys</h4>
+              <p className="muted small">Only interface preferences are kept in the browser. All financial records are in the database.</p>
+              <div className="stat-list">
+                {LS_KEYS.map((k) => <StatLine key={k.key} label={<code style={{ fontSize: 12 }}>{k.key}</code>} value={<span className="muted small">{k.purpose}</span>} />)}
+              </div>
+              <h4 className="mt-2" style={{ fontSize: 13 }}>Records per table</h4>
+              <div className="stat-list">
+                {info.data && Object.entries(info.data.counts).map(([k, v]) => <StatLine key={k} label={titleCase(k)} value={v} />)}
+              </div>
+              </More>
+            </div>
           </div>
         )}
       </div>

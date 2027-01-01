@@ -484,6 +484,8 @@ def close_checklist(db: Session, key: str | None = None, today: date | None = No
     from .obligations import generate
 
     overdue = [o for o in generate(db, days=0, today=today) if o["status"] == "overdue"]
+    if end < today:  # v29.28: a finished month is judged on its own bills, not today's
+        overdue = [o for o in overdue if start.isoformat() <= o["due_date"] <= end.isoformat()]
     return [
         {"id": "salary", "label": "Salary recorded", "done": bool(salary),
          "detail": f"₹{sum(t.amount for t in salary):,.0f} recorded" if salary else "Add this month's take-home salary"},
@@ -1298,3 +1300,193 @@ def next_month_budget(db: Session, key: str | None = None, today: date | None = 
         "remaining": r2(remaining),
         "per_day": r2(remaining / ((nend - nstart).days + 1)) if remaining > 0 else 0.0,
     }
+
+
+# ---------------------------------------------------------------------------
+# v29.28: My Month - one statement for the month, and ways to spend less next month
+# ---------------------------------------------------------------------------
+def _spend_class(db: Session):
+    """category -> need / want / unsorted, from the same setting as Needs, wants and savings."""
+    cfg = get_setting(db, "spend_buckets", None) or DEFAULT_BUCKETS
+    needs = {c.lower() for c in cfg.get("needs", [])}
+    wants = {c.lower() for c in cfg.get("wants", [])}
+    return lambda cat: "need" if cat.lower() in needs else "want" if cat.lower() in wants else "unsorted"
+
+
+def _personal_by_month(db: Session, key: str) -> tuple[list, list]:
+    """The month's spends split into personal (everyday) rows and fixed bills.
+
+    Fixed = the row pays a commitment set up in Kosh, or its category is one
+    that repeats on purpose (rent, premiums, taxes, school fees, family
+    support). Together the two are exactly ``monthly_expense``."""
+    start, end = month_bounds(key)
+    fixed_ids = _fixed_bill_txn_ids(db, start, end)
+    personal, fixed = [], []
+    for t in counted_transactions(db, start, end):
+        if t.txn_type == "expense":
+            (fixed if t.id in fixed_ids or (t.category or "") in FIXED_NOT_LEAKS else personal).append(t)
+    return personal, fixed
+
+
+def _usual_by_category(db: Session, key: str) -> tuple[dict[str, float], int]:
+    """Average personal spend per category over the (up to) 3 months before, skipping months with no records."""
+    start, _ = month_bounds(key)
+    tot: dict[str, float] = defaultdict(float)
+    n = 0
+    for i in range(1, 4):
+        rows, _fixed = _personal_by_month(db, month_key(add_months(start, -i)))
+        if not rows:
+            continue
+        n += 1
+        for t in rows:
+            tot[t.category or "Uncategorised"] += t.amount
+    return ({c: v / n for c, v in tot.items()} if n else {}), n
+
+
+def _round_up(v: float, step: int = 100) -> float:
+    return float(-(-int(round(v)) // step) * step)
+
+
+def savings_ideas(db: Session, key: str, today: date) -> dict:
+    """Where next month's spending can come down, each with a rupee figure.
+
+    Facts only: fees paid, categories above the user's own 3-month usual, and
+    repeat charges. A category with nothing unusual but marked as a "want" is
+    offered as a 20% trim and flagged ``example``. Each category appears once,
+    so the ideas can be added up. Early in a month (before the 15th) there is
+    too little to go on, so the month before is used and named."""
+    src = key
+    if key >= month_key(today) and (key > month_key(today) or today.day < 15):
+        src = month_key(add_months(month_start(today), -1))
+    rows, _ = _personal_by_month(db, src)
+    usual, months = _usual_by_category(db, src)
+    cls = _spend_class(db)
+    budgets = {b.category: b for b in db.scalars(select(m.Budget).where(m.Budget.active.is_(True)))}
+    ideas: list[dict] = []
+    fees = [t for t in rows if FEE_RE.search(f"{t.description} {t.category or ''}")]
+    if fees:
+        ideas.append({"kind": "fees", "title": "Avoid fees and charges", "category": None, "spent": r2(sum(t.amount for t in fees)),
+                      "usual": None, "target": 0.0, "save": r2(sum(t.amount for t in fees)), "example": False,
+                      "detail": ", ".join(t.description for t in fees[:3])})
+    fee_ids = {t.id for t in fees}
+    cats: dict[str, float] = defaultdict(float)
+    count: dict[str, int] = defaultdict(int)
+    for t in rows:
+        if t.id not in fee_ids:
+            cats[t.category or "Uncategorised"] += t.amount
+            count[t.category or "Uncategorised"] += 1
+    used: set[str] = set()
+    for cat, amt in cats.items():
+        avg = usual.get(cat, 0.0)
+        target = _round_up(avg)
+        if avg > 0 and amt > 1.15 * avg and amt - target >= 500:
+            used.add(cat)
+            ideas.append({"kind": "above_usual", "title": f"Bring {cat} back to your usual", "category": cat, "spent": r2(amt),
+                          "usual": r2(avg), "target": target, "save": r2(amt - target), "example": False,
+                          "detail": f"{count[cat]} spend{'' if count[cat] == 1 else 's'}"})
+    trims = sorted(((c, a) for c, a in cats.items() if c not in used and cls(c) == "want" and a >= 1000), key=lambda x: -x[1])
+    for cat, amt in trims[:3]:
+        target = _round_up(amt * 0.8)
+        if amt - target < 100:
+            continue
+        used.add(cat)
+        ideas.append({"kind": "trim", "title": f"Trim {cat} by about a fifth", "category": cat, "spent": r2(amt),
+                      "usual": r2(usual[cat]) if cat in usual else None, "target": target, "save": r2(amt - target),
+                      "example": True, "detail": f"{count[cat]} spend{'' if count[cat] == 1 else 's'}"})
+    s_end = month_bounds(src)[1]
+    for s in recurring_spends(db, min(s_end, today))[:12]:
+        if (s["category"] or "Uncategorised") in used or cls(s["category"] or "Uncategorised") != "want":
+            continue
+        ideas.append({"kind": "repeat", "title": f"Cancel {s['name']} if you don't use it", "category": s["category"],
+                      "spent": s["monthly"], "usual": None, "target": 0.0, "save": s["monthly"], "example": False,
+                      "detail": "Repeats every month"})
+    for i in ideas:
+        b = budgets.get(i["category"]) if i["category"] and i["kind"] in ("above_usual", "trim") else None
+        i["budget_id"], i["budget"] = (b.id, r2(b.monthly_amount)) if b else (None, None)
+    ideas.sort(key=lambda i: -i["save"])
+    ideas = ideas[:6]
+    goal = None
+    accounts = {a.id: a for a in db.scalars(select(m.Account))}
+    rank = {"high": 0, "medium": 1, "low": 2}
+    open_goals = []
+    for g in db.scalars(select(m.Goal).where(m.Goal.archived.is_(False), m.Goal.paused.is_not(True))):
+        linked = accounts.get(g.linked_account_id) if g.linked_account_id else None
+        have = (linked.current_balance or 0.0) if linked else (g.current_amount or 0.0)
+        if g.target_amount and g.target_amount > have:
+            open_goals.append((rank.get(g.priority, 1), g.target_date or date.max, g, g.target_amount - have))
+    if open_goals:
+        _, _, g, remaining = min(open_goals, key=lambda x: (x[0], x[1], x[2].id))
+        goal = {"id": g.id, "name": g.name, "remaining": r2(remaining),
+                "target_date": g.target_date.isoformat() if g.target_date else None}
+    return {"based_on": src, "months_compared": months, "ideas": ideas, "total": r2(sum(i["save"] for i in ideas)), "goal": goal}
+
+
+def month_overview(db: Session, key: str | None = None, today: date | None = None) -> dict:
+    """The month as one statement the user can follow top to bottom:
+
+        money in − fixed bills − personal spending − invested − EMIs
+                 − repaid to people − still to pay − own share of chits
+                 + people repaying EMIs = should be left
+
+    Every line is an existing figure (``month_plan``, ``monthly_expense``), so
+    it adds up to the "Left this month" of every other page."""
+    today = today or date.today()
+    key = _key(key, today)
+    start, end = month_bounds(key)
+    plan = month_plan(db, key, today)
+    txns = counted_transactions(db, start, end)
+    salary = sum(t.amount for t in txns if t.txn_type == "income" and (t.category or "").lower() == "salary")
+    personal, fixed = _personal_by_month(db, key)
+    usual, months = _usual_by_category(db, key)
+    cls = _spend_class(db)
+    cats: dict[str, float] = defaultdict(float)
+    for t in personal:
+        cats[t.category or "Uncategorised"] += t.amount
+    trend = [month_summary_lite(db, month_key(add_months(start, -i)), today) for i in range(5, -1, -1)]
+    return {
+        "month": key, "state": "past" if end < today else "future" if start > today else "current",
+        "has_records": bool(txns),
+        "income": plan["income"], "salary": r2(salary), "other_income": r2(plan["income"] - salary),
+        "expected_salary": plan["expected_salary"],
+        "spent": plan["spent"], "fixed_bills": r2(sum(t.amount for t in fixed)), "personal": r2(sum(cats.values())),
+        "fixed_items": [{"description": t.description, "amount": r2(t.amount), "date": t.txn_date.isoformat()}
+                        for t in sorted(fixed, key=lambda t: -t.amount)],
+        "invested": plan["invested"], "emis": plan["emis"], "repaid_people": plan["repaid_people"],
+        "still_due": plan["still_due"], "own_share": plan["own_share"], "friends_cover": plan["friends_cover"],
+        "left": plan["left"], "left_if_salary": plan["left_if_salary"],
+        "due_items": [i for i in plan["items"] if not i["paid"] and not i.get("own_share")],
+        "commitments_total": plan["commitments_total"], "commitments_paid": plan["commitments_paid"],
+        "unrecorded_out": month_savings(db, key, today)["unexplained_out"],
+        "personal_categories": [{"category": c, "amount": r2(a), "usual": r2(usual[c]) if c in usual else None, "kind": cls(c)}
+                                for c, a in sorted(cats.items(), key=lambda kv: -kv[1])],
+        "usual_months": months, "usual_personal": r2(sum(usual.values())) if months else None,
+        "biggest": [{"id": t.id, "date": t.txn_date.isoformat(), "description": t.description,
+                     "category": t.category, "amount": r2(t.amount)} for t in sorted(personal, key=lambda t: -t.amount)[:5]],
+        "trend": trend,
+        "save_more": savings_ideas(db, key, today),
+    }
+
+
+def month_summary_lite(db: Session, key: str, today: date) -> dict:
+    """Income, spending and saved for one month of the small history chart."""
+    sav = month_savings(db, key, today)
+    return {"month": key, "income": sav["income"], "spent": monthly_expense(db, key, today)["total"], "saved": sav["saved"]}
+
+
+def month_transactions(db: Session, key: str) -> dict:
+    """Which recorded rows belong to a month on every page.
+
+    Mostly by date. A late-month salary that pays for the next month, and card
+    spends counted in their bill month (both optional settings), belong to the
+    month they count in, so the list adds up to the month's totals."""
+    start, end = month_bounds(key)
+    lo = start - timedelta(days=75)
+    counted = {t.id: t.txn_date for t in counted_transactions(db, lo, end + timedelta(days=75))}
+    ids, moved = [], []
+    for t in db.scalars(select(m.Transaction).where(m.Transaction.txn_date >= lo, m.Transaction.txn_date <= end)):
+        on = counted.get(t.id, t.txn_date)
+        if start <= on <= end:
+            ids.append(t.id)
+            if on != t.txn_date:
+                moved.append(t.id)
+    return {"month": key, "ids": ids, "moved": moved}

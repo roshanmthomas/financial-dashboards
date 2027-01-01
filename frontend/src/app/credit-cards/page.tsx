@@ -1,15 +1,14 @@
 "use client";
+import Link from "next/link";
 import { calcBd, listBd } from "@/lib/breakdowns";
 import { Explain } from "@/components/Explain";
 import { AlertTriangle, CalendarClock, CreditCard, Gauge, Plus, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
-import { DonutChart } from "@/components/charts";
-import { CardSpend, CardsThisMonth } from "@/components/CardSpend";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
 import { RowActions } from "@/components/RowActions";
-import { Alert, ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
 import { Agenda, RankBars, Ring, StatTile, ViewToggle, useViewMode } from "@/components/visuals";
 import { Insight, joinList } from "@/components/Insight";
 import { mutate, useApi } from "@/lib/api";
@@ -41,7 +40,7 @@ export default function CreditCardsPage() {
     <>
       <PageHeader
         title="Credit Cards"
-        description="Cards from the same bank share one credit limit, so each bank's limit is counted once. Utilisation = outstanding ÷ shared limit."
+        description={<>What you owe on each card and how much limit is left. For what you spent on cards in a month, open <Link href="/bills?tab=cards">My Month</Link>.</>}
         actions={
           <>
             <button className="btn" onClick={() => gEd.create()}><Plus size={15} /> Add bank limit</button>
@@ -90,27 +89,20 @@ export default function CreditCardsPage() {
         <StatTile breakdown={t ? calcBd("Utilisation", [{ label: "Outstanding", value: t.outstanding, op: "" }, { label: "Total limit", value: t.total_limit, op: "÷" }, ...groupsList.map((g) => ({ label: g.bank, value: g.utilisation_pct ?? 0, pct: true, op: "" as const, note: `${inr(g.outstanding)} of ${inr(g.shared_limit)}`, tone: g.level === "high" ? ("neg" as const) : undefined }))], { label: "Overall", value: t.utilisation_pct ?? 0, pct: true }, { noBars: true, foot: <>Under 30% is healthy for your credit score.{t.emi_balance ? <> With card EMI balances ({inr(t.emi_balance)}) included: {pct(t.utilisation_with_emis_pct, 0)}.</> : null}</> }) : null}
           icon={Gauge}
           tone={ringTone(t?.level ?? "")}
-          label="Overall utilisation"
+          label="Limit used"
           value={pct(t?.utilisation_pct)}
           sub={`${t ? LEVEL[t.level] : "—"} · ${inr(t?.available)} available`}
           ring={{ value: t?.utilisation_pct, label: "Overall utilisation" }}
         />
       </div>
-      {warn.length > 0 && (
-        <div className="section">
-          <Alert tone="warning">
-            <strong>Utilisation warning:</strong> {warn.map((g) => `${g.bank} at ${pct(g.utilisation_pct, 0)}`).join(", ")}. Keeping utilisation under 30% is generally healthier for your credit score.
-          </Alert>
-        </div>
-      )}
       {!cs.loading && !(cs.data?.groups ?? []).length && (
         <div className="card section">
           <EmptyState icon={CreditCard} title="No credit cards yet" description="First add a bank with its shared credit limit, then add each card under it." action={<button className="btn sm primary" onClick={() => gEd.create()}>Add bank limit</button>} />
         </div>
       )}
       {groupsList.length > 0 && (
-        <div className="grid g-3 section">
-          <ChartCard title="Utilisation by Bank" subtitle="Outstanding ÷ shared limit. Dashed lines mark 30% and 50%.">
+        <div className="grid g-2 section">
+          <ChartCard title="Limit used, by bank" subtitle="Outstanding ÷ shared limit. Dashed lines mark 30% and 50%.">
             <RankBars
               max={100}
               markers={[{ at: 30, label: "30% healthy" }, { at: 50, label: "50% high" }]}
@@ -124,10 +116,7 @@ export default function CreditCardsPage() {
               }))}
             />
           </ChartCard>
-          <ChartCard title="Outstanding by Card" subtitle="Which cards carry the balance">
-            <DonutChart data={allCards.map((c) => ({ key: String(c.id), label: c.name, value: c.outstanding }))} centerLabel="Outstanding" height={170} emptyTitle="No balances" />
-          </ChartCard>
-          <ChartCard title="Upcoming Card Bills" subtitle="From each card's due day and statement">
+          <ChartCard title="Next card bills" subtitle="From each card's due day and statement">
             <Agenda
               items={dues.slice(0, 6).map((o) => ({
                 key: `${o.source_id}-${o.due_date}`,
@@ -141,12 +130,6 @@ export default function CreditCardsPage() {
           </ChartCard>
         </div>
       )}
-      <div className="section">
-        <CardsThisMonth />
-      </div>
-      <div className="section">
-        <CardSpend />
-      </div>
       {groupsList.length > 0 && (
         <div className="flex between section" style={{ marginBottom: 4 }}>
           <span className="muted small">Each bank&apos;s cards share one limit</span>
@@ -168,7 +151,7 @@ export default function CreditCardsPage() {
           <div className="card card-pad">
             <div className="bank-block">
               <div className="bank-ring">
-                <Ring value={g.utilisation_pct} tone={ringTone(g.level)} size={120} stroke={11} label={`${g.bank} utilisation`} center={pct(g.utilisation_pct, 0)} caption="utilised" />
+                <Ring value={g.utilisation_pct} tone={ringTone(g.level)} size={120} stroke={11} label={`${g.bank} utilisation`} center={pct(g.utilisation_pct, 0)} caption="used" />
                 <div className="stat-list" style={{ width: "100%" }}>
                   <StatLine label="Shared limit" value={inr(g.shared_limit)} />
                   <StatLine label="Outstanding" value={<Explain breakdown={listBd(`${g.bank}: outstanding`, g.cards.map((c) => ({ label: c.name, amount: c.outstanding })), g.outstanding, "The balances you entered for each card, plus spends and premiums charged to it in Kosh since then. Card EMI balances are not added here.")}><span>{inr(g.outstanding)}</span></Explain>} />

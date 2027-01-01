@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
-import { Alert, ChartCard, CurrencyDisplay, EmptyState, PageHeader, ProgressIndicator, StatLine, StatusBadge } from "@/components/ui";
+import { Alert, ChartCard, CurrencyDisplay, EmptyState, PageHeader, ProgressIndicator, StatLine, StatusBadge, Tabs, useTab, More } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, pct } from "@/lib/format";
 import type { CashflowMonth, LoanRow, Row, SipSummary } from "@/lib/types";
@@ -71,10 +71,12 @@ export default function PlanPage() {
   const inputFor = (what: string): string | undefined =>
     ({ "your age": "current_age", "retirement age": "retire_age", "monthly expense today": "monthly_expense_today", "monthly EPF contribution": "monthly_epf", "gross yearly salary": "gross_annual_salary", "health cover you want": "health_cover_target" } as Record<string, string>)[what];
 
+  const [tab, setTab] = useTab(["retirement", "goals", "cover"] as const);
+
   return (
     <>
       <PageHeader
-        title="Plan"
+        title="Retirement & plan"
         description="Retirement, life goals and insurance, worked out from your own figures. Every assumption is yours to change."
         actions={
           <div className="flex">
@@ -143,12 +145,17 @@ export default function PlanPage() {
         </div>
       )}
 
-      <div className="grid g-main section">
+      <div className="section">
+        <Tabs tabs={[{ value: "retirement", label: "Retirement" }, { value: "goals", label: "Goals, home & travel" }, { value: "cover", label: "Insurance cover" }]} value={tab} onChange={setTab} />
+      </div>
+      {tab === "retirement" && (
+        <>
+      <div className="section">
         <ChartCard title="Retirement" subtitle={r?.years_to_retire != null ? `${r.years_to_retire} years to go, then ${r.years_in_retirement} years of spending (to age ${r.inputs.life_expectancy})` : "Add your age and retirement age to see the plan"}
           action={<button className="btn sm" onClick={() => setInputs(r?.inputs.current_age ? "" : "current_age")}>Edit inputs</button>}>
           {r?.path && r.corpus_needed ? (
             <>
-              <CorpusPath path={r.path} need={r.corpus_needed} retireAge={r.inputs.retire_age!} />
+              <div className="corpus-wide"><CorpusPath path={r.path} need={r.corpus_needed} retireAge={r.inputs.retire_age!} /></div>
               <p className="muted small" style={{ margin: "6px 0 0" }}>
                 {r.money_lasts_until_age ? <>With only today&apos;s SIPs the money runs out around age <b>{r.money_lasts_until_age}</b>.</> : <>With today&apos;s SIPs the money lasts to {r.inputs.life_expectancy}.</>} Estimates, at {pct(r.inputs.inflation_pct, 0)} price rise, {pct(r.inputs.return_before_pct, 0)} return before and {pct(r.inputs.return_after_pct, 0)} after retiring.
               </p>
@@ -157,6 +164,8 @@ export default function PlanPage() {
             <EmptyState icon={Sunset} title="Retirement plan needs a few figures" description={`Missing: ${r?.missing.join(", ") ?? "…"}`} action={<button className="btn sm primary" onClick={() => setInputs("current_age")}>Add them</button>} compact />
           )}
         </ChartCard>
+      </div>
+      <More title="Retirement in numbers" hint="How the amount you need is worked out">
         <ChartCard title="Retirement in numbers" subtitle="Today's money grown to the year you retire">
           <div className="stat-list">
             <StatLine label="Monthly expense today" value={inr(r?.inputs.monthly_expense_today)} sub={r?.inputs.expense_source} />
@@ -169,9 +178,23 @@ export default function PlanPage() {
             {r?.gap != null && <StatLine total label={r.gap > 0 ? "Gap" : "Surplus"} value={<span className={r.gap > 0 ? "neg" : "pos"}>{inr(Math.abs(r.gap))}</span>} />}
           </div>
         </ChartCard>
-      </div>
-
-      <section className="card section">
+      </More>
+      <More title="Already going out every month" hint="SIPs and EMIs you are committed to">
+        <ChartCard title="Committed monthly outflows" subtitle="Fixed commitments already scheduled">
+          <div className="stat-list">
+            <StatLine label="SIP commitments" value={inr(sips.data?.monthly_total)} />
+            <StatLine label="Loan EMIs" value={inr(emis)} />
+            <StatLine total label="Total commitments" value={inr((sips.data?.monthly_total ?? 0) + emis)} />
+          </div>
+          {complete.length > 0 && <p className="muted small" style={{ marginBottom: 0 }}>What you put away is based on {complete.map((m) => fmtMonth(m.month)).join(", ")}.</p>}
+          <p className="muted small" style={{ marginBottom: 0 }}>Goals also show on <Link href="/goals">Goals</Link>.</p>
+        </ChartCard>
+      </More>
+        </>
+      )}
+      {tab === "goals" && (
+        <>
+      <section className="card plan-goals">
         <div className="card-head" style={{ paddingBottom: 12 }}>
           <div><h3>Life goals</h3><p>Cost grows with prices until the date; save each month is what to set aside from now. Dated goals come first; &quot;as soon as possible&quot; goals then get what is left, one after another in priority order.</p></div>
           {closedCount > 0 && <button className="btn sm ghost" onClick={() => setShowClosed((v) => !v)}>{showClosed ? "Hide" : "Show"} {closedCount} closed</button>}
@@ -250,7 +273,10 @@ export default function PlanPage() {
         </div>
       )}
 
-      <div className="grid g-main section">
+        </>
+      )}
+      {tab === "cover" && (
+      <div className="section">
         <ChartCard title="Insurance: is the cover enough?" subtitle="Active policies only. Rules of thumb, not advice."
           action={<button className="btn sm" onClick={() => setInputs(ins?.missing.includes("gross yearly salary") ? "gross_annual_salary" : "health_cover_target")}>Edit inputs</button>}>
           <div className="grid g-2" style={{ gap: 16 }}>
@@ -273,16 +299,8 @@ export default function PlanPage() {
             </div>
           </div>
         </ChartCard>
-        <ChartCard title="Committed monthly outflows" subtitle="Fixed commitments already scheduled">
-          <div className="stat-list">
-            <StatLine label="SIP commitments" value={inr(sips.data?.monthly_total)} />
-            <StatLine label="Loan EMIs" value={inr(emis)} />
-            <StatLine total label="Total commitments" value={inr((sips.data?.monthly_total ?? 0) + emis)} />
-          </div>
-          {complete.length > 0 && <p className="muted small" style={{ marginBottom: 0 }}>What you put away is based on {complete.map((m) => fmtMonth(m.month)).join(", ")}.</p>}
-          <p className="muted small" style={{ marginBottom: 0 }}>Goals also show on <Link href="/budgets">Goals &amp; Budgets</Link>.</p>
-        </ChartCard>
       </div>
+      )}
       {gEd.element}
       {inputs !== null && <PlannerInputs focus={inputs || undefined} onClose={() => setInputs(null)} />}
     </>

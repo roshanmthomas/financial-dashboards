@@ -6,7 +6,7 @@ import { DivergingBars, RankBars, StatTile } from "@/components/visuals";
 import { useMemo } from "react";
 import { SERIES } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
-import { Alert, ChartCard, EmptyState, PageHeader } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, PageHeader, More } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtDate, inr, parseISO, pct, pctSigned } from "@/lib/format";
 import type { Portfolio } from "@/lib/types";
@@ -75,9 +75,8 @@ export default function PortfolioReviewPage() {
         <StatTile icon={AlertTriangle} tone={review.concentrated.length ? "warn" : "olive"} label="Holdings at 20% or more" value={String(review.concentrated.length)} sub={review.concentrated.length ? "Consider spreading risk" : "Nicely spread"} />
         <StatTile icon={Clock} tone={review.stale.length ? "warn" : "teal"} label="Prices older than 30 days" value={String(review.stale.length)} sub={`${review.atCost.length} valued at cost`} />
       </div>
-      {(review.concentrated.length > 0 || review.stale.length > 0 || review.atCost.length > 0) && (
+      {(review.stale.length > 0 || review.atCost.length > 0) && (
         <div className="section" style={{ display: "grid", gap: 10 }}>
-          {review.concentrated.length > 0 && <Alert tone="warning">Concentration: {review.concentrated.map((h) => `${h.name} (${pct(h.weight_pct, 0)})`).join(", ")} each make up 20% or more of the portfolio.</Alert>}
           {review.stale.length > 0 && <Alert tone="info">Update prices for: {review.stale.slice(0, 6).map((h) => h.name).join(", ")}{review.stale.length > 6 ? "…" : ""}. <Link href="/investments">Go to Investments</Link></Alert>}
           {review.atCost.length > 0 && <Alert tone="warning">{review.atCost.length} holding(s) have no current price or value and are shown at cost, so their return is unknown.</Alert>}
         </div>
@@ -111,7 +110,8 @@ export default function PortfolioReviewPage() {
               />
             </ChartCard>
           </div>
-          <div className="section">
+          <More title="When each price was last updated" hint="Oldest first">
+          <div>
             <ChartCard title="Price freshness" subtitle="When each holding was last valued">
               <DataTable
                 rows={hs}
@@ -126,6 +126,7 @@ export default function PortfolioReviewPage() {
               />
             </ChartCard>
           </div>
+          </More>
         </>
       )}
     </>

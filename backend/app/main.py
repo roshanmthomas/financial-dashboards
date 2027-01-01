@@ -18,7 +18,7 @@ from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.27.0"
+APP_VERSION = "29.28.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -1116,6 +1116,17 @@ MONTH = Query(None, pattern=r"^\d{4}-\d{2}$")
 @app.get("/api/money/flow")
 def money_flow(month: str | None = MONTH, db: Session = Depends(get_db)):
     return money.month_flow(db, month)
+
+
+@app.get("/api/money/month")
+def money_month(month: str | None = MONTH, db: Session = Depends(get_db)):
+    """v29.28: My Month - the month as one statement, and ways to spend less next month."""
+    return money.month_overview(db, month)
+
+
+@app.get("/api/money/month-rows")
+def money_month_rows(month: str = Query(..., pattern=r"^\d{4}-\d{2}$"), db: Session = Depends(get_db)):
+    return money.month_transactions(db, month)
 
 
 @app.get("/api/money/close")

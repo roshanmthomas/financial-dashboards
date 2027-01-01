@@ -2,16 +2,16 @@
 import { FinancialStory } from "@/components/showcase/Showcase";
 import { IncomeReport, LiabilityReport, ReconciliationReport, ReportExport } from "@/components/reports/ExtraReports";
 import { assetsBd, liabilitiesBd, listBd, netWorthBd } from "@/lib/breakdowns";
-import { useGlobalMonth } from "@/lib/month";
+import { MonthPicker, useGlobalMonth } from "@/lib/month";
 import { AlertTriangle, CheckCircle2, Coins, Info, Landmark, Percent, Printer, ScrollText, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { Insight } from "@/components/Insight";
 import { StatTile } from "@/components/visuals";
 import { useState } from "react";
 import { HBarChart, NetWorthChart, SERIES, WaterfallChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
-import { ChartCard, CurrencyDisplay, EmptyState, LoadingState, PageHeader, Segmented, StatLine, Tabs } from "@/components/ui";
+import { ChartCard, CurrencyDisplay, EmptyState, LoadingState, PageHeader, Segmented, StatLine, Tabs, More } from "@/components/ui";
 import { useApi } from "@/lib/api";
-import { fmtDate, fmtMonth, inr, monthKey, pct, pctSigned, shiftMonth, titleCase } from "@/lib/format";
+import { fmtDate, fmtMonth, inr, pct, pctSigned, shiftMonth, titleCase } from "@/lib/format";
 import type { HistoryPoint, LoanRow, MonthSummary, Portfolio, Position, QualityCheck } from "@/lib/types";
 
 type Tab = "monthly" | "networth" | "investments" | "expenses" | "income" | "loans" | "liabilities" | "reconciliation" | "quality";
@@ -67,14 +67,7 @@ function MonthlyReport() {
   const delta = (a?: number, b?: number) => (a != null && b != null && prev && prev.txn_count > 0 ? a - b : null);
   return (
     <>
-      <div className="flex" style={{ marginBottom: 14 }}>
-        <button className="btn sm no-print" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-        <strong key={month} className="serif month-flip" style={{ fontSize: 18, minWidth: 160, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
-        <button className="btn sm no-print" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">›</button>
-      </div>
-      <div className="no-print" style={{ marginBottom: 16 }}>
-        <FinancialStory month={month} />
-      </div>
+      <div style={{ marginBottom: 14 }}><MonthPicker month={month} onChange={setMonth} futureMonths={0} /></div>
       {loading ? <LoadingState /> : !m || m.txn_count === 0 ? (
         <div className="card"><EmptyState title="No transactions in this month" /></div>
       ) : (
@@ -116,7 +109,7 @@ function MonthlyReport() {
                 <StatLine label="Expenses" value={`− ${inr(m.expenses)}`} />
                 <StatLine label="Investment contributions" value={`− ${inr(m.investment)}`} />
                 <StatLine label="Loan payments" value={`− ${inr(m.loan_payment)}`} />
-                <StatLine label="Left after all of the above" value={<CurrencyDisplay value={m.cash_left ?? m.savings} colored />} />
+                <StatLine label="Left after these payments" value={<CurrencyDisplay value={m.cash_left ?? m.savings} colored />} sub="Before bills not marked as paid. My Month takes those off too." />
                 <StatLine total label="Saved" value={<CurrencyDisplay value={m.savings} colored />} sub="Invested + loan principal + kept in the bank" />
                 <StatLine label="Savings rate" value={pct(m.savings_rate)} />
               </div>
@@ -127,6 +120,9 @@ function MonthlyReport() {
             <ChartCard title="Investments by category">
               <HBarChart data={m.investment_categories.map((c) => ({ label: c.category, value: c.amount }))} color={SERIES[3]} emptyTitle="No investment contributions" />
             </ChartCard>
+          </div>
+          <div className="no-print">
+            <More title="The month in plain words" hint="One sentence per figure, each with a link"><FinancialStory month={month} /></More>
           </div>
         </>
       )}

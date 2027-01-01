@@ -1,5 +1,5 @@
 "use client";
-import { ChevronLeft, ChevronRight, Plus, Scale, Undo2 } from "lucide-react";
+import { Plus, Scale, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
@@ -7,7 +7,8 @@ import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
 import { ChartCard, EmptyState, StatusBadge } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
-import { fmtMonth, inr, monthKey, shiftMonth, titleCase } from "@/lib/format";
+import { fmtMonth, inr, titleCase } from "@/lib/format";
+import { useGlobalMonth } from "@/lib/month";
 import type { Row } from "@/lib/types";
 
 type Item = { source: string; id: number; name: string; category: string; amount: number; due_date: string };
@@ -55,7 +56,7 @@ function ItemList({ title, items, total, tone }: { title: string; items: Item[];
 }
 
 export function NettingPanel() {
-  const [month, setMonth] = useState(monthKey());
+  const [month] = useGlobalMonth();
   const n = useApi<Netting>(`/api/netting?month=${month}`);
   const items = useApi<Row[]>("/api/person-commitments");
   const names = useApi<Row[]>("/api/people");
@@ -66,15 +67,8 @@ export function NettingPanel() {
   return (
     <>
       <ChartCard
-        title="Monthly netting"
+        title={`Settle ${fmtMonth(month, true)} with people`}
         subtitle="What you owe each person is set against what they owe you. Their dues come off first; anything you still owe comes off their older balance. Only the rest is paid in cash."
-        action={
-          <div className="flex" style={{ gap: 6, alignItems: "center" }}>
-            <button className="btn ghost icon sm" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={15} /></button>
-            <strong className="nowrap" style={{ minWidth: 80, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
-            <button className="btn ghost icon sm" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={15} /></button>
-          </div>
-        }
       >
         {n.data && n.data.people.length === 0 && (
           <EmptyState icon={Scale} title="Nothing to net this month" description="Add monthly items (chits, rent…), RDs paid through someone, or loans taken for someone, and they show up here." compact />

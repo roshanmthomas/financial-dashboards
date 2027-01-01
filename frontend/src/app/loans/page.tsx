@@ -1,7 +1,7 @@
 "use client";
-import { calcBd, listBd } from "@/lib/breakdowns";
+import { listBd } from "@/lib/breakdowns";
 import { useReceiveAccount } from "@/components/ReceiveAccount";
-import { BadgePercent, CalendarRange, Check, HandCoins, Landmark, PiggyBank, Plus, Undo2 } from "lucide-react";
+import { BadgePercent, CalendarRange, Check, HandCoins, Landmark, Plus, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
@@ -10,7 +10,7 @@ import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms
 import { LoanForm, MODE_LABEL } from "@/components/LoanForm";
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
-import { ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { ChartCard, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge, More } from "@/components/ui";
 import { RankBars, Ring, SegmentBar, StatTile } from "@/components/visuals";
 import { Insight, plural } from "@/components/Insight";
 import { api, invalidate, mutate, useApi } from "@/lib/api";
@@ -77,7 +77,7 @@ export default function LoansPage() {
     <>
       <PageHeader
         title="Loans & EMIs"
-        description="Marking an EMI paid reduces outstanding principal by its principal component and records a loan-payment transaction. Reversal restores both. Loans taken for a friend also show in People & Settlements."
+        description="What you still owe on each loan, and when it ends. Tap Mark EMI paid once the EMI goes out."
         actions={
           <button className="btn primary" onClick={() => setForm({ row: null })}>
             <Plus size={15} /> Add loan
@@ -109,17 +109,16 @@ export default function LoansPage() {
           friendLeft > 0 && { label: "Friends still owe", value: inr(friendLeft) },
         ]}
       />
-      <div className="grid g-5">
+      <div className="grid g-4">
         <StatTile breakdown={listBd("Outstanding, per loan", active.map((l) => ({ label: l.name, amount: l.outstanding_principal, note: l.interest_rate != null ? `${l.interest_rate}% · ${l.remaining_months ?? "?"} EMIs left` : undefined })), totalOut)}
           icon={Landmark}
           tone="ink"
-          label="Outstanding principal"
+          label="Still to repay"
           value={inr(totalOut)}
           sub={`${active.length} active loan(s) · ${pct(repaidPct, 0)} of original repaid`}
           ring={{ value: repaidPct, tone: "teal", label: "Principal repaid across active loans" }}
         />
         <StatTile breakdown={listBd("EMIs each month", active.map((l) => ({ label: l.name, amount: l.emi_amount, note: l.friend ? `${l.friend.person_name ?? "friend"} repays ${inr(l.friend.monthly_share)}` : `day ${l.effective_emi_day}` })), totalEmi)} icon={CalendarRange} tone="ochre" label="Monthly EMIs" value={inr(totalEmi)} sub={friendMonthly ? `${inr(friendMonthly)} of it is repaid by friends` : "Across active loans"} />
-        <StatTile breakdown={calcBd("Principal repaid", [{ label: "Borrowed", value: totalPrin, op: "" }, { label: "Still outstanding", value: totalOut, op: "−" }], { label: "Repaid", value: totalPrin - totalOut }, { foot: "Active loans only." })} icon={PiggyBank} tone="teal" label="Principal repaid" value={inr(totalPrin - totalOut)} sub={totalPrin ? `of ${inr(totalPrin)} borrowed` : undefined} meter={totalPrin ? { value: repaidPct, label: "Principal repaid" } : undefined} />
         {interestEst > interestPaid ? (
           <StatTile breakdown={listBd("Interest paid, per loan", estLoans.map((l) => ({ label: l.name, amount: l.interest_estimate?.interest_to_date ?? 0, note: `${inr(l.interest_estimate?.interest_left ?? 0)} left` })), interestEst, "Estimated from each loan's rate and EMI schedule.")} icon={BadgePercent} tone="neg" label="Interest paid so far" value={inr(interestEst)} sub={`Estimated from each loan's schedule · ${inr(interestLeft)} still to pay`} />
         ) : (
@@ -133,76 +132,6 @@ export default function LoansPage() {
           sub={friends.length ? `${friends.length} EMI(s) taken for friends` : "No EMIs taken for friends"}
         />
       </div>
-
-      {active.length > 0 && (
-        <div className="grid g-main section">
-          <ChartCard title="Repayment Progress" subtitle="Principal repaid against what is still outstanding, per loan">
-            <div className="stack-list">
-              {active.map((l, i) => (
-                <div key={l.id} className="loan-prog">
-                  <div className="flex between small" style={{ marginBottom: 6 }}>
-                    <span className="cell-main">{l.name}{l.friend ? <span className="muted"> · for {l.friend.person_name}</span> : null}</span>
-                    <span className="muted num">{pct(l.progress_pct, 0)} repaid</span>
-                  </div>
-                  <SegmentBar
-                    legend={i === 0}
-                    parts={[
-                      { label: "Repaid", value: l.repaid_principal, color: SERIES[0] },
-                      { label: "Outstanding", value: l.outstanding_principal, color: SERIES[1] },
-                    ]}
-                  />
-                  {i > 0 && (
-                    <div className="flex between small muted" style={{ marginTop: 4 }}>
-                      <span>Repaid {inr(l.repaid_principal)}</span>
-                      <span>Outstanding {inr(l.outstanding_principal)}</span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </ChartCard>
-          <ChartCard title="Where the EMIs go" subtitle="Monthly EMI by loan">
-            <DonutChart data={active.map((l) => ({ key: String(l.id), label: l.name, value: l.emi_amount }))} centerLabel="Per month" height={190} />
-          </ChartCard>
-        </div>
-      )}
-
-      {active.length > 0 && (
-        <div className="grid g-2 section">
-          <ChartCard
-            title="Debt-free Timeline"
-            subtitle="EMIs left on each loan, from tenure and start date"
-            footer={lastEnd?.end_date ? <>Last EMI on current schedules: <strong>{fmtDate(lastEnd.end_date)}</strong> ({lastEnd.name})</> : undefined}
-          >
-            {byEnd.length ? (
-              <RankBars
-                format={(v) => `${v} EMI${v === 1 ? "" : "s"}`}
-                rows={byEnd.map((l) => ({
-                  key: l.id,
-                  label: l.name,
-                  sub: l.end_date ? `ends ${fmtMonth(l.end_date.slice(0, 7), true)}` : undefined,
-                  value: l.remaining_months ?? 0,
-                  color: l.remaining_months != null && l.remaining_months <= 6 ? SERIES[0] : INK,
-                  right: `${l.remaining_months} of ${l.tenure_months ?? "?"} left`,
-                }))}
-              />
-            ) : (
-              <EmptyState title="Add tenure to see payoff dates" description="Edit a loan and fill in tenure and EMIs left." compact />
-            )}
-          </ChartCard>
-          <ChartCard title="Principal vs Interest Paid" subtitle="Recorded EMI payments by month">
-            <StackedBarChart
-              rows={payMix}
-              series={["Principal", "Interest"]}
-              colorFor={(s) => (s === "Principal" ? SERIES[0] : SERIES[4])}
-              loading={pays.loading}
-              height={230}
-              emptyTitle="No EMI payments recorded yet"
-              emptyDescription="Use Mark EMI paid on a loan; the split appears here."
-            />
-          </ChartCard>
-        </div>
-      )}
 
       <SectionTitle title="Your loans" />
       {!loans.loading && !(loans.data ?? []).length && (
@@ -285,7 +214,79 @@ export default function LoansPage() {
         ))}
       </div>
 
-      <div className="section">
+      {active.length > 0 && (
+        <div className="grid g-main section">
+          <ChartCard title="Repayment Progress" subtitle="Principal repaid against what is still outstanding, per loan">
+            <div className="stack-list">
+              {active.map((l, i) => (
+                <div key={l.id} className="loan-prog">
+                  <div className="flex between small" style={{ marginBottom: 6 }}>
+                    <span className="cell-main">{l.name}{l.friend ? <span className="muted"> · for {l.friend.person_name}</span> : null}</span>
+                    <span className="muted num">{pct(l.progress_pct, 0)} repaid</span>
+                  </div>
+                  <SegmentBar
+                    legend={i === 0}
+                    parts={[
+                      { label: "Repaid", value: l.repaid_principal, color: SERIES[0] },
+                      { label: "Outstanding", value: l.outstanding_principal, color: SERIES[1] },
+                    ]}
+                  />
+                  {i > 0 && (
+                    <div className="flex between small muted" style={{ marginTop: 4 }}>
+                      <span>Repaid {inr(l.repaid_principal)}</span>
+                      <span>Outstanding {inr(l.outstanding_principal)}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </ChartCard>
+          <ChartCard title="Where the EMIs go" subtitle="Monthly EMI by loan">
+            <DonutChart data={active.map((l) => ({ key: String(l.id), label: l.name, value: l.emi_amount }))} centerLabel="Per month" height={190} />
+          </ChartCard>
+        </div>
+      )}
+
+      <More title="When each loan ends, and interest paid" hint="EMIs left per loan, principal against interest by month">
+      {active.length > 0 && (
+        <div className="grid g-2 section">
+          <ChartCard
+            title="Debt-free Timeline"
+            subtitle="EMIs left on each loan, from tenure and start date"
+            footer={lastEnd?.end_date ? <>Last EMI on current schedules: <strong>{fmtDate(lastEnd.end_date)}</strong> ({lastEnd.name})</> : undefined}
+          >
+            {byEnd.length ? (
+              <RankBars
+                format={(v) => `${v} EMI${v === 1 ? "" : "s"}`}
+                rows={byEnd.map((l) => ({
+                  key: l.id,
+                  label: l.name,
+                  sub: l.end_date ? `ends ${fmtMonth(l.end_date.slice(0, 7), true)}` : undefined,
+                  value: l.remaining_months ?? 0,
+                  color: l.remaining_months != null && l.remaining_months <= 6 ? SERIES[0] : INK,
+                  right: `${l.remaining_months} of ${l.tenure_months ?? "?"} left`,
+                }))}
+              />
+            ) : (
+              <EmptyState title="Add tenure to see payoff dates" description="Edit a loan and fill in tenure and EMIs left." compact />
+            )}
+          </ChartCard>
+          <ChartCard title="Principal vs Interest Paid" subtitle="Recorded EMI payments by month">
+            <StackedBarChart
+              rows={payMix}
+              series={["Principal", "Interest"]}
+              colorFor={(s) => (s === "Principal" ? SERIES[0] : SERIES[4])}
+              loading={pays.loading}
+              height={230}
+              emptyTitle="No EMI payments recorded yet"
+              emptyDescription="Use Mark EMI paid on a loan; the split appears here."
+            />
+          </ChartCard>
+        </div>
+      )}
+      </More>
+      <More title="Every EMI you marked paid" hint="Reverse one if it was a mistake">
+      <div>
         <ChartCard title="Payment History" subtitle="Reversed payments are kept for audit and excluded from totals">
           <DataTable
             rows={pays.data}
@@ -315,6 +316,7 @@ export default function LoansPage() {
           />
         </ChartCard>
       </div>
+      </More>
 
       {ed.element}
       {form && <LoanForm row={form.row} summary={form.summary} onClose={() => setForm(null)} />}

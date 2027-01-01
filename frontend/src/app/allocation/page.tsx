@@ -8,7 +8,7 @@ import { AXIS, ChartTooltip, DonutChart, GRID, INK, Legend, SERIES } from "@/com
 import { DataTable } from "@/components/DataTable";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
-import { Alert, ChartCard, CurrencyDisplay, EmptyState, PageHeader } from "@/components/ui";
+import { Alert, ChartCard, CurrencyDisplay, EmptyState, PageHeader, More } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { inr, pct } from "@/lib/format";
 import type { Row } from "@/lib/types";
@@ -116,7 +116,8 @@ export default function AllocationPage() {
           </ChartCard>
         )}
       </div>
-      <section className="card section">
+      <More title="Targets, one by one" hint="Value, share, target and gap for each type. Change a target here.">
+      <section className="card">
         <DataTable
           rows={rows.map((r, i) => ({ ...r, id: i }))}
           loading={rev.loading}
@@ -132,6 +133,7 @@ export default function AllocationPage() {
           ]}
         />
       </section>
+      </More>
       {ed.element}
     </>
   );

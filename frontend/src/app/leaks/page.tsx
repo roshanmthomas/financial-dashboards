@@ -4,11 +4,10 @@ import Link from "next/link";
 import { AlertTriangle, BadgePercent, Droplets, Landmark, Repeat, ShieldCheck, TrendingUp, CalendarX } from "lucide-react";
 import { Insight, joinList } from "@/components/Insight";
 import { RankBars, SegmentBar, StatTile } from "@/components/visuals";
-import { Alert, ChartCard, EmptyState, LoadingState, PageHeader } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, More } from "@/components/ui";
 import { NEG, SERIES } from "@/components/charts";
 import { useApi } from "@/lib/api";
-import { fmtDate, fmtMonth, inr } from "@/lib/format";
-import { useGlobalMonth } from "@/lib/month";
+import { fmtDate, fmtMonth, inr, monthKey } from "@/lib/format";
 import type { LeakItem, LeaksData } from "@/lib/money";
 
 const ICONS: Record<string, typeof Droplets> = {
@@ -22,7 +21,7 @@ const ICONS: Record<string, typeof Droplets> = {
 };
 
 export default function LeaksPage() {
-  const [month] = useGlobalMonth();
+  const month = monthKey(); // v29.28: what to fix now; one month's spending is in My Month
   const { data, loading, error } = useApi<LeaksData>(`/api/money/leaks?month=${month}`);
   const tc = data?.true_cost;
   const subs = data?.items.find((i) => i.kind === "subscriptions");
@@ -73,12 +72,13 @@ export default function LeaksPage() {
 
           <div className="section leak-list">
             {data.items.length === 0 && (
-              <div className="card"><EmptyState icon={Droplets} title="Nothing leaking that Kosh can see" description="Leaks show up from your transactions. The more you record or import, the more this finds." action={<Link className="btn sm" href="/close#import">Import a statement</Link>} /></div>
+              <div className="card"><EmptyState icon={Droplets} title="Nothing leaking that Kosh can see" description="Leaks show up from your transactions. The more you record or import, the more this finds." action={<Link className="btn sm" href="/close?tab=import">Import a statement</Link>} /></div>
             )}
             {data.items.map((it) => <LeakCard key={it.kind} item={it} />)}
           </div>
 
-          <div className="grid g-2 section">
+          <More title="The real cost of EMIs and insurance" hint="How much is interest, and how much buys cover">
+          <div className="grid g-2">
             <ChartCard title="What your EMIs really pay for" subtitle="Interest is the cost of borrowing. Principal goes back to you as lower debt. This month's split is estimated from the outstanding × rate.">
               {ownLoans.length ? (
                 <>
@@ -104,6 +104,7 @@ export default function LeaksPage() {
               <Link className="btn sm" href="/insurance">See policies</Link>
             </ChartCard>
           </div>
+          </More>
         </>
       ) : null}
     </>

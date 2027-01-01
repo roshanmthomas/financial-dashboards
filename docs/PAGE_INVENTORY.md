@@ -1,4 +1,18 @@
-# Page inventory (v29.22)
+# Page inventory (v29.28)
+
+| Section (left) | Tabs (top) | Figures are for |
+| --- | --- | --- |
+| Home | `/` Today, `/?tab=trends` Month by month | today |
+| My Month | `/month` `/expenses` `/money-flow` `/transactions` `/bills` `/budgets` `/close` | the month in the month bar |
+| What I Have | `/accounts` `/investments` `/deposits` `/insurance` `/allocation` `/portfolio-review` | today |
+| What I Owe | `/obligations` `/loans` `/credit-cards` `/people` | today |
+| Plan Ahead | `/goals` `/plan` `/forecast` `/tax` `/leaks` | today |
+| Ask Kosh | `/ask` | asked month |
+| More | `/inbox` `/reports` `/data` | reports have their own month picker |
+
+The rule: a page follows the month bar completely or not at all. Sections live in `frontend/src/lib/nav.ts`. A tab opens with one sentence, up to four figures and one main chart; the rest goes in `<More>`.
+
+## Pages as of v29.22
 
 Every page uses the new page hero, theme tokens and the anime universe listed (when art is on). "Month" means the page follows the header month picker.
 
