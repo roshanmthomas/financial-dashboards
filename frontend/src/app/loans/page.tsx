@@ -1,6 +1,6 @@
 "use client";
 import { listBd } from "@/lib/breakdowns";
-import { useReceiveAccount } from "@/components/ReceiveAccount";
+import Link from "next/link";
 import { BadgePercent, CalendarRange, Check, HandCoins, Landmark, Plus, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
@@ -27,8 +27,6 @@ export default function LoansPage() {
   const ed = useResourceEditor("loans");
   const [paying, setPaying] = useState<LoanRow | null>(null);
   const [form, setForm] = useState<{ row: Row | null; summary?: LoanRow } | null>(null);
-  const [friendPay, setFriendPay] = useState<LoanRow | null>(null);
-  const recvAcct = useReceiveAccount();
   const [reversing, setReversing] = useState<Row | null>(null);
   const active = (loans.data ?? []).filter((l) => l.status === "active");
   const totalOut = active.reduce((s, l) => s + l.outstanding_principal, 0);
@@ -77,7 +75,7 @@ export default function LoansPage() {
     <>
       <PageHeader
         title="Loans & EMIs"
-        description="What you still owe on each loan, and when it ends. Tap Mark EMI paid once the EMI goes out."
+        description="What you still owe on each loan, and when it ends. Card EMIs are marked with the card bill, bank EMIs on autopay by themselves."
         actions={
           <button className="btn primary" onClick={() => setForm({ row: null })}>
             <Plus size={15} /> Add loan
@@ -204,11 +202,7 @@ export default function LoansPage() {
                   <Check size={14} /> {l.interest_only ? "Pay interest & renew" : "Mark EMI paid"}
                 </button>
               )}
-              {l.friend?.next_due_date && (
-                <button className="btn sm" style={{ flex: 1 }} onClick={() => setFriendPay(l)}>
-                  <HandCoins size={14} /> {l.friend.person_name} paid
-                </button>
-              )}
+              {l.friend?.next_due_date && <Link className="btn sm" style={{ flex: 1 }} href="/people">Open People</Link>}
             </div>
           </div>
         ))}
@@ -321,24 +315,6 @@ export default function LoansPage() {
       {ed.element}
       {form && <LoanForm row={form.row} summary={form.summary} onClose={() => setForm(null)} />}
       {paying && <PayDialog loan={paying} onClose={() => setPaying(null)} />}
-      {friendPay?.friend && (
-        <ConfirmationDialog
-          title={`${friendPay.friend.person_name} paid you?`}
-          confirmLabel="Mark received"
-          message={
-            <>
-              Records <strong>{inr(friendPay.friend.monthly_share)}</strong> from {friendPay.friend.person_name} for the <strong>{friendPay.name}</strong> EMI due {fmtDate(friendPay.friend.next_due_date)}, dated today. What they owe goes down to {inr(Math.max(friendPay.friend.remaining - friendPay.friend.monthly_share, 0))}. You can undo it from the People ledger.
-              {recvAcct.element}
-            </>
-          }
-          onConfirm={async () => {
-            await mutate(`/api/loans/${friendPay.id}/friend-paid`, "POST", { due_date: friendPay.friend!.next_due_date, account_id: recvAcct.accountId });
-            recvAcct.remember();
-            toast("Repayment recorded");
-          }}
-          onClose={() => setFriendPay(null)}
-        />
-      )}
       {reversing && (
         <ConfirmationDialog
           title="Reverse this EMI payment?"

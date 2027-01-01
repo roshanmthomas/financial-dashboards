@@ -8,10 +8,26 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { fmtDate, fmtMonth, inr } from "@/lib/format";
+import { fmtDate, fmtMonth, inr, shiftMonth } from "@/lib/format";
 import { MIN_PART, SERIES, WARN } from "./charts";
 
+/** v29.29: what one month's salary pays: card bills by due date, and what leaves the bank. */
+export type Pay = {
+  card_bills: { card_id: number; card: string; payable: number; paid: boolean; paid_on: string | null; basis: "paid" | "statement" | "estimated" | "recorded"; due_date: string | null; parts: { label: string; amount: number }[] }[];
+  cards_total: number; cards_unpaid: number;
+  fixed_items: { description: string; amount: number; date: string }[]; bank_fixed: number;
+  bank_categories: { category: string; amount: number }[]; bank_personal: number; bank_spent: number;
+  invested: number; emis: number; still_due: number;
+  due_items: { description: string; amount: number; due_date: string; overdue: boolean }[];
+  cover: number; cover_items: { label: string; amount: number }[];
+};
+/** Everything of the month not paid yet: card bills and what still leaves the bank. */
+export const toPay = (p: Pay) => p.cards_unpaid + p.still_due;
+
+const BASIS: Record<string, string> = { statement: "bill amount you typed", estimated: "worked out from the card balance", recorded: "from the spends in Kosh" };
+
 export type MonthData = {
+  pay: Pay;
   month: string; state: "past" | "current" | "future"; has_records: boolean;
   income: number; salary: number; other_income: number; expected_salary: number | null;
   spent: number; fixed_bills: number; personal: number;
@@ -44,25 +60,45 @@ const rows = (items: { label: string; amount: number; note?: string }[]) => (
 export function MonthStatement({ d }: { d: MonthData }) {
   const [open, setOpen] = useState<string | null>(null);
   const name = fmtMonth(d.month, true).split(" ")[0];
+  const p = d.pay;
+  const prev = fmtMonth(shiftMonth(d.month, -1), true).split(" ")[0];
+  const unpaid = p.cards_unpaid >= 1;
   const lines: Line[] = [
-    { key: "fixed", label: "Fixed bills", hint: "Rent, premiums, school fees and other set bills", amount: d.fixed_bills, color: SERIES[2], details: rows(d.fixed_items.map((i) => ({ label: i.description, amount: i.amount, note: fmtDate(i.date, true) }))) },
-    { key: "personal", label: "Personal spending", hint: "Food, shopping, travel and everything else you chose", amount: d.personal, color: SERIES[1], details: rows(d.personal_categories.map((c) => ({ label: c.category, amount: c.amount }))), href: "/expenses", cta: "See every expense" },
-    { key: "emis", label: "Loan EMIs paid", hint: "Loans you are repaying", amount: d.emis, color: SERIES[4], href: "/loans", cta: "See loans" },
-    { key: "invested", label: "Invested", hint: "SIPs, RDs, EPF, PPF and shares", amount: d.invested, color: SERIES[3], href: "/investments", cta: "See investments" },
+    {
+      key: "cards", label: `Card bills due in ${name}`, hint: `Mostly what you swiped in ${prev}${unpaid ? `. ${inr(p.cards_unpaid)} still to pay` : p.cards_total >= 1 ? ". All paid" : ""}`, amount: p.cards_total, color: SERIES[2],
+      details: (
+        <ul className="stmt-details">
+          {p.card_bills.map((b) => (
+            <li key={b.card_id} className="bill-parts">
+              <span>
+                <b>{b.card}</b>
+                <small>{b.paid ? `Paid${b.paid_on ? ` ${fmtDate(b.paid_on, true)}` : ""}` : `Due ${b.due_date ? fmtDate(b.due_date, true) : "this month"}, ${BASIS[b.basis] ?? ""}`}</small>
+                {b.parts.map((x, n) => <small key={n}>{x.label}: {x.amount < 0 ? "− " : ""}{inr(Math.abs(x.amount))}</small>)}
+              </span>
+              <b className="num">{inr(b.payable)}</b>
+            </li>
+          ))}
+        </ul>
+      ), href: "/autopay", cta: "See card dates",
+    },
+    { key: "fixed", label: "Fixed bills from your bank", hint: "Rent, premiums, school fees and other set bills", amount: p.bank_fixed, color: SERIES[0], details: rows(p.fixed_items.map((i) => ({ label: i.description, amount: i.amount, note: fmtDate(i.date, true) }))) },
+    { key: "personal", label: "Paid by UPI, bank or cash", hint: "Spends that left your bank this month", amount: p.bank_personal, color: SERIES[7], details: rows(p.bank_categories.map((c) => ({ label: c.category, amount: c.amount }))), href: "/expenses", cta: "See every expense" },
+    { key: "emis", label: "Loan EMIs from your bank", hint: "EMIs on a card are inside the card bill", amount: p.emis, color: SERIES[4], href: "/loans", cta: "See loans" },
+    { key: "invested", label: "Invested", hint: "SIPs, RDs, EPF, PPF and shares", amount: p.invested, color: SERIES[3], href: "/investments", cta: "See investments" },
     { key: "repaid", label: "Paid back to people", hint: "Money you returned", amount: d.repaid_people, color: SERIES[6], href: "/people", cta: "See people" },
     {
-      key: "due", label: d.state === "past" ? "Not marked as paid" : "Still to pay", hint: d.state === "past" ? "Planned bills with no payment recorded" : "Bills, EMIs and SIPs due this month", amount: d.still_due, color: WARN,
-      details: rows(d.due_items.map((i) => ({ label: i.description, amount: i.amount, note: `${fmtDate(i.due_date, true)}${i.overdue ? " · overdue" : ""}` }))), href: "/bills", cta: "See all bills",
+      key: "due", label: d.state === "past" ? "Not marked as paid" : "Still to pay from your bank", hint: d.state === "past" ? "Planned bills with no payment recorded" : "EMIs, SIPs and premiums due this month", amount: p.still_due, color: WARN,
+      details: rows(p.due_items.map((i) => ({ label: i.description, amount: i.amount, note: `${fmtDate(i.due_date, true)}${i.overdue ? " · overdue" : ""}` }))), href: "/bills", cta: "See all bills",
     },
-    { key: "chits", label: "Your share of chits", hint: "What you pay after others' shares", amount: d.own_share, color: SERIES[5], href: "/bills/?tab=people", cta: "See settling with people" },
-    { key: "cover", label: "People pay you for their EMIs", hint: "Their share of EMIs on your card or loan", amount: d.friends_cover, color: "var(--positive)", plus: true, href: "/bills/?tab=people", cta: "See settling with people" },
+    { key: "chits", label: "Your share of chits", hint: "What you pay after others' shares", amount: d.own_share, color: SERIES[5], href: "/people", cta: "See people" },
+    { key: "cover", label: "People pay you back", hint: "Their EMIs and what you bought for them on your card", amount: p.cover, color: "var(--positive)", plus: true, details: rows(p.cover_items), href: "/people", cta: "See people" },
   ].filter((l) => l.amount >= MIN_PART);
   // Money in is the same income figure every page shows. What people pay back for
   // their own EMIs is its own "+" line, so the statement still adds up.
   const inTotal = d.income;
   const outs = lines.filter((l) => !l.plus);
   const out = outs.reduce((s, l) => s + l.amount, 0);
-  const base = Math.max(inTotal + d.friends_cover, out, 1);
+  const base = Math.max(inTotal + p.cover, out, 1);
   return (
     <section className="card stmt">
       <div className="stmt-in">

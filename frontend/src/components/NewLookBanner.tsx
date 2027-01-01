@@ -3,10 +3,10 @@ import { Palette, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { THEMES, usePrefs } from "@/lib/prefs";
 
-const KEY = "kosh.newlook.v2927";
+const KEY = "kosh.newlook.v2930";
 
-/** One-time card after the v29.27 update: offers the Emerald design in dark and light. */
-const OFFER = THEMES.filter((t) => t.value === "emerald" || t.value === "emerald-light");
+/** One-time card after the v29.30 update: says the glass look is on, in dark or light. */
+const OFFER = THEMES.filter((t) => t.value === "glass" || t.value === "glass-light");
 
 export function NewLookBanner() {
   const [prefs, update] = usePrefs();
@@ -23,7 +23,7 @@ export function NewLookBanner() {
     <div className="newlook" role="region" aria-label="New look">
       <Palette size={16} aria-hidden className="newlook-icon" />
       <div className="newlook-text">
-        <strong>New: the Emerald design, dark and light.</strong> Try one; the sun or moon button at the top switches between them. Your other themes are in Settings → Preferences.
+        <strong>New: the glass look, dark and light.</strong> Your earlier look is still in Settings, under Preferences.
       </div>
       <div className="newlook-opts">
         {OFFER.map((t) => (

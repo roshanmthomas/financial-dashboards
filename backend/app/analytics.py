@@ -262,7 +262,7 @@ def card_bill_status(db: Session, c: m.CreditCard, today: date | None = None) ->
     else:
         from .money import card_bills
 
-        bill = next((b for b in card_bills(db, month_key(d), today)["cards"] if b["card_id"] == c.id), None)
+        bill = next((b for b in card_bills(db, month_key(d), today, only=c.id)["cards"] if b["card_id"] == c.id), None)
         amount, basis = (bill["total"] if bill else 0.0), ("cycle_so_far" if c.billing_day else "month_so_far")
         if bill:
             # v29.21: what the running bill is made of (hover breakdown on the card).
@@ -278,7 +278,11 @@ def card_bill_status(db: Session, c: m.CreditCard, today: date | None = None) ->
             from .money import card_cycle_for_bill
 
             stmt = card_cycle_for_bill(c.billing_day, c.due_day, d.year, d.month)[1]
-        if stmt and stmt < today and (c.outstanding or 0) > 0:
+        # A statement amount of 0 typed in after that statement: nothing to pay.
+        nil = c.statement_due == 0 and stmt and c.outstanding_as_of and c.outstanding_as_of > stmt
+        if nil:
+            amount, basis, parts = 0.0, "statement", []
+        elif stmt and stmt < today and (c.outstanding or 0) > 0:
             # The statement is out but its amount wasn't entered: the outstanding
             # minus spends made after the statement date is the best estimate.
             later = sum(t.amount for t in db.scalars(select(m.Transaction).where(

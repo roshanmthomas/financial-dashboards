@@ -1,6 +1,7 @@
 """MyFinance v29 API (local only)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -13,15 +14,33 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, planner, push, quality, relations, showcase, statements, sync, tax
+from . import analytics, assistant, auth, autopay, people_hub, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, planner, push, quality, relations, showcase, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.28.0"
+APP_VERSION = "29.30.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
+
+
+# v29.29: figures are worked out one at a time. Python threads doing many small
+# database reads together slow each other down badly (six at once took six times
+# as long as one after another), so a page opening its figures queues them here.
+# Waiting costs nothing: no thread or database connection is held meanwhile.
+_reading = asyncio.Semaphore(int(os.environ.get("KOSH_READS_AT_ONCE", "1")))
+
+
+@app.middleware("http")
+async def one_read_at_a_time(request, call_next):
+    if request.method != "GET" or not request.url.path.startswith("/api/") \
+            or request.url.path.startswith("/api/assistant/"):  # waits for the local AI, not for the database
+        return await call_next(request)
+    async with _reading:
+        return await call_next(request)
+
+
 app.include_router(auth.router)
 app.add_middleware(
     CORSMiddleware,
@@ -101,6 +120,8 @@ if not demo.enabled():
     mail_sync.start_scheduler()
     # v29.23: phone alerts (only does anything once a phone has turned alerts on).
     push.start_scheduler()
+    # v29.29: autopays on their day, and dues with people set off once a month.
+    autopay.start_scheduler()
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +224,9 @@ def v_card(d, db, obj):
     require(not d.get("also_last4") or re.fullmatch(r"\s*\d{2,4}(\s*,\s*\d{2,4})*\s*", d["also_last4"]),
             "Other card endings must be digits, separated by commas")
     day_of_month(d, "billing_day", "due_day")
-    non_negative(d, "outstanding", "statement_due")
+    non_negative(d, "statement_due")
+    if obj is None or d.get("outstanding") != obj.outstanding:  # an overpaid card stays editable
+        non_negative(d, "outstanding")
     if d.get("group_id"):
         require(db.get(m.CardGroup, d["group_id"]) is not None, "Unknown bank group")
 
@@ -736,6 +759,61 @@ def a_friend_emis(db: Session = Depends(get_db)):
     return friend_rows(db)
 
 
+# v29.29: money with people, recorded once
+@app.get("/api/people-now")
+def people_now(db: Session = Depends(get_db)):
+    """One line per person: what is owed now, with future EMIs apart."""
+    return people_hub.overview(db)
+
+
+@app.post("/api/people/{person_id}/money")
+def people_money(person_id: int, direction: str = Body(...), amount: float = Body(...), on: date | None = Body(None),
+                 account_id: int | None = Body(None), note: str | None = Body(None), db: Session = Depends(get_db)):
+    """Money came ``in`` from a person or went ``out`` to them; Kosh works out what it settles."""
+    p = db.get(m.Person, person_id)
+    if not p:
+        raise HTTPException(404, "Person not found")
+    one_of(direction, ["in", "out"], "direction")
+    require(amount > 0, "amount must be greater than zero")
+    require(account_id is None or db.get(m.Account, account_id) is not None, "Unknown bank account")
+    try:
+        r = (people_hub.receive if direction == "in" else people_hub.pay)(db, p, amount, on or date.today(), account_id, note)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return {**r, "person": people_hub.person_now(db, p, date.today())}
+
+
+# v29.29: autopay
+@app.get("/api/autopay")
+def autopay_get(db: Session = Depends(get_db)):
+    return autopay.listing(db)
+
+
+@app.put("/api/autopay")
+def autopay_put(items: list[dict] = Body(..., embed=True), db: Session = Depends(get_db)):
+    """Save who pays each item; anything already due this month is recorded right away."""
+    try:
+        autopay.save(db, items)
+        booked = autopay.book_due(db, date.today())
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return {**autopay.listing(db), "booked": booked}
+
+
+@app.post("/api/autopay/run")
+def autopay_run():
+    return autopay.run(date.today())
+
+
+@app.get("/api/autopay/keep-ready")
+def autopay_keep_ready(db: Session = Depends(get_db)):
+    return autopay.keep_ready(db)
+
+
 def _bill_items(db: Session, card: m.CreditCard, due: date) -> list[dict]:
     """EMIs on this card that belong to the bill due on ``due``."""
     from .loan_schedule import friend_rows, schedule
@@ -801,17 +879,16 @@ def card_bill_paid(card_id: int, due_date: date = Body(...), paid_on: date | Non
             _record_friend_payment(db, db.get(m.Loan, lid), date.fromisoformat(it["friend_due_date"]), paid_on, None,
                                    friend_account_id)
             friends_done.append(lid)
+        # v29.29: paying the bill pays the EMIs on it. ``emi_payments`` only corrects the interest part.
+        interest = {}
         for ep in emi_payments:
-            lid = int(ep.get("loan_id", 0))
+            lid, part = int(ep.get("loan_id", 0)), float(ep.get("interest_component", 0) or 0)
             it = items.get(lid)
             require(it is not None and it["emi_due_date"] and not it["emi_already_paid"],
                     f"No unpaid EMI for loan {lid} on this bill")
-            interest = float(ep.get("interest_component", 0) or 0)
-            amount = float(it["emi_amount"])
-            require(0 <= interest <= amount, "interest must be between 0 and the EMI")
-            _pay_loan(db, db.get(m.Loan, lid), paid_on, amount, round(amount - interest, 2), interest,
-                      date.fromisoformat(it["emi_due_date"]), True, None, "Paid with card bill")
-            emis_done.append(lid)
+            require(0 <= part <= float(it["emi_amount"]), "interest must be between 0 and the EMI")
+            interest[lid] = part
+        emis_done = [p.loan_id for p in sync.pay_bill_emis(db, card, due_date, paid_on, interest)]
         db.commit()
     except HTTPException:
         db.rollback()
@@ -859,6 +936,8 @@ def loan_reverse(payment_id: int, db: Session = Depends(get_db)):
     p.reversed_at = m.utcnow()
     if p.transaction_id:
         ledger.reverse(db, db.get(m.Transaction, p.transaction_id))
+    if p.due_date:
+        sync.keep_failed(db, "loan", ln.id, p.due_date)
     db.commit()
     return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
 
@@ -1334,12 +1413,12 @@ SETTING_KEYS = {"tax_profile", "salary", "spend_buckets", "assistant", "preferen
 # v29.22: display preferences only (theme, anime art, motion). Never used by any
 # calculation; validated so a bad value can't break the page.
 PREF_CHOICES = {
-    "theme": {"private", "midnight", "emerald", "emerald-light", "anime", "minimal"},
+    "theme": {"glass", "glass-light", "private", "midnight", "emerald", "emerald-light", "anime", "minimal"},
     "universe": {"auto", "shinobi", "voyage", "cursed", "blade", "sky", "shadow", "neon", "none"},
     "density": {"comfortable", "compact"},
     "view": {"visual", "table"},
 }
-PREF_BOOLS = {"characters", "animate", "parallax", "reduce_motion", "art_everywhere", "sidebar_collapsed", "notify_obligations",
+PREF_BOOLS = {"characters", "animate", "parallax", "reduce_motion", "art_everywhere", "sidebar_collapsed", "glass_seen", "notify_obligations",
               "notify_premiums", "notify_emis", "notify_cards", "notify_quality"}
 PREF_PERCENT = {"art_intensity", "mobile_art_intensity"}
 

@@ -13,6 +13,7 @@ Alerts (each can be switched off in Settings → Notifications):
 * ``big_spend``   an imported email spend at or above a threshold (default ₹5,000)
 * ``budget``      a budget reaching 80% and 100% this month
 * ``sip``         a SIP debit confirmed by an email
+* ``balance``     how much to keep in a bank account before its autopays (v29.29)
 * ``friends``     a friend's repayment due in N days, and once if it goes overdue
 
 Due-date checks run once a day after ``KOSH_ALERT_TIME`` (default 09:00 IST);
@@ -33,16 +34,16 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import analytics, demo, models as m, money, obligations
+from . import analytics, autopay, demo, models as m, money, obligations
 from .database import BACKEND_DIR, SessionLocal, db_path
 
 SETTINGS_KEY = "push_alerts"
 STATE_KEY = "push_state"
 DEFAULTS = {
-    "bills": True, "other_bills": True, "big_spend": True, "budget": True, "sip": True, "friends": True,
+    "bills": True, "other_bills": True, "big_spend": True, "budget": True, "sip": True, "friends": True, "balance": True,
     "days_before": 3, "big_spend_min": 5000, "budget_pct": 80,
 }
-KINDS = ["bills", "other_bills", "big_spend", "budget", "sip", "friends"]
+KINDS = ["bills", "other_bills", "big_spend", "budget", "sip", "friends", "balance"]
 SPEND_KINDS = ("account_debit", "card_spend", "atm_withdrawal")
 _lock = threading.Lock()
 
@@ -240,6 +241,8 @@ def due_alerts(db, cfg: dict, today: date) -> list[dict]:
         for it in obligations.generate(db, days=max(n, 0) + 1, today=today, lookback=0):
             if it["source"] not in wanted or it["status"] == "paid":
                 continue
+            if it["autopay"] and not it["failed"]:
+                continue  # pays itself; the balance alert covers it
             due = date.fromisoformat(it["due_date"])
             left = (due - today).days
             if not 0 <= left <= n:
@@ -349,7 +352,8 @@ def run_checks(reason: str, today: date | None = None, daily: bool = True, dry_r
             st = get_state(db)
             found = inbox_alerts(db, cfg, today)
             if daily:
-                found += due_alerts(db, cfg, today) + budget_alerts(db, cfg, today)
+                found += due_alerts(db, cfg, today) + (
+                    autopay.balance_alerts(db, today, cfg["days_before"]) if cfg["balance"] else []) + budget_alerts(db, cfg, today)
             new = [a for a in found if a["key"] not in st["sent"]]
             has_devices = db.scalar(select(m.PushSubscription.id).limit(1)) is not None
             sent, delivered = 0, []

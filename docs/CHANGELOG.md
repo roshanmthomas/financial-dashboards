@@ -1,5 +1,29 @@
 # Changelog
 
+## 29.30.0 · 2027-01-01 · Glass look
+
+- **Glass** (dark) and **Glass Light**: cards, tabs, sidebar, top bar and dialogs are see-through frosted panes over one soft emerald, blue and violet backdrop. Layouts and figures are unchanged. The sun/moon button switches between the two.
+- Each setup moves to Glass once, keeping dark or light and any artwork. The earlier themes are still in Settings, under Preferences, and a later choice is kept.
+- With artwork on, the picture stays sharp in the page header and becomes soft coloured light behind the glass elsewhere.
+- Solid panes are used when the device asks for less transparency or more contrast.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
+## 29.29.0 · 2027-01-01 · Card due dates, autopay, free to spend, people
+
+- **Each month's salary pays the card bills due in that month.** January's "left" takes off the bills due in January (mostly December's swipes), not the cards swiped in January. A swipe after the statement day is on the next bill. "What you spent" is still counted on the day, as before.
+- **Autopay** (What I Owe → Autopay): say once which card or bank pays each SIP, premium, subscription, bill and bank EMI. On its date Kosh marks it "Auto paid" and it lands on that card's bill or leaves that bank. The email or statement row for the same payment confirms it and is not added again. "Not paid" takes it back.
+- **Add a subscription** with a name, amount, day and card or bank. Statement day, due day and this month's bill for every card are on the same page.
+- **Keep this much in your bank**: how much each account needs and by which date, on Home, Upcoming bills and as a phone alert 3 days before, and the day before when the account is short.
+- **Free to spend**: bank money minus every unpaid card bill, every swipe already on a later bill, and everything else due before the next salary. Shown step by step on Home and Bank & net worth, and in the sidebar.
+- **People**: one line per person, "Owes you now" or "You owe now", with future EMIs apart. Money is marked only here: it closes the oldest EMI first. Card EMIs are marked with the card bill. Monthly dues on both sides are set off by themselves for people you settle with.
+- **Tabs are coloured buttons** with the open one filled, and the sidebar lists the pages of the open section.
+- **Much faster, and no lasting "Request failed (502)"**: several figures asked for together slowed each other down badly. They are now worked out one after another, and the heaviest calculations do far less work. If the laptop does not answer, pages try again by themselves. Saving is never repeated by itself.
+- A card paid more than its balance can be edited again. Correcting a card's due day keeps the bills and EMIs already marked.
+- New columns (added at start-up after the usual backup): autopay and bank fields on SIPs, policies, bills and loans; `people.auto_net`; `netting_settlements.cash_paid`; `obligation_marks.auto`, `.confirmed`. New endpoints: `/api/autopay`, `/api/autopay/keep-ready`, `/api/people-now`, `/api/people/{id}/money`.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
 ## 29.28.0 · 2027-01-01 · My Month, and calmer tabs
 
 - **My Month**: a new section where every figure is for the one month you pick. Tabs: Summary, Spending, Where it went, Transactions, Bills, Budgets, Month-end check. The month picker sits under the tabs and stays when you reload.

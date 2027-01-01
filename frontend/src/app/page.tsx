@@ -12,7 +12,8 @@ import { ConfirmationDialog } from "@/components/forms";
 import { DataTable } from "@/components/DataTable";
 import { toast } from "@/components/Toast";
 import { Insight } from "@/components/Insight";
-import type { MonthData } from "@/components/MonthStatement";
+import { toPay, type MonthData } from "@/components/MonthStatement";
+import { KeepReady } from "@/components/Autopay";
 import { SafeToSpendCard } from "@/components/SafeToSpend";
 import { ChartCard, CurrencyDisplay, EmptyState, ErrorState, MiniKPI, More, PageHeader, Sparkline, Tabs, TrendIndicator, useTab } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
@@ -97,8 +98,11 @@ export default function OverviewPage() {
         ]}
       />
 
+      {/* v29.29: first what is really free, then the whole position. */}
+      <div className="grid free-grid"><SafeToSpendCard /><KeepReady /></div>
+
       {/* A. Hero: net worth with assets, liabilities and investments */}
-      <section className="hero">
+      <section className="hero section">
         <div className="hero-main">
           <div className="hero-label">Total Net Worth</div>
           {loading ? (
@@ -176,7 +180,6 @@ export default function OverviewPage() {
         <MiniKPI icon={LifeBuoy} label="Emergency fund" value={s?.emergency_fund != null ? inr(s.emergency_fund) : "Not set"} sub={s?.emergency_fund != null ? "Flagged accounts" : <Link href="/accounts">Flag an account</Link>} />
       </div>
 
-      <div className="section"><SafeToSpendCard /></div>
       </>}
 
       {snap && (
@@ -217,7 +220,7 @@ function ThisMonthStrip() {
       <span className="ms-title"><b>{fmtMonth(d.month, true)} so far</b><small>Open My Month</small></span>
       <span><small>Money in</small><b className="num">{inr(d.income)}</b></span>
       <span><small>Spent</small><b className="num">{inr(d.spent)}</b></span>
-      <span><small>Still to pay</small><b className="num">{inr(d.still_due)}</b></span>
+      <span><small>Still to pay</small><b className="num">{inr(toPay(d.pay))}</b></span>
       <span><small>{d.left < 0 ? "Short by" : "Should be left"}</small><b className={`num ${d.left < 0 ? "neg" : "pos"}`}>{inr(Math.abs(d.left))}</b></span>
       <ChevronRight size={20} aria-hidden />
     </Link>

@@ -7,6 +7,7 @@ import "./themes.css";
 import "./design.css";
 import "./emerald.css";
 import "./simple.css";
+import "./glass.css";
 import { PREFS_BOOT } from "@/lib/prefs-boot";
 
 // Fonts are downloaded at build time and self-hosted; no runtime requests.

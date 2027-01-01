@@ -34,7 +34,29 @@ function detailMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The laptop did not answer: Kosh is starting, or the laptop just woke up. */
+const AWAY = new Set([0, 502, 503, 504]);
+const AWAY_TEXT = "Kosh is not answering. Check that your laptop is on and Kosh is running. This page keeps trying by itself.";
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * v29.29: reading a figure is tried again for a few seconds when the laptop does
+ * not answer. Saving is never repeated by itself, so nothing is booked twice.
+ */
 export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const reading = !init.method || init.method === "GET";
+  for (const pause of reading ? [600, 1500, 3000] : []) {
+    try {
+      return await call<T>(path, init);
+    } catch (e) {
+      if (!(e instanceof ApiError) || !AWAY.has(e.status)) throw e;
+      await wait(pause);
+    }
+  }
+  return call<T>(path, init);
+}
+
+async function call<T>(path: string, init: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init;
   let res: Response;
   try {
@@ -46,7 +68,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
       credentials: "include",
     });
   } catch {
-    throw new ApiError(0, `Cannot reach the MyFinance server${API_URL ? ` at ${API_URL}` : ""}. Check your connection.`);
+    throw new ApiError(0, AWAY_TEXT);
   }
   const text = await res.text();
   let body: unknown = null;
@@ -56,6 +78,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     body = text;
   }
   if (res.status === 401 && !path.startsWith("/api/auth/")) goToLogin();
+  if (!res.ok && AWAY.has(res.status)) throw new ApiError(res.status, detailMessage(body, AWAY_TEXT));
   if (!res.ok) throw new ApiError(res.status, detailMessage(body, `Request failed (${res.status})`));
   return body as T;
 }
@@ -114,9 +137,11 @@ export function useApi<T>(path: string | null) {
   const [loading, setLoading] = useState<boolean>(!!path && !cache.has(path));
   const current = useRef(path);
   current.current = path;
+  const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const run = useCallback(() => {
     if (!path) return;
+    clearTimeout(again.current);
     if (!cache.has(path)) setLoading(true);
     load<T>(path)
       .then((d) => {
@@ -125,7 +150,12 @@ export function useApi<T>(path: string | null) {
           setError(null);
         }
       })
-      .catch((e: Error) => current.current === path && setError(e.message))
+      .catch((e: Error) => {
+        if (current.current !== path) return;
+        setError(e.message);
+        // Keep what is on screen and ask again until the laptop is back.
+        if (e instanceof ApiError && AWAY.has(e.status)) again.current = setTimeout(run, 8000);
+      })
       .finally(() => current.current === path && setLoading(false));
   }, [path]);
 
@@ -135,6 +165,7 @@ export function useApi<T>(path: string | null) {
     listeners.add(run);
     return () => {
       listeners.delete(run);
+      clearTimeout(again.current);
     };
   }, [path, run]);
 

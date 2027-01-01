@@ -8,7 +8,7 @@ import { api } from "./api";
  * gets the same look, and cached in localStorage so the theme is applied
  * before first paint. Preferences never feed any financial calculation.
  */
-export type Theme = "private" | "midnight" | "emerald" | "emerald-light" | "anime" | "minimal";
+export type Theme = "glass" | "glass-light" | "private" | "midnight" | "emerald" | "emerald-light" | "anime" | "minimal";
 export type Universe = "auto" | "shinobi" | "voyage" | "cursed" | "blade" | "sky" | "shadow" | "neon" | "none";
 
 export type Prefs = {
@@ -22,6 +22,7 @@ export type Prefs = {
   reduce_motion: boolean;
   art_everywhere: boolean; // show anime art in non-anime themes too
   density: "comfortable" | "compact";
+  glass_seen: boolean; // the one-time switch to Glass (v29.30) has happened
   notify_obligations: boolean;
   notify_premiums: boolean;
   notify_emis: boolean;
@@ -30,7 +31,7 @@ export type Prefs = {
 };
 
 export const DEFAULT_PREFS: Prefs = {
-  theme: "private",
+  theme: "glass",
   universe: "auto",
   art_intensity: 70,
   mobile_art_intensity: 40,
@@ -40,6 +41,7 @@ export const DEFAULT_PREFS: Prefs = {
   reduce_motion: false,
   art_everywhere: false,
   density: "comfortable",
+  glass_seen: false,
   notify_obligations: true,
   notify_premiums: true,
   notify_emis: true,
@@ -48,6 +50,8 @@ export const DEFAULT_PREFS: Prefs = {
 };
 
 export const THEMES: { value: Theme; label: string; note: string; swatch: string[] }[] = [
+  { value: "glass", label: "Glass", note: "Frosted panes over deep emerald, blue and violet light", swatch: ["#071a1c", "#1f7f73", "#2b5f9e", "#6ceac4"] },
+  { value: "glass-light", label: "Glass Light", note: "The same frosted panes in daylight", swatch: ["#e6f1f0", "#a9e6d3", "#b9d9f5", "#036249"] },
   { value: "private", label: "Private Wealth", note: "Light, elegant, sage ivory and forest", swatch: ["#f2f3ec", "#163029", "#0f7d70", "#b9a16a"] },
   { value: "midnight", label: "Midnight Luxury", note: "Deep navy with champagne and teal", swatch: ["#080f19", "#121c27", "#20b8a5", "#d8c28c"] },
   { value: "emerald", label: "Midnight Emerald", note: "Dark fintech look: near-black green with bright emerald", swatch: ["#04120e", "#0a1d18", "#2fd3a0", "#8ff0cc"] },
@@ -56,11 +60,24 @@ export const THEMES: { value: Theme; label: string; note: string; swatch: string
   { value: "minimal", label: "Minimal", note: "White, forest green and grey; maximum readability", swatch: ["#fafaf7", "#ffffff", "#163029", "#6f7672"] },
 ];
 
-/** The emerald design is one look in two modes; the header's sun/moon button flips between them. */
-export const EMERALD_PAIR: Partial<Record<Theme, Theme>> = { emerald: "emerald-light", "emerald-light": "emerald" };
+/** Looks that come in dark and light; the header's sun/moon button flips between them. */
+export const THEME_PAIR: Partial<Record<Theme, Theme>> = { glass: "glass-light", "glass-light": "glass", emerald: "emerald-light", "emerald-light": "emerald" };
+
+/** Glass is drawn on the emerald pair's colours, so it shares that pair's data-theme (see glass.css). */
+const isGlass = (t: Theme) => t === "glass" || t === "glass-light";
+const baseTheme = (t: Theme) => (t === "glass" ? "emerald" : t === "glass-light" ? "emerald-light" : t);
+
+/** The user asked for the glass look on the whole app: move each setup to it once, keeping dark or light and any artwork. */
+function toGlassOnce(p: Prefs): Prefs {
+  if (p.glass_seen) return p;
+  const light = p.theme === "private" || p.theme === "minimal" || p.theme === "emerald-light" || p.theme === "glass-light";
+  return { ...p, theme: light ? "glass-light" : "glass", art_everywhere: p.art_everywhere || p.theme === "anime", glass_seen: true };
+}
 
 /** Browser / iPhone status-bar colour for each theme. */
 const BAR_COLOR: Record<Theme, string> = {
+  glass: "#0b2427",
+  "glass-light": "#e6f1f0",
   private: "#163029",
   midnight: "#080f19",
   emerald: "#04120e",
@@ -142,7 +159,9 @@ export function applyPrefs(p: Prefs, animate = false) {
     el.classList.add("theme-switching");
     window.setTimeout(() => el.classList.remove("theme-switching"), 450);
   }
-  el.dataset.theme = p.theme;
+  el.dataset.theme = baseTheme(p.theme);
+  if (isGlass(p.theme)) el.dataset.look = "glass";
+  else delete el.dataset.look;
   el.dataset.motion = p.reduce_motion ? "reduced" : "full";
   el.dataset.density = p.density;
   el.dataset.art = artOn(p) ? "on" : "off";
@@ -182,8 +201,9 @@ export function usePrefsSync(enabled: boolean) {
     if (!enabled) return;
     api<Partial<Prefs>>("/api/settings/preferences")
       .then((server) => {
-        if (!server || !Object.keys(server).length) return;
-        const next = { ...DEFAULT_PREFS, ...server };
+        const saved = server && Object.keys(server).length ? server : {};
+        const next = toGlassOnce({ ...DEFAULT_PREFS, ...saved });
+        if (!saved.glass_seen && "theme" in saved) api("/api/settings/preferences", { method: "PUT", json: next }).catch(() => null);
         try {
           window.localStorage.setItem(LS, JSON.stringify(next));
         } catch {

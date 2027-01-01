@@ -41,11 +41,15 @@ def person_items(db: Session, person: m.Person, year: int, month: int) -> dict:
     from .loan_schedule import friend_rows
 
     i_owe, they_owe = [], []
+    loan_rows = [r for r in friend_rows(db) if r["person_id"] == person.id]
+    loan_shares = {round(r["monthly_share"], 2) for r in loan_rows}
     for c in db.scalars(select(m.PersonCommitment).where(
             m.PersonCommitment.person_id == person.id, m.PersonCommitment.active.is_(True))):
         d = clamp_day(year, month, c.day_of_month)
         if not _in_range(d, c.start_date, c.end_date):
             continue
+        if c.direction == "they_owe" and c.category == "loan" and round(c.amount, 2) in loan_shares:
+            continue  # the loan itself is in Kosh: its EMI is already what they owe
         item = {"source": "commitment", "id": c.id, "name": c.name, "category": c.category,
                 "amount": r2(c.amount), "due_date": d.isoformat()}
         (i_owe if c.direction == "i_owe" else they_owe).append(item)
@@ -60,9 +64,7 @@ def person_items(db: Session, person: m.Person, year: int, month: int) -> dict:
                       "category": "rd", "amount": r2(sum(rd.monthly_amount for rd, _ in rds)),
                       "due_date": max(d for _, d in rds).isoformat()})
     loan_remaining = 0.0
-    for row in friend_rows(db):
-        if row["person_id"] != person.id:
-            continue
+    for row in loan_rows:
         loan_remaining += row["remaining"]
         for ds in row.get("pending_due_dates", []):
             d = date.fromisoformat(ds)
@@ -126,6 +128,8 @@ def plan(db: Session, person: m.Person, year: int, month: int, balances: dict[in
         "old_balance_offset": r2(old_off),
         "older_balance_after": r2(older - old_off),
         "cash_i_pay": r2(cash),
+        # v29.29: still to hand over: all of it until the month is set off, then what wasn't paid.
+        "cash_to_pay": r2(cash if done is None else max(done.cash - done.cash_paid, 0.0) if done.cash_paid is not None else 0.0),
         "cash_they_pay": r2(they_pay),
         "settled": done is not None,
         "settlement_id": done.id if done else None,
@@ -152,8 +156,12 @@ def all_plans(db: Session, month: str | None = None) -> dict:
     }
 
 
-def settle(db: Session, person: m.Person, month: str | None, settled_on: date) -> m.NettingSettlement:
-    """Write the month's ledger rows. Caller commits."""
+def settle(db: Session, person: m.Person, month: str | None, settled_on: date, account_id: int | None = None,
+           pay: bool = True) -> m.NettingSettlement:
+    """Write the month's ledger rows. Caller commits.
+
+    ``pay=False`` (v29.29, done by itself each month) only sets the dues off; what
+    is left stays owed until the user confirms the cash (``pay_rest``)."""
     from .main import _record_friend_payment  # reuse loan EMI receipt logic
 
     y, mo = parse_month(month)
@@ -198,19 +206,51 @@ def settle(db: Session, person: m.Person, month: str | None, settled_on: date) -
     if left_i > 0 and other_they > 0:
         add("offset", min(left_i, other_they), f"{label}: their dues netted against yours")
     add("offset", pl["old_balance_offset"], f"{label}: taken off the older balance they owe")
-    add("settlement_paid", pl["cash_i_pay"], f"{label}: balance paid in cash")
+    if pay:
+        add("settlement_paid", pl["cash_i_pay"], f"{label}: balance paid" + ("" if account_id else " in cash"))
+        if account_id and pl["cash_i_pay"] > 0.005:
+            from . import sync
+
+            db.flush()
+            rows[-1].account_id = account_id
+            sync.link_person_entry(db, rows[-1])
     db.flush()
     st = m.NettingSettlement(
         person_id=person.id, month=pl["month"], settled_on=settled_on, i_owe=pl["i_owe_total"],
         they_owe=pl["they_owe_total"], old_balance_offset=pl["old_balance_offset"],
-        cash=pl["cash_i_pay"] - pl["cash_they_pay"], entry_ids=json.dumps([e.id for e in rows]))
+        cash=pl["cash_i_pay"] - pl["cash_they_pay"],
+        cash_paid=None if pay or pl["cash_i_pay"] <= 0.005 else 0.0, entry_ids=json.dumps([e.id for e in rows]))
     db.add(st)
     return st
 
 
+def pay_rest(db: Session, person: m.Person, amount: float, paid_on: date, account_id: int | None,
+             description: str | None = None) -> m.PersonEntry:
+    """Money handed to a person: a repayment, also ticked off this month's set-off. Caller commits."""
+    from . import sync
+
+    e = m.PersonEntry(person_id=person.id, entry_date=paid_on, kind="settlement_paid", amount=r2(amount),
+                      account_id=account_id, description=(description or f"Paid to {person.name}")[:240])
+    db.add(e)
+    db.flush()
+    sync.link_person_entry(db, e)
+    st = db.scalar(select(m.NettingSettlement).where(
+        m.NettingSettlement.person_id == person.id, m.NettingSettlement.cash_paid.is_not(None),
+        m.NettingSettlement.cash > m.NettingSettlement.cash_paid).order_by(m.NettingSettlement.month))
+    if st is not None:
+        room = r2(st.cash - st.cash_paid)
+        st.cash_paid = r2(st.cash_paid + min(amount, room))
+        if amount <= room + 0.005:  # wholly this month's set-off: undone with it
+            st.entry_ids = json.dumps(json.loads(st.entry_ids or "[]") + [e.id])
+    return e
+
+
 def undo(db: Session, st: m.NettingSettlement) -> None:
+    from . import sync
+
     for eid in json.loads(st.entry_ids or "[]"):
         e = db.get(m.PersonEntry, eid)
         if e:
+            sync.unlink_person_entry(db, e)
             db.delete(e)
     db.delete(st)

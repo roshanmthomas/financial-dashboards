@@ -697,7 +697,37 @@ def _next_salary(db: Session, today: date) -> tuple[date, str]:
     return d, source
 
 
+def _card_dues(db: Session, today: date, pay_day: date) -> tuple[list[dict], list[dict], float]:
+    """Every rupee already on a credit card that is not paid yet.
+
+    (bills due before payday, swipes that fall on later bills, what people owe on them)"""
+    bills, later, from_people = [], [], 0.0
+    first = month_start(today)
+    for i in range(4):
+        key = month_key(add_months(first, i))
+        for c in card_bills(db, key, today, payable=True)["cards"]:
+            if c["paid"] or not c["due_date"]:
+                continue
+            row = {"card_id": c["card_id"], "card": c["card"], "due_date": c["due_date"]}
+            if c["due_date"] < pay_day.isoformat():
+                if c["payable"] >= 0.5:
+                    bills.append({**row, "amount": c["payable"], "basis": c["basis"], "parts": c["parts"]})
+                    from_people += sum(p["amount"] for p in c["for_people"])
+            elif c.get("count") is not None:
+                # Only what is on the card, or goes on it before payday; next month's EMIs wait for next month's salary.
+                soon = [x for x in c["scheduled"] if x["date"] < pay_day.isoformat()]
+                amt = c["spends"] + c["for_others"] + sum(x["amount"] for x in soon)
+                if amt >= 0.5:
+                    later.append({**row, "amount": r2(amt), "basis": "recorded", "parts": [
+                        {"label": "Swiped so far", "amount": r2(c["spends"] + c["for_others"])},
+                        *({"label": x["name"], "amount": x["amount"]} for x in soon)]})
+                    from_people += c["for_others"]
+    return bills, later, from_people
+
+
 def safe_to_spend(db: Session, today: date | None = None) -> dict:
+    """What is really free: money in the bank minus every unpaid card bill, every
+    swipe already made for a later bill, and everything else due before payday."""
     today = today or date.today()
     pay_day, pay_src = _next_salary(db, today)
     accounts = [a for a in db.scalars(select(m.Account).where(m.Account.archived.is_(False)))
@@ -706,29 +736,43 @@ def safe_to_spend(db: Session, today: date | None = None) -> dict:
     from .obligations import generate
 
     days = (pay_day - today).days
-    dues = [o for o in generate(db, days=max(days - 1, 0), today=today)
-            if o["status"] != "paid" and o["due_date"] < pay_day.isoformat()]
-    due_total = sum(o["amount"] or 0 for o in dues)
+    bills, later, from_people = _card_dues(db, today, pay_day)
+    # Paid straight from the bank; what is charged to a card is inside the card lines.
+    other = [o for o in generate(db, days=max(days - 1, 0), today=today, cards=False)
+             if o["status"] != "paid" and o["due_date"] < pay_day.isoformat() and not o["pay_card_id"]]
+    bills_total, later_total = sum(b["amount"] for b in bills), sum(b["amount"] for b in later)
+    other_total = sum(o["amount"] or 0 for o in other)
+    due_total = bills_total + later_total + other_total
     from .loan_schedule import friend_rows
 
-    expected_back = 0.0
+    expected_back = from_people
     for fr in friend_rows(db):
         for d in fr.get("pending_due_dates", []):
             if d < pay_day.isoformat():
                 expected_back += fr.get("monthly_share") or 0
     safe = cash - due_total
     stale = [a.name for a in accounts if not a.balance_as_of or (today - a.balance_as_of).days > 7]
+    iso = today.isoformat()
+    dues = [{"description": f"{b['card']} bill", "due_date": b["due_date"], "amount": b["amount"],
+             "status": "overdue" if b["due_date"] < iso else "upcoming", "group": "card_bill"} for b in bills]
+    dues += [{"description": f"{b['card']}, on the next bill", "due_date": b["due_date"], "amount": b["amount"],
+              "status": "upcoming", "group": "card_later"} for b in later]
+    dues += [{"description": o["description"], "due_date": o["due_date"], "amount": o["amount"], "status": o["status"],
+              "group": "other"} for o in other]
     return {
-        "today": today.isoformat(),
+        "today": iso,
         "next_salary": pay_day.isoformat(), "next_salary_source": pay_src, "days_left": days,
         "spendable": r2(cash), "accounts": [{"id": a.id, "name": a.name, "balance": r2(a.current_balance)} for a in accounts],
-        "dues": [{"description": o["description"], "due_date": o["due_date"], "amount": o["amount"], "status": o["status"]}
-                 for o in dues],
+        "dues": sorted(dues, key=lambda d: d["due_date"]),
+        "card_bills": bills, "card_later": later,
+        "card_bills_total": r2(bills_total), "card_later_total": r2(later_total), "other_total": r2(other_total),
         "due_total": r2(due_total),
         "safe": r2(safe),
         "per_day": r2(safe / days) if days > 0 and safe > 0 else 0.0,
         "expected_from_friends": r2(expected_back),
         "stale_balances": stale,
+        # A savings balance below zero cannot be real: the user has to type the true one.
+        "wrong_balances": [a.name for a in accounts if (a.current_balance or 0) < 0 and a.kind in ("savings", "cash", "wallet")],
     }
 
 
@@ -837,8 +881,19 @@ def card_emi_rows(db: Session, start: date, end: date, today: date) -> tuple[lis
     people = {p.id: p.name for p in db.scalars(select(m.Person))}
     paid = {(p.loan_id, p.due_date) for p in db.scalars(select(m.LoanPayment).where(m.LoanPayment.status == "paid"))}
     rows, cover, lines = [], 0.0, []
-    for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active")):
+    got = {(e.loan_id, e.due_date) for e in db.scalars(select(m.PersonEntry).where(
+        m.PersonEntry.loan_id.is_not(None), m.PersonEntry.kind == "settlement_received"))}
+    for ln in db.scalars(select(m.Loan)):
         if not ln.emi_amount:
+            continue
+        if ln.status != "active":
+            # Finished: its last EMI is still on this month's bill if they paid for it.
+            card = cards.get(ln.card_id) if ln.card_id else None
+            for d in friend_instalments(ln, card):
+                if start <= d <= end and (ln.id, d) in got:
+                    cover += friend_share(ln)
+                    lines.append({"loan": ln.name, "person": people.get(ln.for_person_id),
+                                  "amount": r2(friend_share(ln)), "due_date": d.isoformat()})
             continue
         card = cards.get(ln.card_id) if ln.card_id else None
         if ln.repayment_mode == "card_emi" and not (card and card.archived):
@@ -846,7 +901,7 @@ def card_emi_rows(db: Session, start: date, end: date, today: date) -> tuple[lis
             for d in dates:
                 if start <= d <= end:
                     done = (ln.id, d) in paid
-                    rows.append({"source": "card_emi", "group": "Card EMIs",
+                    rows.append({"source": "card_emi", "group": "Card EMIs", "on_card": True,
                                  "description": (ln.name if "emi" in ln.name.lower() else f"{ln.name} EMI") + (f" (on {card.name})" if card else ""),
                                  "due_date": d.isoformat(), "amount": round(ln.emi_amount, 2), "paid": done,
                                  "overdue": not done and d < today})
@@ -875,17 +930,33 @@ def own_share_rows(db: Session, key: str, start: date, end: date) -> list[dict]:
     in_by: dict[str, float] = defaultdict(float)
     payees: dict[str, set] = defaultdict(set)
     names: dict[str, str] = {}
+    rds_paid_direct = sum(r.monthly_amount for r in db.scalars(select(m.RecurringDeposit).where(
+        m.RecurringDeposit.paid_via_person_id.is_(None), m.RecurringDeposit.status == "active")))
     for c in db.scalars(select(m.PersonCommitment).where(m.PersonCommitment.active.is_(True))):
         d = clamp_day(start.year, start.month, c.day_of_month)
         if (c.start_date and (d.year, d.month) < (c.start_date.year, c.start_date.month)) or (c.end_date and d > c.end_date):
             continue
         cat = c.category or "other"
+        if cat == "rd" and c.direction == "i_owe" and abs(c.amount - rds_paid_direct) < 1:
+            continue  # the same RDs are already in this month's SIPs and savings
         if c.direction == "i_owe":
             out_by[cat] += c.amount
             payees[cat].add(c.person_id)
             names.setdefault(cat, c.name)
         else:
             in_by[cat] += c.amount
+    # RDs a person deposits for the user are paid to that person (once, if the same
+    # RDs were also typed in as a monthly item with them).
+    from . import rd as rdmod
+
+    typed = {c.person_id for c in db.scalars(select(m.PersonCommitment).where(
+        m.PersonCommitment.active.is_(True), m.PersonCommitment.category == "rd", m.PersonCommitment.direction == "i_owe"))}
+    for r in db.scalars(select(m.RecurringDeposit).where(m.RecurringDeposit.paid_via_person_id.is_not(None),
+                                                         m.RecurringDeposit.status == "active")):
+        if r.paid_via_person_id not in typed and rdmod.due_in_month(r, start.year, start.month):
+            out_by["rd"] += r.monthly_amount
+            payees["rd"].add(r.paid_via_person_id)
+            names.setdefault("rd", "Post Office RDs")
     settled = {s.person_id for s in db.scalars(select(m.NettingSettlement).where(m.NettingSettlement.month == key))}
     rows = []
     for cat, paid_out in out_by.items():
@@ -896,6 +967,74 @@ def own_share_rows(db: Session, key: str, start: date, end: date) -> list[dict]:
                      "description": f"Your share of {names[cat]}", "due_date": start.isoformat(), "amount": own,
                      "paid": payees[cat] <= settled, "overdue": False})
     return rows
+
+
+def _due_dates_of_rows(db: Session) -> dict[int, date]:
+    """Recorded payments that settle a dated instalment -> that due date."""
+    out: dict[int, date] = {}
+    for mk in db.scalars(select(m.ObligationMark).where(m.ObligationMark.transaction_id.is_not(None),
+                                                        m.ObligationMark.source != "card")):
+        out[mk.transaction_id] = mk.due_date
+    for model in (m.PremiumPayment, m.LoanPayment):
+        for p in db.scalars(select(model).where(model.transaction_id.is_not(None), model.due_date.is_not(None))):
+            out[p.transaction_id] = p.due_date
+    return out
+
+
+def salary_pays(db: Session, key: str, today: date, commitments: list[dict], friends_cover: float,
+                friend_lines: list[dict]) -> dict:
+    """v29.29: what one month's salary pays (the user's rule of 2027-01-01).
+
+    * Each card bill by its DUE date: January pays the December statement, and a
+      swipe after the statement day is on the next bill.
+    * Bank, UPI and cash payments in the month they are made; an instalment
+      (SIP, EMI, premium, bill) in the month it is due, even if paid early.
+    * EMIs and premiums charged to a card are inside that card's bill, never
+      listed a second time.
+    * People's shares of those bills come back: their EMIs and what was bought for them.
+    """
+    from .analytics import _counted_rows
+
+    start, end = month_bounds(key)
+    bills = [b for b in card_bills(db, key, today, payable=True)["cards"] if b["payable"] > 0.005]
+    due_of = _due_dates_of_rows(db)
+    fixed_ids = _fixed_bill_txn_ids(db, start, end)
+    fixed: list[dict] = []
+    cats: dict[str, float] = defaultdict(float)
+    invested = emis = 0.0
+    for t in _counted_rows(db, start - timedelta(days=45), end + timedelta(days=45)):
+        if t.txn_type == "income" or t.funded_by_person_id or (t.card_id and not t.account_id):
+            continue
+        due = due_of.get(t.id)
+        on = due if due and abs((due - t.txn_date).days) <= 45 else t.txn_date
+        if not start <= on <= end:
+            continue
+        if t.txn_type == "investment":
+            invested += t.amount
+        elif t.txn_type == "loan_payment":
+            emis += t.amount
+        elif t.id in fixed_ids or due or (t.category or "") in FIXED_NOT_LEAKS:
+            fixed.append({"description": t.description, "amount": r2(t.amount), "date": t.txn_date.isoformat()})
+        else:
+            cats[t.category or "Uncategorised"] += t.amount
+    due_rows = [r for r in commitments if not r["paid"] and not r.get("own_share") and not r.get("on_card")]
+    cover_items = [{"label": f"{x['person'] or 'Someone'} · {x['loan']}", "amount": x["amount"]} for x in friend_lines]
+    cover_items += [{"label": f"{p['person']} · bought on {b['card']}", "amount": p["amount"]} for b in bills for p in b["for_people"]]
+    cards_total = sum(b["payable"] for b in bills)
+    bank_fixed, bank_personal = sum(f["amount"] for f in fixed), sum(cats.values())
+    return {
+        "card_bills": [{k: b[k] for k in ("card_id", "card", "payable", "paid", "paid_on", "basis", "due_date", "statement_date",
+                                          "cycle_start", "parts")} for b in bills],
+        "cards_total": r2(cards_total), "cards_unpaid": r2(sum(b["payable"] for b in bills if not b["paid"])),
+        "fixed_items": sorted(fixed, key=lambda f: -f["amount"]), "bank_fixed": r2(bank_fixed),
+        "bank_categories": [{"category": c, "amount": r2(a)} for c, a in sorted(cats.items(), key=lambda kv: -kv[1])],
+        "bank_personal": r2(bank_personal), "bank_spent": r2(bank_fixed + bank_personal),
+        "invested": r2(invested), "emis": r2(emis),
+        "still_due": r2(sum(r["amount"] for r in due_rows)),
+        "due_items": sorted(due_rows, key=lambda r: r["due_date"]),
+        "cover": r2(friends_cover + sum(p["amount"] for b in bills for p in b["for_people"])),
+        "cover_items": cover_items,
+    }
 
 
 def month_plan(db: Session, key: str | None = None, today: date | None = None) -> dict:
@@ -916,11 +1055,15 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
     spent = sum(t.amount for t in txns if t.txn_type == "expense")
     invested = sum(t.amount for t in txns if t.txn_type == "investment")
     emis = sum(t.amount for t in txns if t.txn_type == "loan_payment")
+    # Money returned to people. What a monthly settlement wrote is left out: that is
+    # the chits and RDs already counted as "own share".
+    netted = {i for st in db.scalars(select(m.NettingSettlement)) for i in json.loads(st.entry_ids or "[]")}
     repaid = sum(e.amount for e in db.scalars(select(m.PersonEntry).where(
-        m.PersonEntry.kind == "settlement_paid", m.PersonEntry.entry_date >= start, m.PersonEntry.entry_date <= end)))
+        m.PersonEntry.kind == "settlement_paid", m.PersonEntry.entry_date >= start, m.PersonEntry.entry_date <= end))
+        if e.id not in netted)
 
     # Every scheduled item due this month, with paid/unpaid from the marks.
-    items = generate(db, days=(end - start).days, today=start, lookback=0)
+    items = generate(db, days=(end - start).days, today=start, lookback=0, cards=False, people=False)
     # Rows recorded by hand or imported count as paid: obligations.match_recorded
     # links them to their instalment, so every page agrees.
     rows = []
@@ -930,7 +1073,7 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
         paid = it["status"] == "paid"
         amt = round(it["amount"] or 0, 2)
         rows.append({"source": it["source"], "group": COMMIT_SOURCES[it["source"]], "description": it["description"],
-                     "due_date": it["due_date"], "amount": amt, "paid": paid,
+                     "due_date": it["due_date"], "amount": amt, "paid": paid, "on_card": bool(it.get("pay_card_id")),
                      "overdue": not paid and it["due_date"] < today.isoformat()})
     emi_rows, friends_cover, friend_lines = card_emi_rows(db, start, end, today)
     rows += emi_rows
@@ -952,7 +1095,12 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
     # Own share of chits and other costs pooled with people (paid through People,
     # so it never appears as a recorded spend): always taken off, paid or not.
     # EMIs of loans taken for someone are paid back by them: add their shares back.
-    left = income - spent - invested - emis - repaid - still_due - shared + friends_cover
+    # v29.29: "left" is what this month's salary has left after what it really
+    # pays: the card bills due this month (mostly last month's swipes) and
+    # everything that leaves the bank. This month's swipes are next month's bill.
+    pay = salary_pays(db, key, today, rows, friends_cover, friend_lines)
+    left = (income - pay["cards_total"] - pay["bank_spent"] - pay["invested"] - pay["emis"] - repaid
+            - pay["still_due"] - shared + pay["cover"])
     return {
         "month": key,
         "income": r2(income),
@@ -967,6 +1115,7 @@ def month_plan(db: Session, key: str | None = None, today: date | None = None) -
         "own_share": r2(shared),
         "friends_cover": r2(friends_cover),
         "friends_cover_items": friend_lines,
+        "pay": pay,
         "left": r2(left),
         "left_if_salary": r2(left + expected_salary) if expected_salary else None,
         "groups": [{k: (r2(v) if isinstance(v, float) else v) for k, v in g.items()} for g in groups.values()],
@@ -1095,7 +1244,39 @@ def card_cycle_for_bill(billing_day: int, due_day: int, year: int, month: int) -
     return start, stmt, due
 
 
-def card_bills(db: Session, key: str | None = None, today: date | None = None) -> dict:
+def _bill_payable(db: Session, c: m.CreditCard, key: str, today: date, row: dict | None, mark) -> dict:
+    """What a card's bill of one month comes to, best figure first: what was paid,
+    the statement amount, an estimate from the outstanding, or the swipes recorded."""
+    from .analytics import card_bill_status
+
+    made_of = []
+    if row:
+        made_of = [{"label": "Your spends", "amount": row["spends"]}]
+        made_of += [{"label": f"Bought for {p['person']}", "amount": p["amount"]} for p in row["for_people"]]
+        made_of += [{"label": e["name"], "amount": e["amount"]} for e in row["emis"]]
+        made_of += [{"label": x["name"], "amount": x["amount"]} for x in row["scheduled"]]
+        made_of = [x for x in made_of if x["amount"]]
+    total = row["total"] if row else 0.0
+    paid = mark is not None and mark.status == "paid"
+    if paid and mark.amount:
+        amt, basis = mark.amount, "paid"
+    elif paid:
+        amt, basis = total, "recorded"
+    else:
+        cur = card_bill_status(db, c, today)["current_due"]
+        if cur and cur["due_date"][:7] == key:
+            amt, basis = cur["amount"], {"statement": "statement", "estimated": "estimated"}.get(cur["basis"], "recorded")
+        else:
+            amt, basis = total, "recorded"
+    gap = round(amt - total, 2)
+    if made_of and abs(gap) >= 1:
+        made_of.append({"label": "Not explained by recorded spends" if gap > 0 else "Less than the recorded spends", "amount": gap})
+    return {"payable": r2(amt), "paid": paid, "paid_on": mark.paid_on.isoformat() if paid and mark.paid_on else None,
+            "basis": basis, "parts": made_of}
+
+
+def card_bills(db: Session, key: str | None = None, today: date | None = None, only: int | None = None,
+               payable: bool = False) -> dict:
     """Each card's bill due in a month: spends in its billing cycle by category,
     plus what is already committed to it (card EMIs, premiums and bills charged
     to the card). Works for future months, where only the committed part and
@@ -1110,8 +1291,13 @@ def card_bills(db: Session, key: str | None = None, today: date | None = None) -
     y, mo = (int(x) for x in key.split("-"))
     mstart, mend = month_bounds(key)
     people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    marks = {mk.source_id: mk for mk in db.scalars(select(m.ObligationMark).where(
+        m.ObligationMark.source == "card", m.ObligationMark.status == "paid",
+        m.ObligationMark.due_date >= mstart, m.ObligationMark.due_date <= mend))} if payable else {}
     out = []
     for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False)).order_by(m.CreditCard.name)):
+        if only is not None and c.id != only:
+            continue
         cycle = bool(c.billing_day and c.due_day)
         if cycle:
             start, stmt, due = card_cycle_for_bill(c.billing_day, c.due_day, y, mo)
@@ -1140,12 +1326,17 @@ def card_bills(db: Session, key: str | None = None, today: date | None = None) -
                              "person": people.get(ln.for_person_id) if ln.for_person_id else None})
         scheduled = []
         if cycle:
-            for o in generate(db, days=(stmt - start).days, today=start, lookback=0):
+            for o in generate(db, days=(stmt - start).days, today=start, lookback=0, cards=False, people=False):
                 if o.get("pay_card_id") == c.id and o["status"] != "paid" and start.isoformat() <= o["due_date"] <= stmt.isoformat():
                     scheduled.append({"name": o["description"], "amount": r2(o["amount"]), "date": o["due_date"]})
         emi_total = sum(e["amount"] for e in emis)
         sched_total = sum(s["amount"] for s in scheduled)
         if not (txns or emis or scheduled):
+            if payable:
+                pay = _bill_payable(db, c, key, today, None, marks.get(c.id))
+                if pay["payable"] > 0.005:
+                    out.append({"card_id": c.id, "card": c.name, "statement_date": stmt.isoformat(), "cycle_start": start.isoformat(),
+                                "due_date": due.isoformat() if due else None, "for_people": [], "total": 0.0, **pay})
             continue
         out.append({
             "card_id": c.id, "card": c.name, "by_cycle": cycle,
@@ -1161,6 +1352,8 @@ def card_bills(db: Session, key: str | None = None, today: date | None = None) -
             # Backwards-compatible fields used by older screens.
             "committed_total": r2(emi_total + sched_total),
         })
+        if payable:
+            out[-1].update(_bill_payable(db, c, key, today, out[-1], marks.get(c.id)))
     out.sort(key=lambda r: -r["total"])
     return {"month": key, "cards": out}
 
@@ -1177,7 +1370,7 @@ def _fixed_bill_txn_ids(db: Session, start: date, end: date) -> set[int]:
 
     ids = {x for x in db.scalars(select(m.ObligationMark.transaction_id)) if x}
     ids |= {x for x in db.scalars(select(m.PremiumPayment.transaction_id)) if x}
-    for it in generate(db, days=(end - start).days, today=start, lookback=0, include_paid=True):
+    for it in generate(db, days=(end - start).days, today=start, lookback=0, include_paid=True, cards=False, people=False):
         if it.get("matched_txn_id"):
             ids.add(it["matched_txn_id"])
     return ids
@@ -1422,14 +1615,15 @@ def savings_ideas(db: Session, key: str, today: date) -> dict:
 
 
 def month_overview(db: Session, key: str | None = None, today: date | None = None) -> dict:
-    """The month as one statement the user can follow top to bottom:
+    """The month as one statement the user can follow top to bottom (v29.29):
 
-        money in − fixed bills − personal spending − invested − EMIs
-                 − repaid to people − still to pay − own share of chits
-                 + people repaying EMIs = should be left
+        money in − card bills due this month − bank, UPI and cash spends
+                 − SIPs and savings − bank EMIs − still to pay − chits
+                 − repaid to people + people's shares = should be left
 
-    Every line is an existing figure (``month_plan``, ``monthly_expense``), so
-    it adds up to the "Left this month" of every other page."""
+    ``pay`` holds those lines (``salary_pays``), so the last line equals "left" on
+    every other page. ``spent`` is the other question, "what did I spend": every
+    spend on the day it was made, the same monthly expense as everywhere."""
     today = today or date.today()
     key = _key(key, today)
     start, end = month_bounds(key)
@@ -1453,6 +1647,7 @@ def month_overview(db: Session, key: str | None = None, today: date | None = Non
                         for t in sorted(fixed, key=lambda t: -t.amount)],
         "invested": plan["invested"], "emis": plan["emis"], "repaid_people": plan["repaid_people"],
         "still_due": plan["still_due"], "own_share": plan["own_share"], "friends_cover": plan["friends_cover"],
+        "pay": plan["pay"],
         "left": plan["left"], "left_if_salary": plan["left_if_salary"],
         "due_items": [i for i in plan["items"] if not i["paid"] and not i.get("own_share")],
         "commitments_total": plan["commitments_total"], "commitments_paid": plan["commitments_paid"],

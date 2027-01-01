@@ -217,6 +217,10 @@ class Sip(TimestampMixin, Base):
     paused_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     # JSON list of ISO dates of individual instalments the user skipped.
     skipped_dates: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # v29.29: paid by itself on its date (see autopay.py). ``autopay_since`` is the
+    # first due date Kosh may book, so older ones are never booked backwards.
+    autopay: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    autopay_since: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -264,6 +268,7 @@ class Loan(TimestampMixin, Base):
     # year's interest (plus any part-payment) falls due on the renewal date.
     interest_only: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
     renewal_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    autopay_since: Mapped[date | None] = mapped_column(Date, nullable=True)  # v29.29: for auto_debit EMIs
 
 
 REPAYMENT_MODES = ["auto_debit", "card_emi", "manual", "other"]
@@ -305,6 +310,9 @@ class Person(TimestampMixin, Base):
     relationship_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
     contact: Mapped[str | None] = mapped_column(String(120), nullable=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    # v29.29: set each month's dues off against each other without asking (None =
+    # yes once the user has settled a month with this person before).
+    auto_net: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -388,6 +396,8 @@ class NettingSettlement(TimestampMixin, Base):
     they_owe: Mapped[float] = mapped_column(Float, default=0.0)
     old_balance_offset: Mapped[float] = mapped_column(Float, default=0.0)
     cash: Mapped[float] = mapped_column(Float, default=0.0)  # + I paid them, - they paid me
+    # v29.29: how much of a positive ``cash`` was really handed over (None = all of it).
+    cash_paid: Mapped[float | None] = mapped_column(Float, nullable=True)
     entry_ids: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -480,6 +490,12 @@ class InsurancePolicy(TimestampMixin, Base):
     # The credit card the premium is charged to (e.g. auto-debit via an aggregator).
     pay_card_id: Mapped[int | None] = mapped_column(
         ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True)
+    pay_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
+    # v29.29: paid by itself on its date (see autopay.py). ``autopay_since`` is the
+    # first due date Kosh may book, so older ones are never booked backwards.
+    autopay: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    autopay_since: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -571,6 +587,12 @@ class RecurringObligation(TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     pay_card_id: Mapped[int | None] = mapped_column(
         ForeignKey("credit_cards.id", ondelete="SET NULL"), nullable=True)
+    pay_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
+    # v29.29: paid by itself on its date (see autopay.py). ``autopay_since`` is the
+    # first due date Kosh may book, so older ones are never booked backwards.
+    autopay: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    autopay_since: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class ObligationMark(TimestampMixin, Base):
@@ -596,6 +618,10 @@ class ObligationMark(TimestampMixin, Base):
     premium_payment_id: Mapped[int | None] = mapped_column(
         ForeignKey("premium_payments.id", ondelete="SET NULL"), nullable=True
     )
+    # v29.29: True = booked by autopay on its date. ``confirmed`` = the bank or card
+    # alert for it has arrived too. Status "not_paid" = the user said it failed.
+    auto: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     statement_before: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 

@@ -1,5 +1,4 @@
 "use client";
-import { useReceiveAccount } from "./ReceiveAccount";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/forms";
 import { toast } from "@/components/Toast";
@@ -21,8 +20,8 @@ export const PAYABLE_SOURCES = ["card", "loan", "insurance", "recurring", "repay
 
 /**
  * Mark a scheduled payment paid and record the money it moved, in one step.
- * A credit card bill also lowers the card outstanding, and can mark the EMIs on
- * it and the friends who repay them. Everything is saved together, or nothing is.
+ * A credit card bill also lowers the card outstanding and marks the EMIs on it.
+ * Everything is saved together, or nothing is.
  */
 export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () => void }) {
   const isCard = ob.source === "card";
@@ -32,7 +31,7 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
   const [amount, setAmount] = useState(String(ob.amount ?? ""));
   // A premium or bill set up as charged to a card defaults to that card.
   const canUseCard = ob.source === "insurance" || ob.source === "recurring";
-  const [accountId, setAccountId] = useState<string>(() => (canUseCard && ob.pay_card_id ? `c:${ob.pay_card_id}` : lastAccount()));
+  const [accountId, setAccountId] = useState<string>(() => (canUseCard && ob.pay_card_id ? `c:${ob.pay_card_id}` : ob.pay_account_id ? String(ob.pay_account_id) : lastAccount()));
   const cards = useApi<Row[]>(canUseCard ? "/api/credit-cards" : null);
   const onCard = accountId.startsWith("c:");
   // Default to the last account paid from, else the first bank account, so that
@@ -53,20 +52,10 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
     setLoanInterest(String(Math.min(Math.round((loan.outstanding_principal * (loan.interest_rate ?? 0)) / 12) / 100, loan.emi_amount)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loan?.id]);
-  const [friends, setFriends] = useState<Record<number, boolean>>({});
-  const recvAcct = useReceiveAccount();
-  const [emis, setEmis] = useState<Record<number, boolean>>({});
-  const [interest, setInterest] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const list = items.data ?? [];
-    setFriends(Object.fromEntries(list.filter((i) => i.friend_due_date).map((i) => [i.loan_id, true])));
-    setEmis(Object.fromEntries(list.filter((i) => i.emi_due_date && !i.emi_already_paid).map((i) => [i.loan_id, true])));
-    setInterest(Object.fromEntries(list.map((i) => [i.loan_id, String(i.estimated_interest)])));
-  }, [items.data]);
-
+  const list = items.data ?? [];
   const submit = async () => {
     setError(null);
     const amt = Number(amount);
@@ -95,13 +84,8 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
         paid_on: paidOn,
         amount: amt,
         from_account_id: account,
-        friend_loan_ids: Object.entries(friends).filter(([, on]) => on).map(([id]) => Number(id)),
-        friend_account_id: recvAcct.accountId,
-        emi_payments: Object.entries(emis)
-          .filter(([, on]) => on)
-          .map(([id]) => ({ loan_id: Number(id), interest_component: Number(interest[Number(id)] || 0) })),
       });
-      toast("Card bill marked paid");
+      toast(list.length ? "Card bill and its EMIs marked paid" : "Card bill marked paid");
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -110,7 +94,6 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
     }
   };
 
-  const list = items.data ?? [];
   const liveAccounts = (accounts.data ?? []).filter((a) => !a.archived);
   const effect = isCard
     ? "Lowers the card outstanding"
@@ -178,43 +161,10 @@ export function CardBillDialog({ ob, onClose }: { ob: Obligation; onClose: () =>
         {effect}{onCard ? ", adds it to that card's outstanding (the card bill pays it later, so it is counted once)" : accountId ? ", lowers the balance of the account it was paid from" : ""}, and updates net worth and every page that shows these figures.
       </p>
       {isCard && items.loading && <p className="muted small">Loading EMIs on this card…</p>}
-      {isCard && !items.loading && !list.length && <p className="muted small">No EMIs on this card fall in this bill.</p>}
       {!!list.length && (
-        <>
-          <h4 style={{ margin: "16px 0 0" }}>EMIs on this bill</h4>
-          <div className="bill-list">
-            {list.map((i) => (
-              <div className="bill-item" key={i.loan_id}>
-                <strong>{i.loan_name} · {inr(i.emi_amount)}</strong>
-                {i.emi_due_date && !i.emi_already_paid && (
-                  <>
-                    <label className="check">
-                      <input type="checkbox" checked={!!emis[i.loan_id]} onChange={(e) => setEmis((s) => ({ ...s, [i.loan_id]: e.target.checked }))} />
-                      Mark this EMI paid (lowers the outstanding principal)
-                    </label>
-                    {emis[i.loan_id] && (
-                      <div className="flex wrap small" style={{ gap: 8, alignItems: "center", paddingLeft: 24 }}>
-                        <span className="muted">Interest in this EMI (₹)</span>
-                        <input className="input" type="number" step="0.01" min={0} value={interest[i.loan_id] ?? ""} onChange={(e) => setInterest((s) => ({ ...s, [i.loan_id]: e.target.value }))} aria-label={`Interest in ${i.loan_name} EMI`} />
-                        <span className="muted">{i.interest_rate ? `Estimate at ${i.interest_rate}%. Use the figure on your card statement.` : "From your card statement (0 for no-cost EMI)."}</span>
-                      </div>
-                    )}
-                  </>
-                )}
-                {i.emi_already_paid && <span className="small muted">EMI for this month is already marked paid.</span>}
-                {i.friend_due_date && (
-                  <label className="check">
-                    <input type="checkbox" checked={!!friends[i.loan_id]} onChange={(e) => setFriends((s) => ({ ...s, [i.loan_id]: e.target.checked }))} />
-                    <span>
-                      <strong>{i.person_name}</strong> paid me {inr(i.friend_amount)} (due {fmtDate(i.friend_due_date)}). Untick if they haven&apos;t paid yet.
-                    </span>
-                  </label>
-                )}
-              </div>
-            ))}
-          </div>
-          {Object.values(friends).some(Boolean) && recvAcct.element}
-        </>
+        <p className="small" style={{ margin: "10px 0 0" }}>
+          <b>EMIs inside this bill are marked paid too:</b> {list.map((i) => `${i.loan_name} ${inr(i.emi_amount)}`).join(", ")}. When someone pays you their share, mark it on the People page.
+        </p>
       )}
       {error && <div className="field-error mt-1">{error}</div>}
     </Modal>

@@ -553,6 +553,8 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "frequency", label: "Frequency", type: "select", options: FREQ, default: "monthly" },
           { name: "next_due_date", label: "Next due date", type: "date", required: true },
           { name: "pay_card_id", label: "Charged to credit card", type: "select", lookup: "credit-cards", hint: "If this bill is auto-charged to a card, pick it. Marking it paid then adds it to that card." },
+          { name: "pay_account_id", label: "Or paid from bank", type: "select", lookup: "accounts" },
+          { name: "autopay", label: "Autopay: paid by itself on its date", type: "checkbox", default: false },
           { name: "confirmed", label: "Confirmed schedule", type: "checkbox", default: true },
           { name: "is_estimate", label: "Amount is an estimate", type: "checkbox", default: false },
           { name: "active", label: "Running (untick = stopped)", type: "checkbox", default: true },

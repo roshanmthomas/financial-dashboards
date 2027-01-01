@@ -169,6 +169,11 @@ def main() -> int:
     c.put("/api/settings/tax_profile", json={"gross_salary": 2400000, "tds_paid": 180000, "hra_exemption": 120000}).raise_for_status()
     c.put("/api/settings/planner", json={"current_age": 32, "retire_age": 55, "monthly_epf": 7200, "health_cover_target": 2000000, "gross_annual_salary": 2400000}).raise_for_status()
     post("capital-gains", {"name": "Demo Flexi Cap Fund units", "asset_type": "equity_mf", "buy_date": "2022-05-10", "sell_date": iso(today - timedelta(days=20)), "cost": 150000, "sale_value": 232000})
+    # v29.29 demo: a subscription, and autopay for SIPs, a premium and the subscription.
+    post("recurring-obligations", {"name": "Demoflix", "kind": "subscription", "amount": 649, "frequency": "monthly", "next_due_date": iso(add_months(month_start(today), 1).replace(day=4)), "pay_card_id": c1["id"], "autopay": True})
+    items = [{"source": "sip", "id": s["id"], "account_id": sal["id"], "autopay": True} for s in c.get("/api/sips").json()]
+    items += [{"source": "insurance", "id": p["id"], "card_id": c1["id"], "autopay": True} for p in c.get("/api/insurance-policies").json() if p["name"] == "LIC Endowment"]
+    c.put("/api/autopay", json={"items": items}).raise_for_status()
     print(f"Demo database created at {target}")
     return 0
 

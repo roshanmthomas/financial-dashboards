@@ -1,11 +1,11 @@
-# Page inventory (v29.28)
+# Page inventory (v29.29)
 
 | Section (left) | Tabs (top) | Figures are for |
 | --- | --- | --- |
 | Home | `/` Today, `/?tab=trends` Month by month | today |
 | My Month | `/month` `/expenses` `/money-flow` `/transactions` `/bills` `/budgets` `/close` | the month in the month bar |
 | What I Have | `/accounts` `/investments` `/deposits` `/insurance` `/allocation` `/portfolio-review` | today |
-| What I Owe | `/obligations` `/loans` `/credit-cards` `/people` | today |
+| What I Owe | `/obligations` `/autopay` `/loans` `/credit-cards` `/people` | today |
 | Plan Ahead | `/goals` `/plan` `/forecast` `/tax` `/leaks` | today |
 | Ask Kosh | `/ask` | asked month |
 | More | `/inbox` `/reports` `/data` | reports have their own month picker |

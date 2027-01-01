@@ -2,15 +2,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, CalendarClock, CalendarDays, Check, Clock3, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Moon, Palette, Sun, Plus, Search, Settings, SlidersHorizontal, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
-import { ALL_PAGES, HUBS, groupFor, hubFor, pageFor } from "@/lib/nav";
+import { ALL_PAGES, HUBS, groupFor, hubFor, pageFor, tintOf } from "@/lib/nav";
 import { MonthPicker, monthState, useGlobalMonth } from "@/lib/month";
-import { EMERALD_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
+import { THEME_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
 import { KoshLogo } from "./brand/KoshLogo";
 import { AnimeBackground } from "./anime/Anime";
+import type { SafeToSpend } from "@/lib/money";
 import type { Obligation } from "@/lib/types";
 import { QuickAdd } from "./QuickAdd";
 import { Toaster } from "./Toast";
@@ -44,6 +45,7 @@ function writeLS(key: string, v: string) {
 export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
   const pathname = usePathname();
   const active = hubFor(pathname).key;
+  const page = pageFor(pathname).href;
   // Re-measure on collapse too: the highlight's width changes with the sidebar.
   const [navRef, navBox] = useActiveIndicator<HTMLElement>(`${active}|${collapsed}`);
   return (
@@ -61,24 +63,41 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
           const Icon = h.icon;
           const on = active === h.key;
           return (
-            <Link
-              key={h.key}
-              href={h.items[0].href}
-              /* v29.20: don't download every page up front (slow on mobile data). */
-              prefetch={false}
-              className={`nav-link nav-hub ${on ? "active" : ""}`}
-              aria-current={on ? "true" : undefined}
-              title={collapsed ? h.label : undefined}
-              onClick={onNavigate}
-            >
-              <Icon size={19} aria-hidden />
-              <span className="nav-hub-text">
-                <b>{h.label}</b>
-                <small>{h.hint}</small>
-              </span>
-            </Link>
+            <div key={h.key} className={`nav-hub-box ${on ? "open" : ""}`}>
+              <Link
+                href={h.items[0].href}
+                /* v29.20: don't download every page up front (slow on mobile data). */
+                prefetch={false}
+                className={`nav-link nav-hub ${on ? "active" : ""}`}
+                aria-current={on ? "true" : undefined}
+                title={collapsed ? h.label : undefined}
+                onClick={onNavigate}
+              >
+                <Icon size={19} aria-hidden />
+                <span className="nav-hub-text">
+                  <b>{h.label}</b>
+                  <small>{h.hint}</small>
+                </span>
+              </Link>
+              {/* v29.29: the pages of the open section, in the colours of its tabs. */}
+              {on && h.items.length > 1 && (
+                <ul className="nav-sub">
+                  {h.items.map((it, i) => {
+                    const Sub = it.icon;
+                    return (
+                      <li key={it.href}>
+                        <Link href={it.href} prefetch={false} className={page === it.href ? "on" : ""} aria-current={page === it.href ? "page" : undefined} style={{ "--tint": tintOf(i) } as CSSProperties} onClick={onNavigate}>
+                          <i aria-hidden><Sub size={14} /></i><span>{it.tab}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           );
         })}
+        {!collapsed && <SideGlance onNavigate={onNavigate} />}
       </nav>
       <div className="sidebar-foot">
         <button className="collapse-btn" onClick={onToggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
@@ -87,6 +106,30 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
         </button>
       </div>
     </aside>
+  );
+}
+
+/** v29.29: what is really free, and the next payment, on every page. */
+function SideGlance({ onNavigate }: { onNavigate: () => void }) {
+  const safe = useApi<SafeToSpend>("/api/money/safe-to-spend").data;
+  const next = (useApi<Obligation[]>("/api/obligations/upcoming?days=45").data ?? []).find((o) => o.status !== "paid" && !o.autopay);
+  if (!safe) return null;
+  const wrong = safe.wrong_balances.length > 0;
+  return (
+    <div className="side-glance">
+      <Link href={wrong ? "/accounts" : "/#safe"} prefetch={false} onClick={onNavigate}>
+        <small>Free to spend</small>
+        <b className={`num ${!wrong && safe.safe < 0 ? "low" : ""}`}>{wrong ? "Add bank balance" : inr(safe.safe)}</b>
+        <small>{wrong ? `${safe.wrong_balances[0]} is not right in Kosh` : "after all card bills and dues"}</small>
+      </Link>
+      {next && (
+        <Link href="/obligations" prefetch={false} onClick={onNavigate}>
+          <small>{next.status === "overdue" ? "Late since" : "Next to pay,"} {fmtDate(next.due_date, true)}</small>
+          <b className="num">{inr(next.amount)}</b>
+          <small>{next.description}</small>
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -260,9 +303,9 @@ function Notifications() {
 /** v29.27: one tap between the dark and light Emerald design (phones too). */
 function ModeToggle() {
   const [prefs, update] = usePrefs();
-  const other = EMERALD_PAIR[prefs.theme];
+  const other = THEME_PAIR[prefs.theme];
   if (!other) return null;
-  const toLight = other === "emerald-light";
+  const toLight = other.endsWith("-light");
   return (
     <button className="icon-btn mode-toggle" aria-label={toLight ? "Switch to light" : "Switch to dark"} title={toLight ? "Switch to light" : "Switch to dark"} onClick={() => update({ theme: other })}>
       {toLight ? <Sun size={17} /> : <Moon size={17} />}
@@ -372,11 +415,11 @@ function HubBar() {
   return (
     <>
       <nav className="hub-tabs no-print" aria-label={`${hub.label} pages`} ref={ref}>
-        {hub.items.map((it) => {
+        {hub.items.map((it, i) => {
           const Icon = it.icon;
           return (
-            <Link key={it.href} href={it.href} prefetch={false} className={active === it.href ? "on" : ""} aria-current={active === it.href ? "page" : undefined}>
-              <Icon size={16} aria-hidden /> {it.tab}
+            <Link key={it.href} href={it.href} prefetch={false} className={active === it.href ? "on" : ""} aria-current={active === it.href ? "page" : undefined} style={{ "--tint": tintOf(i) } as CSSProperties}>
+              <i aria-hidden><Icon size={15} /></i> {it.tab}
             </Link>
           );
         })}

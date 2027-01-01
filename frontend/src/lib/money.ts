@@ -44,8 +44,11 @@ export type LeaksData = {
 export type SafeToSpend = {
   today: string; next_salary: string; next_salary_source: string; days_left: number; spendable: number;
   accounts: { id: number; name: string; balance: number }[];
-  dues: { description: string; due_date: string; amount: number; status: string }[];
-  due_total: number; safe: number; per_day: number; expected_from_friends: number; stale_balances: string[];
+  dues: { description: string; due_date: string; amount: number; status: string; group: "card_bill" | "card_later" | "other" }[];
+  due_total: number; safe: number; per_day: number; expected_from_friends: number; stale_balances: string[]; wrong_balances: string[];
+  card_bills: { card: string; due_date: string; amount: number; basis: string }[];
+  card_later: { card: string; due_date: string; amount: number }[];
+  card_bills_total: number; card_later_total: number; other_total: number;
 };
 
 export type Buckets = {

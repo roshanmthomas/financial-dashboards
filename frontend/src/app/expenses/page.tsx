@@ -1,5 +1,6 @@
 "use client";
 import { Explain } from "@/components/Explain";
+import { toPay, type Pay } from "@/components/MonthStatement";
 import { calcBd, leftBd, listBd } from "@/lib/breakdowns";
 import Link from "next/link";
 import { CalendarRange, Gauge, HandCoins, Plus, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
@@ -30,7 +31,7 @@ type Exp = {
 };
 type Plan = {
   month: string; income: number; expected_salary: number | null; spent: number; invested: number; emis: number; repaid_people: number;
-  commitments_total: number; commitments_paid: number; still_due: number; own_share?: number; left: number; left_if_salary: number | null;
+  commitments_total: number; commitments_paid: number; still_due: number; pay: Pay; own_share?: number; left: number; left_if_salary: number | null;
   groups: { group: string; total: number; paid: number; due: number; count: number }[];
   items: { source: string; group: string; description: string; due_date: string; amount: number; paid: boolean; overdue: boolean }[];
 };
@@ -101,7 +102,7 @@ export default function ExpensesPage() {
             <StatTile breakdown={listBd(`Spent in ${name}, by category`, cats.map((c) => ({ label: c.category, amount: c.amount, note: c.previous ? `${prevName}: ${inr(c.previous)}` : undefined })), data.total, data.partial_month ? `Same days last month (${data.compare_label}): ${inr(data.previous_same_period ?? 0)}` : undefined)} icon={Wallet} tone="ochre" label="Spent" value={inr(data.total)} sub={data.partial_month && data.previous_same_period != null ? `${inr(data.previous_same_period)} in ${data.compare_label} · ${inr(data.previous_total)} in all of ${prevName}` : data.previous_total ? `${inr(data.previous_total)} in ${prevName}` : `No spends in ${prevName}`} badge={data.change_pct != null ? <StatusBadge label={`${up ? "▲" : "▼"} ${pct(Math.abs(data.change_pct), 0)}`} tone={up ? "negative" : "positive"} /> : undefined} />
             <StatTile breakdown={calcBd("Average a day", [{ label: "Spent so far", value: data.total, op: "" }, { label: `Days gone (of ${data.days_in_month})`, value: data.days_gone, op: "÷", plain: true }], { label: "A day", value: data.per_day }, { formula: "Spent so far ÷ days gone", noBars: true, foot: data.projected ? `At this pace the month ends near ${inr(data.projected)}.` : undefined })} icon={CalendarRange} tone="slate" label="Average a day" value={inr(data.per_day)} sub={`${data.days_gone} of ${data.days_in_month} days`} meter={{ value: (100 * data.days_gone) / data.days_in_month, label: "Month gone", tone: "slate" }} />
             <StatTile breakdown={calcBd("Share of income", [{ label: "Spent", value: data.total, op: "" }, { label: `Income in ${name}`, value: data.income, op: "÷" }], { label: "Share", value: data.pct_of_income, pct: true }, { formula: "Spent ÷ income × 100", noBars: true, foot: "The 50/30/20 guide keeps needs + wants under 80% of take-home." })} icon={Gauge} tone={data.pct_of_income != null && data.pct_of_income > 70 ? "neg" : "teal"} label="Share of income" value={pct(data.pct_of_income, 0)} sub={data.income ? `of ${inr(data.income)} in` : "No income recorded"} meter={data.pct_of_income != null ? { value: Math.min(100, data.pct_of_income), label: "Share of income", markers: [50] } : undefined} />
-            <StatTile breakdown={leftBd(plan, `Left in ${name}`)} icon={plan && plan.left < 0 ? TrendingDown : TrendingUp} tone={plan && plan.left < 0 ? "neg" : "olive"} label={state === "past" ? "Left over" : "Should be left"} value={plan && state === "past" && !data.count && !data.income ? "—" : inr(plan?.left)} sub={plan ? (plan.still_due ? `after ${inr(plan.still_due)} ${state === "past" ? "not marked paid" : "still to pay"}` : "All commitments paid") : "…"} />
+            <StatTile breakdown={leftBd(plan, `Left in ${name}`)} icon={plan && plan.left < 0 ? TrendingDown : TrendingUp} tone={plan && plan.left < 0 ? "neg" : "olive"} label={state === "past" ? "Left over" : "Should be left"} value={plan && state === "past" && !data.count && !data.income ? "—" : inr(plan?.left)} sub={plan ? (toPay(plan.pay) >= 1 ? `after ${inr(toPay(plan.pay))} ${state === "past" ? "not marked paid" : "still to pay"}` : "All commitments paid") : "…"} />
           </div>
 
           {data.count > 0 && (
@@ -168,7 +169,7 @@ export default function ExpensesPage() {
                   <StackedBarChart rows={data.trend} series={data.trend_series} colorFor={(s) => colorOf(s)} height={280} />
                 </ChartCard>
               </More>
-              {plan && <More title="How what's left is worked out" hint="Income, spends, investments and bills, line by line"><MonthBalance plan={plan} name={name} past={state === "past"} /></More>}
+              {plan && <More title="How what's left is worked out" hint="Money in, card bills due, and what leaves the bank"><MonthBalance plan={plan} name={name} past={state === "past"} /></More>}
             </>
           )}
           {data.count === 0 && (
@@ -201,13 +202,15 @@ function MonthBalance({ plan, name, past }: { plan: Plan; name: string; past: bo
           )}
         </div>
         <div className="safe-math">
-          <div className="flex between"><span>Income recorded</span><b className="num pos">{inr(plan.income)}</b></div>
-          <div className="flex between"><span>Spent</span><b className="num">− {inr(plan.spent)}</b></div>
-          <div className="flex between"><span>SIPs & investments paid</span><b className="num">− {inr(plan.invested)}</b></div>
-          <div className="flex between"><span>EMIs paid</span><b className="num">− {inr(plan.emis)}</b></div>
-          {plan.repaid_people > 0 && <div className="flex between"><span>Repaid to people</span><b className="num">− {inr(plan.repaid_people)}</b></div>}
-          <div className="flex between"><span>{past ? "Not marked as paid" : "Still to pay"}</span><b className="num neg">− {inr(plan.still_due)}</b></div>
+          <div className="flex between"><span>Money in</span><b className="num pos">{inr(plan.income)}</b></div>
+          <div className="flex between"><span>Card bills due this month</span><b className="num">− {inr(plan.pay.cards_total)}</b></div>
+          <div className="flex between"><span>Paid by UPI, bank or cash</span><b className="num">− {inr(plan.pay.bank_spent)}</b></div>
+          <div className="flex between"><span>SIPs and investments paid</span><b className="num">− {inr(plan.pay.invested)}</b></div>
+          <div className="flex between"><span>Loan EMIs paid</span><b className="num">− {inr(plan.pay.emis)}</b></div>
+          {plan.repaid_people > 0 && <div className="flex between"><span>Paid back to people</span><b className="num">− {inr(plan.repaid_people)}</b></div>}
+          <div className="flex between"><span>{past ? "Not marked as paid" : "Still to pay from the bank"}</span><b className="num neg">− {inr(plan.pay.still_due)}</b></div>
           {!!plan.own_share && <div className="flex between"><span>Your share of chits</span><b className="num neg">− {inr(plan.own_share)}</b></div>}
+          {plan.pay.cover > 0 && <div className="flex between"><span>People pay you back</span><b className="num pos">{inr(plan.pay.cover)}</b></div>}
           <div className="flex between total"><span>{past ? "Left over" : "Should be left"}</span><Explain breakdown={leftBd(plan, `Left in ${name}`)}><b className="num">{inr(plan.left)}</b></Explain></div>
         </div>
       </div>

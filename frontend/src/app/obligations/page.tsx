@@ -9,6 +9,7 @@ import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { ChartCard, EmptyState, PageHeader, Segmented, StatusBadge, Tabs, More } from "@/components/ui";
 import { StatTile } from "@/components/visuals";
+import { AutoPaid, KeepReady } from "@/components/Autopay";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, monthKey, shiftMonth, titleCase } from "@/lib/format";
 import type { Obligation, Row } from "@/lib/types";
@@ -66,7 +67,7 @@ export default function ObligationsPage() {
     <>
       <PageHeader
         title="Upcoming bills"
-        description="SIPs, EMIs, premiums, card bills and rent still to pay. Tap Mark paid once one goes out."
+        description="What is still to pay. Anything on autopay is marked by itself on its date."
         actions={<button className="btn primary" onClick={() => ed.create()}><Plus size={15} /> Add a regular bill</button>}
       />
       {(() => {
@@ -168,6 +169,7 @@ export default function ObligationsPage() {
           </ChartCard>
         )}
       </div>
+      <div className="grid free-grid section"><KeepReady /><AutoPaid /></div>
       <More title="Charts" hint="Cash needed by month, and by type">
       <div className="grid g-main section">
         <ChartCard title="Cash Needed by Month" subtitle={`Unpaid obligations in the next ${days} days, by type`}>
@@ -179,7 +181,7 @@ export default function ObligationsPage() {
       </div>
       </More>
       <More title="How payments are matched" hint="Why a bill shows as paid, and how EMIs and card bills work">
-        <p className="small" style={{ margin: 0 }}>A payment you already recorded (by hand, from a statement or from Gmail) counts as paid when its type and amount match, dated in the due month or within a week: it shows as &quot;Matched&quot;. If it was something else, press Not this payment. A SIP date that has passed stays listed until you Mark paid or Skip. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid lets you mark its EMIs and the friends who repay them in one go.</p>
+        <p className="small" style={{ margin: 0 }}>A payment you already recorded (by hand, from a statement or from Gmail) counts as paid when its type and amount match, dated in the due month or within a week: it shows as &quot;Matched&quot;. If it was something else, press Not this payment. A SIP that is not on autopay stays listed after its date until you Mark paid or Skip. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid marks its EMIs too. What people owe you is on the People page only.</p>
       </More>
       {ed.element}
     </>
