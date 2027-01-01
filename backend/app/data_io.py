@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import models as m
-from .crud import build_schemas, to_dict
+from .crud import READ_ONLY, build_schemas, to_dict
 from .database import DB_PATH, backup_dir, engine
 
 SCHEMA_VERSION = 29
@@ -153,7 +153,8 @@ def validate_payload(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
             if unknown:
                 errors.append(f"{name}[{i}] has unknown fields {sorted(unknown)}")
                 continue
-            body = {k: v for k, v in row.items() if k not in ("id", "created_at", "updated_at")}
+            # Set by the app, not typed: checked here rather than by the form schema.
+            body = {k: v for k, v in row.items() if k not in READ_ONLY}
             try:
                 parsed = create_schema(**body).model_dump(exclude_none=True)
             except ValidationError as exc:
@@ -164,6 +165,17 @@ def validate_payload(payload: dict) -> tuple[dict[str, list[dict]], list[str]]:
                     errors.append(f"{name}[{i}] is missing an integer id")
                     continue
                 parsed["id"] = row["id"]
+            if row.get("ledger_json"):  # what this row moved, so it can still be undone exactly
+                try:
+                    eff = json.loads(row["ledger_json"])
+                    ok = isinstance(eff, dict) and all(
+                        k[:2] in ("a:", "c:") and k[2:].isdigit() and isinstance(v, (int, float)) for k, v in eff.items())
+                except (TypeError, ValueError):
+                    ok = False
+                if not ok:
+                    errors.append(f"{name}[{i}] has an unreadable balance record (ledger_json)")
+                    continue
+                parsed["ledger_json"] = row["ledger_json"]
             for ts in ("created_at", "updated_at"):
                 if ts in cols and row.get(ts):
                     try:

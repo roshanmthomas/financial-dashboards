@@ -418,6 +418,7 @@ export const RESOURCES: Record<string, Resource> = {
           { name: "group_id", label: "Bank (shared limit)", type: "select", lookup: "card-groups", required: true },
           { name: "name", label: "Card name", type: "text", required: true },
           { name: "last4", label: "Last 4 digits", type: "text" },
+          { name: "also_last4", label: "Other numbers of this card (last 4, comma separated)", type: "text" },
           { name: "network", label: "Network", type: "select", options: o("visa", "mastercard", "rupay", "amex", "diners") },
           { name: "billing_day", label: "Statement day", type: "day" },
           { name: "due_day", label: "Payment due day", type: "day" },

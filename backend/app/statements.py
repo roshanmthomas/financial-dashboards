@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -158,6 +158,7 @@ def parse(text: str) -> tuple[list[dict], list[str]]:
 def import_statement(db: Session, text: str, card_id: int | None, account_id: int | None, dry_run: bool) -> dict:
     rows, warnings = parse(text)
     added, skipped = [], []
+    used: set[int] = set()
     for r in rows:
         spend = r["amount"] > 0
         amt = round(abs(r["amount"]), 2)
@@ -165,10 +166,18 @@ def import_statement(db: Session, text: str, card_id: int | None, account_id: in
         if CARD_PAYMENT_RE.search(desc):
             skipped.append({**_out(r), "reason": "Card bill payment: record it with Pay bill so it stays a transfer"})
             continue
-        dup = db.scalar(select(m.Transaction).where(
-            m.Transaction.txn_date == r["date"], m.Transaction.amount == amt,
-            (m.Transaction.card_id == card_id) if card_id else (m.Transaction.account_id == account_id)))
+        # v29.26: an email or a typed row can be a day or two off the statement's posting
+        # date; each recorded row accounts for one statement line.
+        side = (m.Transaction.card_id == card_id) if card_id else (
+            (m.Transaction.account_id == account_id) | (m.Transaction.to_account_id == account_id))
+        near = [t for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.txn_date >= r["date"] - timedelta(days=2), m.Transaction.txn_date <= r["date"] + timedelta(days=2),
+            m.Transaction.amount == amt, m.Transaction.status != "reversed", side))
+            if t.id not in used and (t.source != "statement-import" or t.txn_date == r["date"])
+            and _leaves(t, card_id, account_id) == spend]
+        dup = min(near, key=lambda t: (abs((t.txn_date - r["date"]).days), t.id), default=None)
         if dup is not None:
+            used.add(dup.id)
             skipped.append({**_out(r), "reason": "Already in Kosh"})
             continue
         cat, typ = categorise(db, desc, "expense" if spend else "income")
@@ -191,6 +200,15 @@ def import_statement(db: Session, text: str, card_id: int | None, account_id: in
     return {"dry_run": dry_run, "found": len(rows), "added": len(added), "skipped": len(skipped),
             "uncategorised": sum(1 for a in added if not a["category"]), "rows": added[:300],
             "skipped_rows": skipped[:100], "warnings": warnings}
+
+
+def _leaves(t: m.Transaction, card_id: int | None, account_id: int | None) -> bool:
+    """Is this row money out of the account (or a charge on the card)?"""
+    if t.txn_type == "income":
+        return False
+    if t.txn_type == "transfer":
+        return bool(account_id and t.account_id == account_id)
+    return True
 
 
 def _out(r: dict) -> dict:

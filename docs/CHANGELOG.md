@@ -1,5 +1,27 @@
 # Changelog
 
+## 29.26.0 · 2027-01-01 · Links between tabs, and duplicates
+
+- **Data → Links & duplicates**: finds payments, people, cards, accounts and policies recorded twice, commitments counted in two tabs, and missing or broken links. Every fix is previewed with the totals it moves, backed up first, and applied all or nothing.
+- **Email import no longer books a payment twice** when it was already marked paid without naming the bank; the email fills in the bank instead.
+- **Statement import** recognises a row already in Kosh up to 2 days off the posting date, and no longer skips a second equal spend on the same day.
+- **Cards can hold their other numbers** ("Other numbers of this card"), so alerts for a second number reach the same card.
+- Deleting a SIP, loan, policy, bill, card, RD, plan or person also removes its paid ticks, so a new record can't inherit them.
+- `docs/DATA_RELATIONSHIPS.md` lists every link. One new empty column (`credit_cards.also_last4`) is added at start-up after the usual backup.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
+Checks added from a month of real use:
+- **Last month's bill paid again.** A card bill ticked paid without an amount used to leave its statement figure on the card, so the next month offered the same amount. Ticking a bill now settles its statement, and the check moves a payment already recorded this way to the bill it belongs to.
+- **Loan balance one EMI too low.** Found by comparing the outstanding with the EMIs left.
+- **Old debts that moved a bank.** Entering what someone already owed could take that amount out of a bank that day. The debt stays; the bank movement goes.
+- **An EMI both netted and received in a bank**, and **RDs paid through someone** that are also a monthly commitment.
+- Fewer false alarms: relatives with similar names, commitments that have ended, and categories Kosh writes itself.
+
+Also fixed:
+- A JSON export that contained payments could not be imported again. It now restores fully, including what each payment moved.
+- Typing a new bank or card balance now dates it today even when the form sends the old date back.
+
 ## 29.25.0 · 2026-12-14 · Retirement, life goals and a month picker on Overview
 
 - **Plan page rebuilt as a planner** (`/api/planner`, `backend/app/planner.py`): retirement corpus needed vs projected (age, retire age, life expectancy, expense, inflation, returns, SIP step-up, EPF are all planning inputs), a corpus-by-age chart, and the extra SIP needed.
