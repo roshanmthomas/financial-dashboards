@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeftRight, BarChart3, CalendarCheck, CalendarClock, CalendarDays, CreditCard, Database, Droplets, Flag, GitFork, HandCoins,
   Landmark, LayoutDashboard, LineChart, ListChecks, MailCheck, MoreHorizontal, PieChart, PiggyBank, Receipt, ReceiptIndianRupee,
-  ScrollText, ShieldCheck, Sparkles, Target, TrendingUp, Users, Wallet,
+  Repeat, ScrollText, ShieldCheck, Sparkles, Target, TrendingUp, Users, Wallet,
 } from "lucide-react";
 
 export type NavItem = { href: string; label: string; tab: string; icon: LucideIcon; description: string };
@@ -46,9 +46,10 @@ export const HUBS: Hub[] = [
     key: "owe", label: "What I Owe", hint: "Upcoming bills, loans, cards", icon: HandCoins, scope: "today",
     items: [
       { href: "/obligations", label: "Upcoming Obligations", tab: "Upcoming bills", icon: CalendarClock, description: "SIPs, EMIs, premiums and card payments still to pay" },
+      { href: "/autopay", label: "Autopay & Subscriptions", tab: "Autopay", icon: Repeat, description: "What is paid by itself, from which card or bank, and card dates" },
       { href: "/loans", label: "Loans & EMIs", tab: "Loans & EMIs", icon: Landmark, description: "Outstanding principal and repayment progress" },
       { href: "/credit-cards", label: "Credit Cards", tab: "Credit cards", icon: CreditCard, description: "Shared limits, balances and utilisation" },
-      { href: "/people", label: "People & Settlements", tab: "People", icon: Users, description: "Who owes you and whom you owe" },
+      { href: "/people", label: "People & Settlements", tab: "People", icon: Users, description: "Who owes you, whom you owe, and marking money as received or paid" },
     ],
   },
   {
@@ -74,6 +75,10 @@ export const HUBS: Hub[] = [
     ],
   },
 ];
+
+/** v29.29: each page of a section has its own colour, the same on its tab and in the sidebar. */
+const TINTS = ["var(--c1)", "var(--c3)", "var(--c2)", "var(--c7)", "var(--c5)", "var(--c6)", "var(--c8)"];
+export const tintOf = (index: number) => TINTS[index % TINTS.length];
 
 export const ALL_PAGES: NavItem[] = HUBS.flatMap((h) => h.items);
 

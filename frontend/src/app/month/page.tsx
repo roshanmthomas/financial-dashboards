@@ -54,8 +54,8 @@ function PersonalSpending({ d }: { d: MonthData }) {
   const showUsual = cats.some((c) => c.usual != null);
   return (
     <ChartCard
-      title="Personal spending"
-      subtitle={showUsual ? `The line marks your usual (average of ${d.usual_months} earlier month${d.usual_months === 1 ? "" : "s"})` : "By category, largest first"}
+      title={`What you spent in ${fmtMonth(d.month, true).split(" ")[0]}`}
+      subtitle={`Personal spends on the day you made them. What you swipe now comes in a later card bill.${showUsual ? ` The line marks your usual (average of ${d.usual_months} earlier month${d.usual_months === 1 ? "" : "s"}).` : ""}`}
       action={<b className="num">{inr(d.personal)}</b>}
     >
       {cats.length === 0 ? <EmptyState compact title="No personal spending yet" /> : (

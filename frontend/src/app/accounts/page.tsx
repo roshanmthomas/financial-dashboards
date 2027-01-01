@@ -10,6 +10,7 @@ import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
 import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge, More } from "@/components/ui";
+import { SafeToSpendCard } from "@/components/SafeToSpend";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, parseISO, pct, sentence, todayISO } from "@/lib/format";
 
@@ -104,6 +105,7 @@ export default function AccountsPage() {
           hs.length > 0 && { label: "Snapshots", value: String(hs.length) },
         ]}
       />
+      <div style={{ marginBottom: 20 }}><SafeToSpendCard /></div>
       <div className="grid g-3">
         <ChartCard title="Assets" subtitle="Verified balances and holdings">
           <SegmentBar legend={false} height={10} parts={assetParts.map((a, i) => ({ label: a.label, value: a.value, color: i < SERIES.length ? SERIES[i] : "var(--c9)" }))} />

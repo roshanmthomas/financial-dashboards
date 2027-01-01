@@ -21,6 +21,7 @@ type Suggestion = {
   card_id?: number | null;
   to_account_id?: number | null;
   person_kind?: string;
+  person_id?: number;
   options?: { source: string; source_id: number; due_date: string; description: string; amount: number }[];
 };
 type Item = {
@@ -259,7 +260,7 @@ function BookDialog({ it, onClose }: { it: Item; onClose: () => void }) {
   const [toAccountId, setToAccountId] = useState<string>(String(sg.to_account_id ?? ""));
   const [category, setCategory] = useState<string>(sg.category ?? "");
   const [remember, setRemember] = useState(true);
-  const [personId, setPersonId] = useState<string>("");
+  const [personId, setPersonId] = useState<string>(sg.person_id ? String(sg.person_id) : "");
   const [newPerson, setNewPerson] = useState<string>(it.counterparty ?? "");
   const [personKind, setPersonKind] = useState<string>(sg.person_kind ?? (it.direction === "in" ? "settlement_received" : "lent"));
   const [option, setOption] = useState<number>(0);

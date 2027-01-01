@@ -33,6 +33,10 @@ engine = create_engine(
     f"sqlite:///{DB_PATH}",
     connect_args={"check_same_thread": False},
     future=True,
+    # v29.29: one connection for each request the server can run at once (40 worker
+    # threads) plus the background jobs, so a page that asks for many figures never waits for one.
+    pool_size=20,
+    max_overflow=30,
 )
 
 

@@ -102,6 +102,7 @@ export function cashLeftBd(m?: CashflowMonth | null): Breakdown | null {
 export type PlanLike = {
   income: number; spent: number; invested: number; emis: number; repaid_people: number; still_due: number;
   own_share?: number; friends_cover?: number; left: number; expected_salary?: number | null;
+  pay: { cards_total: number; cards_unpaid: number; bank_spent: number; invested: number; emis: number; still_due: number; cover: number };
 };
 
 /** "Left this month" (money.month_plan). */
@@ -109,16 +110,17 @@ export function leftBd(plan?: PlanLike | null, title = "Left this month"): Break
   if (!plan) return null;
   return {
     title,
-    formula: "Income − spends − what's paid − what's still due",
+    formula: "Money in − card bills due this month − what leaves the bank",
     lines: lines([
-      { label: "Income recorded", value: plan.income, op: "+" },
-      { label: "Spent", value: plan.spent, op: "−" },
-      { label: "SIPs & investments paid", value: plan.invested, op: "−" },
-      { label: "EMIs paid", value: plan.emis, op: "−" },
-      { label: "Repaid to people", value: plan.repaid_people, op: "−" },
-      { label: "Commitments still due", value: plan.still_due, op: "−", tone: "neg" },
+      { label: "Money in", value: plan.income, op: "+" },
+      { label: "Card bills due this month", value: plan.pay.cards_total, op: "−", note: "last month's swipes" },
+      { label: "Paid by UPI, bank or cash", value: plan.pay.bank_spent, op: "−" },
+      { label: "SIPs and investments paid", value: plan.pay.invested, op: "−" },
+      { label: "Loan EMIs paid", value: plan.pay.emis, op: "−" },
+      { label: "Paid back to people", value: plan.repaid_people, op: "−" },
+      { label: "Still to pay from the bank", value: plan.pay.still_due, op: "−", tone: "neg" },
       { label: "Your share of chits", value: plan.own_share ?? 0, op: "−" },
-      { label: "People repaying EMIs", value: plan.friends_cover ?? 0, op: "+", tone: "pos" },
+      { label: "People pay you back", value: plan.pay.cover, op: "+", tone: "pos" },
     ], 10),
     total: { label: title, value: plan.left },
     foot: plan.expected_salary ? `Salary not recorded yet; usual ${fmtInr(plan.expected_salary)} is not counted.` : undefined,

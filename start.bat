@@ -57,7 +57,7 @@ if "%HOST%"=="0.0.0.0" if not defined MYFINANCE_PASSWORD (
   goto :error
 )
 echo [%date% %time%] Kosh starting on %HOST%:8000
-uvicorn app.main:app --host %HOST% --port 8000
+uvicorn app.main:app --host %HOST% --port 8000 --timeout-keep-alive 75
 goto :eof
 
 :error

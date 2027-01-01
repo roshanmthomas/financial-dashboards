@@ -180,6 +180,17 @@ def import_statement(db: Session, text: str, card_id: int | None, account_id: in
             used.add(dup.id)
             skipped.append({**_out(r), "reason": "Already in Kosh"})
             continue
+        if spend:
+            from . import autopay
+
+            kw = {"card_id": card_id, "account_id": account_id, "text": desc}
+            hit = autopay.find(db, r["date"], amt, **kw)
+            if hit is not None and hit[0].id not in used:
+                used.add(hit[0].id)
+                if not dry_run:
+                    autopay.join(db, r["date"], amt, **kw)
+                skipped.append({**_out(r), "reason": f"Already in Kosh: autopay of {hit[0].description}"})
+                continue
         cat, typ = categorise(db, desc, "expense" if spend else "income")
         txn_type = "expense" if spend else "income"
         if not spend and card_id and not cat:

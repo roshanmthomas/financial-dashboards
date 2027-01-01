@@ -120,6 +120,11 @@ export type Obligation = {
   estimated: boolean;
   note: string | null;
   pay_card_id?: number | null;
+  pay_account_id?: number | null;
+  pay_from?: string | null;
+  autopay?: boolean;
+  auto_paid?: boolean;
+  failed?: boolean;
   status: "paid" | "overdue" | "due_today" | "due_soon" | "upcoming";
   days_remaining: number;
   paid_on?: string | null;

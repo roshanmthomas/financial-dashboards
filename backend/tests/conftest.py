@@ -10,6 +10,7 @@ os.environ["MYFINANCE_BACKUP_DIR"] = str(_TMP / "backups")
 os.environ["MYFINANCE_DISABLE_AUTO_BACKUP"] = "1"
 os.environ["KOSH_MAIL_SYNC"] = "off"
 os.environ["KOSH_PUSH"] = "off"
+os.environ["KOSH_AUTOPAY"] = "off"
 os.environ["KOSH_PUSH_KEYS"] = str(_TMP / "push-keys.json")
 os.environ.pop("MYFINANCE_PASSWORD", None)
 

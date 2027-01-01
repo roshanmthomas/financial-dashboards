@@ -41,12 +41,14 @@ Written from `backend/app/relations.py` (v29.26). Kosh shows the same map, with 
 | Post Office RDs (`recurring_deposits`) | `paid_via_person_id` | People & Settlements (`people`) | The person who deposits it for you |
 | Credit Cards (`credit_cards`) | `group_id` | Credit Cards (`card_groups`) | The bank whose single credit limit this card shares |
 | Insurance (`insurance_policies`) | `pay_card_id` | Credit Cards (`credit_cards`) | The card the premium is charged to |
+| Insurance (`insurance_policies`) | `pay_account_id` | Accounts (`accounts`) | The bank the premium is paid from |
 | Insurance (`premium_payments`) | `policy_id` | Insurance (`insurance_policies`) | The policy this premium paid |
 | Insurance (`premium_payments`) | `account_id` | Accounts & Net Worth (`accounts`) | The bank account the premium was paid from |
 | Insurance (`premium_payments`) | `card_id` | Credit Cards (`credit_cards`) | The card the premium was charged to |
 | Insurance (`premium_payments`) | `transaction_id` | Transactions & Cash Flow (`transactions`) | The expense recorded for this premium |
 | Goals & Budgets (`goals`) | `linked_account_id` | Accounts & Net Worth (`accounts`) | The account holding this goal's savings |
 | Upcoming Obligations (`recurring_obligations`) | `pay_card_id` | Credit Cards (`credit_cards`) | The card this bill is charged to |
+| Upcoming Obligations (`recurring_obligations`) | `pay_account_id` | Accounts (`accounts`) | The bank this bill is paid from |
 | Upcoming Obligations (`obligation_marks`) | `transaction_id` | Transactions & Cash Flow (`transactions`) | The payment that settled this due date |
 | Upcoming Obligations (`obligation_marks`) | `person_entry_id` | People & Settlements (`person_entries`) | The repayment that settled this due date |
 | Upcoming Obligations (`obligation_marks`) | `premium_payment_id` | Insurance (`premium_payments`) | The premium that settled this due date |

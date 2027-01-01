@@ -15,7 +15,7 @@ import { toast } from "@/components/Toast";
 import { api, invalidate, useApi } from "@/lib/api";
 
 type Device = { id: number; device_name: string | null; service: string; created_at: string | null; last_sent_at: string | null; last_error: string | null; endpoint_tail: string };
-type PushSettings = { bills: boolean; other_bills: boolean; big_spend: boolean; budget: boolean; sip: boolean; friends: boolean; days_before: number; big_spend_min: number; budget_pct: number };
+type PushSettings = { bills: boolean; other_bills: boolean; big_spend: boolean; budget: boolean; sip: boolean; friends: boolean; balance: boolean; days_before: number; big_spend_min: number; budget_pct: number };
 type Status = {
   available: boolean;
   public_key: string | null;
@@ -67,6 +67,7 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 
 const ALERTS: { key: keyof PushSettings; label: string; note: (s: PushSettings) => string }[] = [
   { key: "bills", label: "Card bills and loan EMIs", note: (s) => `${s.days_before} days before and on the due day, until marked paid` },
+  { key: "balance", label: "Keep money in the bank", note: (s) => `How much to keep and where, ${s.days_before} days before SIPs and EMIs go out, and the day before if you are short` },
   { key: "friends", label: "Friends' repayments", note: (s) => `When a friend's EMI share is due in ${s.days_before} days, and if it's a day late` },
   { key: "big_spend", label: "Big spends from bank emails", note: (s) => `Any imported spend of ₹${s.big_spend_min.toLocaleString("en-IN")} or more (after the 8 AM, 1 PM and 8 PM email checks)` },
   { key: "budget", label: "Budgets running out", note: (s) => `When a budget reaches ${s.budget_pct}% and again at 100%` },

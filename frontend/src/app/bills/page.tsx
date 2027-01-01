@@ -22,7 +22,7 @@ export default function BillsPage() {
   return (
     <>
       <PageHeader title="Bills" description="What has to be paid in the month: SIPs, EMIs, premiums, card bills and money between you and people." />
-      <Tabs tabs={[{ value: "bills", label: "Bills, EMIs & SIPs" }, { value: "cards", label: "Card bills" }, { value: "people", label: "Settle with people" }]} value={tab} onChange={setTab} />
+      <Tabs tabs={[{ value: "bills", label: "Bills, EMIs & SIPs" }, { value: "cards", label: "Card bills" }, { value: "people", label: "With people" }]} value={tab} onChange={setTab} />
       {tab === "bills" && <MonthBills month={month} />}
       {tab === "cards" && <CardSpend />}
       {tab === "people" && <NettingPanel />}

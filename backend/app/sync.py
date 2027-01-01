@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import ledger
 from . import models as m
-from .analytics import FREQ_MONTHS, add_months
+from .analytics import FREQ_MONTHS, add_months, clamp_day
 
 
 def require(cond, msg: str):
@@ -103,6 +103,8 @@ def account_before_update(db: Session, a: m.Account, data: dict) -> None:
 
 
 def card_before_update(db: Session, c: m.CreditCard, data: dict) -> None:
+    if data.get("due_day") and c.due_day and data["due_day"] != c.due_day:
+        move_card_due_day(db, c, data["due_day"])
     if "outstanding" in data and data["outstanding"] != c.outstanding and data.get(
             "outstanding_as_of", c.outstanding_as_of) == c.outstanding_as_of:
         data["outstanding_as_of"] = date.today()
@@ -222,14 +224,22 @@ def mark_paid(db: Session, source: str, source_id: int, due: date, paid_on: date
     if source == "card":
         card = db.get(m.CreditCard, source_id)
         require(card is not None, "Card not found")
-        return pay_card_bill(db, card, due, paid_on, amount, account_id)
+        mk = pay_card_bill(db, card, due, paid_on, amount, account_id)
+        pay_bill_emis(db, card, due, paid_on)
+        return mk
     if source == "netting":
         from . import netting
 
         person = db.get(m.Person, source_id)
         require(person is not None, "Person not found")
+        key = f"{due.year:04d}-{due.month:02d}"
+        done = db.scalar(select(m.NettingSettlement).where(
+            m.NettingSettlement.person_id == person.id, m.NettingSettlement.month == key))
         try:
-            netting.settle(db, person, f"{due.year:04d}-{due.month:02d}", paid_on)
+            if done is not None and done.cash_paid is not None and done.cash_paid < done.cash:
+                netting.pay_rest(db, person, amount or round(done.cash - done.cash_paid, 2), paid_on, account_id)
+            else:
+                netting.settle(db, person, key, paid_on, account_id)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         mk = _mark(db, source, source_id, due)
@@ -301,10 +311,23 @@ def mark_unpaid(db: Session, source: str, source_id: int, due: date) -> None:
             db.delete(e)
     if source == "card":
         card = db.get(m.CreditCard, source_id)
+        if card is not None:
+            unpay_bill_emis(db, card, due)
         if card is not None and mk.statement_before is not None and card.statement_due in (None, 0):
             card.statement_due = mk.statement_before
     if db.get(m.ObligationMark, mk.id) is not None:
         db.delete(mk)
+    db.flush()
+    keep_failed(db, source, source_id, due)
+
+
+def keep_failed(db: Session, source: str, source_id: int, due: date) -> None:
+    """An autopay item the user undid must not be booked again by itself."""
+    row = {"sip": m.Sip, "insurance": m.InsurancePolicy, "recurring": m.RecurringObligation, "loan": m.Loan}.get(source)
+    o = db.get(row, source_id) if row else None
+    if o is None or not (o.repayment_mode == "auto_debit" if source == "loan" else o.autopay):
+        return
+    _mark(db, source, source_id, due).status = "not_paid"
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +357,64 @@ def pay_card_bill(db: Session, card: m.CreditCard, due: date, paid_on: date, amo
 
 
 # ---------------------------------------------------------------------------
+# v29.29: EMIs on a card are paid by paying that card's bill
+# ---------------------------------------------------------------------------
+BILL_EMI_NOTE = "Paid with card bill"
+
+
+def pay_bill_emis(db: Session, card: m.CreditCard, due: date, paid_on: date, interest: dict[int, float] | None = None,
+                  only: set[int] | None = None) -> list[m.LoanPayment]:
+    """Mark the EMIs on this bill paid: the loans go down, no second payment is recorded."""
+    from . import main
+
+    out = []
+    for it in main._bill_items(db, card, due):
+        if not it["emi_due_date"] or it["emi_already_paid"] or (only is not None and it["loan_id"] not in only):
+            continue
+        ln = db.get(m.Loan, it["loan_id"])
+        amt = float(it["emi_amount"] or 0)
+        i = (interest or {}).get(ln.id, it["estimated_interest"] or 0.0)
+        principal = round(min(amt - i, ln.outstanding_principal or 0), 2)
+        if amt > 0 and principal >= 0:
+            out.append(main._pay_loan(db, ln, paid_on, amt, principal, round(amt - principal, 2),
+                                      date.fromisoformat(it["emi_due_date"]), True, None, BILL_EMI_NOTE))
+    db.flush()
+    return out
+
+
+def unpay_bill_emis(db: Session, card: m.CreditCard, due: date) -> None:
+    for ln in db.scalars(select(m.Loan).where(m.Loan.card_id == card.id)):
+        for p in db.scalars(select(m.LoanPayment).where(
+                m.LoanPayment.loan_id == ln.id, m.LoanPayment.status == "paid", m.LoanPayment.notes == BILL_EMI_NOTE)):
+            if p.due_date and (p.due_date.year, p.due_date.month) == (due.year, due.month):
+                ln.outstanding_principal = round((ln.outstanding_principal or 0) + p.principal_component, 2)
+                p.status, p.reversed_at = "reversed", m.utcnow()
+                if p.transaction_id:
+                    ledger.reverse(db, db.get(m.Transaction, p.transaction_id))
+
+
+def move_card_due_day(db: Session, c: m.CreditCard, day: int) -> None:
+    """The due day was corrected: what was already ticked for a month stays ticked.
+
+    Bill ticks, EMI payments and people's repayments are kept by due date, so they
+    move to the new day of the same month."""
+    def shift(d: date) -> date:
+        return clamp_day(d.year, d.month, day)
+
+    for mk in list(db.scalars(select(m.ObligationMark).where(
+            m.ObligationMark.source == "card", m.ObligationMark.source_id == c.id))):
+        new = shift(mk.due_date)
+        if new != mk.due_date and db.scalar(select(m.ObligationMark.id).where(
+                m.ObligationMark.source == "card", m.ObligationMark.source_id == c.id, m.ObligationMark.due_date == new)) is None:
+            mk.due_date = new
+            db.flush()
+    for ln in db.scalars(select(m.Loan).where(m.Loan.card_id == c.id, m.Loan.repayment_mode == "card_emi")):
+        for model in (m.LoanPayment, m.PersonEntry):
+            for r in db.scalars(select(model).where(model.loan_id == ln.id, model.due_date.is_not(None))):
+                r.due_date = shift(r.due_date)
+
+
+# ---------------------------------------------------------------------------
 # v29.9: people entries that name a bank account move its balance
 # ---------------------------------------------------------------------------
 _OUT_KINDS = {"lent": "Money lent", "settlement_paid": "Repaid to person"}
@@ -359,9 +440,15 @@ def unlink_person_entry(db: Session, e: m.PersonEntry) -> None:
     if not e.transaction_id:
         return
     t = db.get(m.Transaction, e.transaction_id)
+    others = db.scalar(select(m.PersonEntry.id).where(
+        m.PersonEntry.transaction_id == e.transaction_id, m.PersonEntry.id != e.id).limit(1))
     if t is not None:
         ledger.unapply(db, t)
-        db.delete(t)
+        if others is not None:  # one bank payment that settled several things: only this part goes
+            t.amount = round(t.amount - e.amount, 2)
+            ledger.apply(db, t)
+        else:
+            db.delete(t)
     e.transaction_id = None
 
 

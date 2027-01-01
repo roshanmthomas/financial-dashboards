@@ -4,7 +4,7 @@ import { CalendarClock, Check, Receipt, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { CardBillDialog, PAYABLE_SOURCES } from "./CardBillDialog";
 import { mutate, useApi } from "@/lib/api";
-import { fmtDate, inr, pct, sentence } from "@/lib/format";
+import { fmtDate, inr, pct, sentence, todayISO } from "@/lib/format";
 import type { LoanRow, Obligation, Row } from "@/lib/types";
 import { DataTable, type Column } from "./DataTable";
 import { toast } from "./Toast";
@@ -41,7 +41,22 @@ export async function toggleObligationPaid(o: Obligation) {
   toast(o.matched ? "Not matched: this payment is still due" : o.status === "paid" ? "Marked as unpaid" : "Marked as paid");
 }
 
-const undoLabel = (o: Obligation) => (o.matched ? "Not this payment" : "Undo");
+const undoLabel = (o: Obligation) => (o.matched ? "Not this payment" : o.auto_paid ? "Not paid" : "Undo");
+
+/** v29.29: the paying bank or card is known, so one tap is enough. */
+const oneTap = (o: Obligation) => o.status !== "paid" && !o.estimated && !!o.pay_from && ["sip", "recurring", "insurance"].includes(o.source);
+
+async function payFromUsual(o: Obligation) {
+  const late = o.days_remaining < 0;
+  await mutate("/api/obligations/mark", "POST", {
+    source: o.source, source_id: o.source_id, due_date: o.due_date, status: "paid", paid_on: late ? o.due_date : todayISO(), amount: o.amount,
+    ...(o.pay_card_id ? { card_id: o.pay_card_id } : { account_id: o.pay_account_id }),
+  });
+  toast(`Marked paid from ${o.pay_from}`);
+}
+
+/** Who pays it, in a few words. */
+const howPaid = (o: Obligation) => (o.auto_paid ? `Auto paid${o.pay_from ? ` from ${o.pay_from}` : ""}` : o.failed ? "Autopay did not go through" : o.autopay && o.status !== "paid" ? `Autopay${o.pay_from ? ` from ${o.pay_from}` : ""}` : o.pay_from ? `From ${o.pay_from}` : null);
 
 /** Skip one SIP instalment: it is then neither invested nor still due this month. */
 export async function skipSipInstalment(o: Obligation) {
@@ -106,7 +121,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       render: (o) => (
         <div>
           <div className="cell-main">{o.description}</div>
-          {o.note && <div className="cell-sub">{o.note}</div>}
+          {(howPaid(o) || o.note) && <div className="cell-sub">{[howPaid(o), o.note].filter(Boolean).join(". ")}</div>}
         </div>
       ),
     },
@@ -118,7 +133,7 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
       header: "Status",
       render: (o) => (
         <div className="flex wrap" style={{ gap: 4 }}>
-          <StatusBadge status={o.status} />
+          {o.auto_paid ? <StatusBadge label="Auto paid" tone="positive" /> : o.autopay && o.status !== "paid" && !o.failed ? <StatusBadge label="Autopay" tone="info" /> : <StatusBadge status={o.status} />}
           {o.matched && <StatusBadge label="Matched" tone="positive" />}
           {o.estimated && <StatusBadge label="Estimated" tone="warning" />}
           {!o.confirmed && <StatusBadge label="Unconfirmed" tone="" />}
@@ -134,8 +149,9 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
           {o.source === "sip" && o.status !== "paid" && (
             <button className="btn sm tone-skip" title="I didn't invest this month" onClick={() => skipSipInstalment(o).catch((e) => toast(e.message, "error"))}>Skip</button>
           )}
+          {oneTap(o) && !(o.autopay && !o.failed) && <button className="btn sm teal" onClick={() => payFromUsual(o).catch((e) => toast(e.message, "error"))}><Check size={13} /> Paid from {o.pay_from}</button>}
           <button className="btn sm" onClick={() => markPaid(o)}>
-            {o.status === "paid" ? <><Undo2 size={13} /> {undoLabel(o)}</> : <><Check size={13} /> Mark paid</>}
+            {oneTap(o) && !(o.autopay && !o.failed) ? "Other" : o.status === "paid" ? <><Undo2 size={13} /> {undoLabel(o)}</> : <><Check size={13} /> Mark paid</>}
           </button>
         </div>
       ),
@@ -158,13 +174,13 @@ export function ObligationTable({ items, loading }: { items?: Obligation[]; load
           <div className="txn-main">
             <div className="cell-main txn-title">{o.description}</div>
             <div className="cell-sub">
-              {o.kind} · <span className={o.status === "overdue" ? "neg" : ""}>{daysLabel(o)}</span>
+              {howPaid(o) ?? o.kind} · <span className={o.status === "overdue" ? "neg" : ""}>{daysLabel(o)}</span>
               {o.estimated ? " · estimated" : ""}
             </div>
           </div>
           <div className="txn-amt" style={{ textAlign: "right" }}>
             <div className="num" style={{ fontWeight: 600 }}>{inr(o.amount)}</div>
-            <button className="link-btn small" onClick={() => markPaid(o)}>
+            <button className="link-btn small" onClick={() => (oneTap(o) ? payFromUsual(o).catch((e) => toast(e.message, "error")) : markPaid(o))}>
               {o.status === "paid" ? undoLabel(o) : "Mark paid"}
             </button>
             {o.source === "sip" && o.status !== "paid" && (

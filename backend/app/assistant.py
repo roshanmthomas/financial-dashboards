@@ -151,7 +151,9 @@ def t_snapshot(db: Session, today: date, **_) -> dict:
             "next_salary": safe["next_salary"],
             "days_left": safe["days_left"],
             "cash_in_bank_and_wallet": inr(safe["spendable"]),
-            "payments_due_before_salary": inr(safe["due_total"]),
+            "unpaid_card_bills": inr(safe["card_bills_total"]),
+            "card_swipes_on_later_bills": inr(safe["card_later_total"]),
+            "other_payments_due_before_salary": inr(safe["other_total"]),
             "balances_not_updated_this_week": safe["stale_balances"],
         },
         "emergency_fund": inr(s.get("emergency_fund")),
@@ -231,7 +233,11 @@ def t_month_plan(db: Session, today: date, focus_month: str | None = None, month
         "month": _month_label(key),
         "income_received": inr(p["income"]),
         "salary_expected_not_yet_received": inr(p.get("expected_salary")),
-        "already_spent": inr(p["spent"]),
+        "spent_by_day_of_spending": inr(p["spent"]),
+        "card_bills_due_this_month": inr(p["pay"]["cards_total"]),
+        "card_bills_unpaid": inr(p["pay"]["cards_unpaid"]),
+        "paid_from_bank_upi_cash": inr(p["pay"]["bank_spent"]),
+        "basis": "Left = income minus card bills due this month (mostly last month's swipes) minus what leaves the bank",
         "commitments_total": inr(p["commitments_total"]),
         "commitments_still_due": inr(p["still_due"]),
         "friends_repay_for_emis": inr(p.get("friends_cover")),
@@ -287,8 +293,9 @@ def t_afford(db: Session, today: date, amount: float | str | None = None, month:
             "after_this_purchase": inr(after),
             "usual_day_to_day_spending_until_salary_estimate": inr(daily_need) if usual else None,
             "verdict": verdict,
-            "basis": (f"Safe to spend = cash in bank and wallet {inr(safe['spendable'])} minus payments due before "
-                      f"salary {inr(safe['due_total'])}. Usual spending is the average of {', '.join(used) or 'no'} "
+            "basis": (f"Safe to spend = cash in bank and wallet {inr(safe['spendable'])} minus unpaid card bills "
+                      f"{inr(safe['card_bills_total'])}, card swipes on later bills {inr(safe['card_later_total'])} and other "
+                      f"payments due before salary {inr(safe['other_total'])}. Usual spending is the average of {', '.join(used) or 'no'} "
                       "months without rent and premiums."),
             "balances_not_updated_this_week": safe["stale_balances"],
         }
@@ -347,13 +354,16 @@ def t_loans(db: Session, today: date, **_) -> dict:
 
 
 def t_people(db: Session, today: date, **_) -> dict:
-    rows = [p for p in analytics.people_balances(db) if not p["archived"] and (p["receivable"] or p["payable"])]
+    from . import people_hub
+
+    hub = people_hub.overview(db, today)
     return {
-        "they_owe_you_total": inr(sum(p["receivable"] for p in rows)),
-        "you_owe_total": inr(sum(p["payable"] for p in rows)),
-        "people": [{"name": p["name"], "they_owe_you": inr(p["receivable"]) if p["receivable"] else None,
-                    "you_owe": inr(p["payable"]) if p["payable"] else None, "last_activity": p["last_activity"]}
-                   for p in rows],
+        "they_owe_you_now_total": inr(hub["totals"]["owed_to_you"]), "you_owe_now_total": inr(hub["totals"]["you_owe"]),
+        "their_future_emis_total": inr(hub["totals"]["later"]),
+        "people": [{"name": p["name"], "they_owe_you_now": inr(p["now"]) if p["now"] > 0 else None,
+                    "you_owe_now": inr(-p["now"]) if p["now"] < 0 else None,
+                    "future_emis": inr(p["later"]) if p["later"] else None}
+                   for p in hub["people"] if p["now"] or p["later"]],
     }
 
 

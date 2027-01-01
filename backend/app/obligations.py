@@ -51,15 +51,19 @@ def yearly_interest(ln: m.Loan) -> float:
 
 
 def generate(db: Session, days: int = 60, today: date | None = None, lookback: int = LOOKBACK_DAYS,
-             include_paid: bool = False) -> list[dict]:
+             include_paid: bool = False, cards: bool = True, people: bool = True) -> list[dict]:
+    """``cards=False`` leaves out card bills (used while working a card bill out);
+    ``people=False`` leaves out monthly netting, for callers that don't use it."""
     today = today or date.today()
     start = today - timedelta(days=lookback)
     end = today + timedelta(days=days)
     items: list[dict] = []
 
     card_names = {c.id: c.name for c in db.scalars(select(m.CreditCard))}
+    bank_names = {a.id: a.name for a in db.scalars(select(m.Account))}
 
-    def add(source, sid, due, desc, kind, amount, confirmed=True, estimated=False, note=None, pay_card_id=None):
+    def add(source, sid, due, desc, kind, amount, confirmed=True, estimated=False, note=None, pay_card_id=None,
+            bank_id=None, autopay=False):
         if pay_card_id and pay_card_id in card_names:
             note = "; ".join(filter(None, [note, f"Charged to {card_names[pay_card_id]}"]))
         else:
@@ -76,6 +80,10 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
                 "estimated": estimated,
                 "note": note,
                 "pay_card_id": pay_card_id,
+                # v29.29: who pays it, and whether it is paid without the user doing anything.
+                "pay_account_id": None if pay_card_id or bank_id not in bank_names else bank_id,
+                "pay_from": card_names.get(pay_card_id) or bank_names.get(bank_id),
+                "autopay": bool(autopay),
             }
         )
 
@@ -91,7 +99,8 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             else "SIP"
         )
         for d in due_dates(s, start, end):
-            add("sip", s.id, d, s.name, kind, s.amount, confirmed=s.confirmed, estimated=not s.confirmed)
+            add("sip", s.id, d, s.name, kind, s.amount, confirmed=s.confirmed, estimated=not s.confirmed,
+                bank_id=s.account_id, autopay=s.autopay)
 
     # Loan EMIs
     paid = {}
@@ -100,7 +109,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             paid[(p.loan_id, p.due_date)] = p.payment_date
     from .loan_schedule import emi_day, schedule
 
-    cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
+    all_cards = {c.id: c for c in db.scalars(select(m.CreditCard))}
     for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active")):
         if ln.interest_only:
             # Gold-loan style: the year's interest is due at each renewal.
@@ -113,7 +122,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             continue
         if not ln.emi_amount or ln.repayment_mode == "card_emi":
             continue  # card EMIs are paid with (and listed under) the card bill
-        card = cards.get(ln.card_id) if ln.card_id else None
+        card = all_cards.get(ln.card_id) if ln.card_id else None
         sched = schedule(ln, card)
         last = sched[-1] if sched else None
         for d in _monthly_dates(emi_day(ln, card), start, end):
@@ -121,7 +130,8 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
                 continue
             if last and d > last:
                 continue
-            add("loan", ln.id, d, f"{ln.name} EMI · {d.strftime('%b %Y')}", "Loan EMI", ln.emi_amount)
+            add("loan", ln.id, d, f"{ln.name} EMI · {d.strftime('%b %Y')}", "Loan EMI", ln.emi_amount,
+                bank_id=ln.account_id, autopay=ln.repayment_mode == "auto_debit")
             if (ln.id, d) in paid:
                 items[-1]["paid_on"] = paid[(ln.id, d)].isoformat()
 
@@ -131,34 +141,45 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             continue
         kind = "LIC premium" if p.policy_type == "lic" else "Insurance premium"
         for d in _stepped_dates(p.next_due_date, p.premium_frequency, start, end):
-            add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount, pay_card_id=p.pay_card_id)
+            add("insurance", p.id, d, f"{p.name} premium", kind, p.premium_amount, pay_card_id=p.pay_card_id,
+                bank_id=p.pay_account_id, autopay=p.autopay)
         # Paying a premium moves next_due_date on; keep the paid one listed until
         # its date passes so it can still be undone.
         for mk in db.scalars(select(m.ObligationMark).where(
                 m.ObligationMark.source == "insurance", m.ObligationMark.source_id == p.id,
                 m.ObligationMark.status == "paid", m.ObligationMark.due_date >= today, m.ObligationMark.due_date < p.next_due_date)):
             add("insurance", p.id, mk.due_date, f"{p.name} premium", kind, mk.amount or p.premium_amount,
-                pay_card_id=p.pay_card_id)
+                pay_card_id=p.pay_card_id,
+                bank_id=p.pay_account_id, autopay=p.autopay)
 
     # Credit card payments (card EMIs are paid with the bill, so they are noted, not added)
-    people = {p.id: p.name for p in db.scalars(select(m.Person))}
+    names = {p.id: p.name for p in db.scalars(select(m.Person))}
     card_loans: dict[int, list] = {}
     for ln in db.scalars(select(m.Loan).where(m.Loan.status == "active", m.Loan.card_id.is_not(None))):
         if ln.repayment_mode == "card_emi":
             card_loans.setdefault(ln.card_id, []).append(ln)
-    for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False))):
+    from .analytics import card_bill_status
+
+    for c in db.scalars(select(m.CreditCard).where(m.CreditCard.archived.is_(False))) if cards else ():
         if not c.due_day:
             continue
         amount = c.statement_due if c.statement_due is not None else c.outstanding
-        if not amount:
-            continue
         estimated = c.statement_due is None
         note = "Amount is current outstanding; statement due not recorded" if estimated else None
+        if c.billing_day and not c.statement_due:
+            # v29.29: the same bill every page shows: its own statement, not every swipe so far.
+            cur = card_bill_status(db, c, today)["current_due"]
+            amount, estimated = (cur["amount"] if cur else 0), True
+            out_already = bool(cur) and cur["basis"] == "estimated"
+            note = ("Worked out from the card's balance; type the bill amount when it arrives" if out_already
+                    else "Spends recorded so far for this bill")
+        if not amount:
+            continue
         emis = [ln for ln in card_loans.get(c.id, [])]
         if emis:
             bits = []
             for ln in emis:
-                who = people.get(ln.for_person_id) if ln.for_person_id else None
+                who = names.get(ln.for_person_id) if ln.for_person_id else None
                 bits.append(f"{ln.name} EMI" + (f" ({who} repays)" if who else ""))
             note = "; ".join(filter(None, [note, "Includes " + ", ".join(bits)]))
         for d in _monthly_dates(c.due_day, max(start, today - timedelta(days=7)), end):
@@ -185,16 +206,16 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
             if start <= d <= end:
                 add("rd", r.id, d, r.name, "Post Office RD", r.monthly_amount)
 
-    # Monthly netting with people: only the cash left to pay after netting
+    # Money with people: only the cash left to pay once dues are set off
     cur = month_start(start)
-    while cur <= end:
+    while people and cur <= end:
         for pl in netting.all_plans(db, f"{cur.year:04d}-{cur.month:02d}")["people"]:
-            if pl["settled"] or pl["cash_i_pay"] <= 0.005:
+            if pl["cash_to_pay"] <= 0.005:
                 continue
             due = max(date.fromisoformat(x["due_date"]) for x in pl["i_owe"])
             if start <= due <= end:
                 add("netting", pl["person_id"], due, f"Pay {pl['person_name']} (after netting)", "Monthly netting",
-                    pl["cash_i_pay"], note=f"You owe {pl['i_owe_total']:,.0f}, they owe {pl['they_owe_total']:,.0f}, "
+                    pl["cash_to_pay"], note=f"You owe {pl['i_owe_total']:,.0f}, they owe {pl['they_owe_total']:,.0f}, "
                     f"{pl['old_balance_offset']:,.0f} off their older balance")
         cur = add_months(cur, 1)
 
@@ -203,7 +224,7 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         for d in _stepped_dates(o.next_due_date, o.frequency, start, end):
             label = "LIC premium" if o.kind == "lic" else o.kind.replace("_", " ").capitalize()
             add("recurring", o.id, d, o.name, label, o.amount, confirmed=o.confirmed, estimated=o.is_estimate,
-                pay_card_id=o.pay_card_id)
+                pay_card_id=o.pay_card_id, bank_id=o.pay_account_id, autopay=o.autopay)
 
     marks = {
         (mk.source, mk.source_id, mk.due_date): mk
@@ -242,7 +263,11 @@ def generate(db: Session, days: int = 60, today: date | None = None, lookback: i
         if due < today and it["source"] == "sip" and (due.year, due.month) != (today.year, today.month):
             continue
         if due < today and it["source"] == "sip":
-            it["note"] = "; ".join(filter(None, [it.get("note"), "Did the auto-debit go through? Mark paid, or Skip if you didn't invest"]))
+            if not it["autopay"] or (mk and mk.status == "not_paid"):
+                it["note"] = "; ".join(filter(None, [it.get("note"), "Did the auto-debit go through? Mark paid, or Skip if you didn't invest"]))
+        # Autopay that the user said failed waits for them, like any other bill.
+        it["failed"] = bool(mk and mk.status == "not_paid" and status != "paid")
+        it["auto_paid"] = bool(mk and mk.status == "paid" and mk.auto)
         it["status"] = status
         it["matched"] = t is not None
         it["days_remaining"] = (due - today).days

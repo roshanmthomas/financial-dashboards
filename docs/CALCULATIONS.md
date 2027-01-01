@@ -62,6 +62,26 @@ Excluded from every cash-flow figure:
 
 Monthly income/expense KPIs on the Overview are month-to-date. Expenses are compared with the same days of last month (1–8 Dec against 1–8 Nov), only when last month has transactions.
 
+### What a month's salary pays (29.29, replaces the 29.28 "left")
+
+`left = money in − card bills due in the month − bank, UPI and cash spends − SIPs and savings paid − bank EMIs paid − paid back to people − still to pay from the bank − own share of chits + people's shares`
+
+- Card bill of a month: what was paid, else the statement amount typed, else worked out from the card balance once the statement is out, else the recorded spends, EMIs and premiums of that billing cycle.
+- An instalment (SIP, EMI, premium) counts in the month it is due, even if it was paid a few days early.
+- `spent` is a different question and is unchanged: every spend on the day it was made.
+
+### Free to spend (29.29)
+
+`free = bank, cash and wallet balances (no emergency fund) − unpaid card bills due before the next salary − swipes already on later bills − SIPs, EMIs, premiums and dues leaving the bank before the next salary`
+
+What people should pay back is shown but never added before it arrives. EMIs on next month's card bills wait for next month's salary.
+
+### Autopay and people (29.29)
+
+- Autopay books an item on its due date through the same code as "Mark paid". Nothing due before the month it was switched on is booked. An email or statement row for the same card or bank within 5 days and 2% confirms it.
+- Keep ready: for each bank account, all debits within 7 days of the next one.
+- Person, now = ledger balance − EMIs and card bills due after this month ± this month's set amounts if not set off yet.
+
 ### Month summary (29.28)
 
 `GET /api/money/month` adds no new figure. Income − fixed bills − personal spending − invested − EMIs − repaid to people − still to pay − own share of chits + what people pay for their EMIs = left, the same `left` as `month_plan`. Fixed bills are spends that pay a set commitment or sit in a fixed category (rent, premiums, fees); all other spends are personal. Their sum is the one monthly expense.

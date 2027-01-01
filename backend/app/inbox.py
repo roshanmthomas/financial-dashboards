@@ -297,6 +297,27 @@ def _adopt(db: Session, it: m.InboxItem, acct: m.Account) -> bool:
 # ---------------------------------------------------------------------------
 # One item
 # ---------------------------------------------------------------------------
+def _pay_bill(db: Session, it: m.InboxItem, card: m.CreditCard, account_id: int | None) -> bool:
+    """Put a card payment on the bill it pays (and the EMIs inside that bill)."""
+    bill = [o for o in _due_items(db, it.txn_date) if o["source"] == "card" and o["source_id"] == card.id
+            and not o.get("paid_on")]
+    if not bill:
+        return False
+    o = min(bill, key=lambda x: abs((x["due_date"] - it.txn_date).days))
+    if not -10 <= (o["due_date"] - it.txn_date).days <= 40:
+        return False
+    mk = db.scalar(select(m.ObligationMark).where(
+        m.ObligationMark.source == "card", m.ObligationMark.source_id == card.id,
+        m.ObligationMark.due_date == o["due_date"]))
+    if mk is not None and mk.status == "paid" and mk.transaction_id:
+        return False
+    mk = sync.pay_card_bill(db, card, o["due_date"], it.txn_date, it.amount, account_id)
+    sync.pay_bill_emis(db, card, o["due_date"], it.txn_date)
+    it.transaction_id = mk.transaction_id
+    it.booking_json = _j({"via": "mark", "source": "card", "source_id": card.id, "due": o["due_date"].isoformat()})
+    return True
+
+
 def _card_payment(db: Session, it: m.InboxItem, today: date) -> None:
     card = _card(db, it.card_last4)
     if card is None:
@@ -322,21 +343,7 @@ def _card_payment(db: Session, it: m.InboxItem, today: date) -> None:
     debit = next((p for p in _peers(db, it, ("account_debit",), WAIT_DAYS) if _account(db, p.account_last4)), None)
     if debit is not None:
         acct = _account(db, debit.account_last4)
-    bill = [o for o in _due_items(db, it.txn_date) if o["source"] == "card" and o["source_id"] == card.id
-            and not o.get("paid_on")]
-    booked = False
-    if bill:
-        o = min(bill, key=lambda x: abs((x["due_date"] - it.txn_date).days))
-        if -10 <= (o["due_date"] - it.txn_date).days <= 40:
-            mk = db.scalar(select(m.ObligationMark).where(
-                m.ObligationMark.source == "card", m.ObligationMark.source_id == card.id,
-                m.ObligationMark.due_date == o["due_date"]))
-            if mk is None or not (mk.status == "paid" and mk.transaction_id):
-                mk = sync.pay_card_bill(db, card, o["due_date"], it.txn_date, it.amount, acct.id if acct else None)
-                it.transaction_id = mk.transaction_id
-                it.booking_json = _j({"via": "mark", "source": "card", "source_id": card.id,
-                                      "due": o["due_date"].isoformat()})
-                booked = True
+    booked = _pay_bill(db, it, card, acct.id if acct else None)
     if not booked:
         _book_txn(db, it, description=f"{card.name} bill payment", txn_type="transfer",
                   category="Credit card bill payment", card_id=card.id, account_id=acct.id if acct else None)
@@ -347,7 +354,25 @@ def _card_payment(db: Session, it: m.InboxItem, today: date) -> None:
         debit.transaction_id = it.transaction_id
 
 
+def _autopaid(db: Session, it: m.InboxItem, **kw) -> bool:
+    """This alert is for a payment autopay already recorded: confirm it, add nothing."""
+    from . import autopay
+
+    if it.txn_date is None:
+        return False
+    t = autopay.join(db, it.txn_date, it.amount, text=f"{it.counterparty or ''} {it.info or ''}", **kw)
+    if t is None:
+        return False
+    it.transaction_id = t.id
+    if not t.reference:
+        t.reference = it.ref
+    _done(it, "duplicate", f"Autopay confirmed: {t.description}")
+    return True
+
+
 def _sip(db: Session, it: m.InboxItem, today: date) -> None:
+    if _autopaid(db, it, kinds=("sip",)):
+        return
     ms = _obligation_matches(db, it, {"sip"})
     if len(ms) > 1:
         named = [o for o in ms if it.counterparty and _name_overlap(o["description"], it.counterparty)]
@@ -395,7 +420,7 @@ def _debit(db: Session, it: m.InboxItem, today: date) -> None:
     if acct is None:
         return _review(it, f"Account ending {it.account_last4 or '?'} is not in Kosh. Add its last 4 digits on Accounts, "
                            "or pick the account.", {"mode": "spend"})
-    if _adopt(db, it, acct):
+    if _autopaid(db, it, account_id=acct.id) or _adopt(db, it, acct):
         return
     dup = _existing(db, it, account_id=acct.id, types=("expense", "investment", "loan_payment", "transfer"))
     if dup is not None:
@@ -519,8 +544,17 @@ def _credit(db: Session, it: m.InboxItem, today: date) -> None:
         return _review(it, "Looks like your salary. Check it and accept.",
                        {"mode": "income", "category": "Salary", "account_id": acct.id})
     if who and _looks_like_person(who):
+        from . import people_hub
+
+        person, certain = people_hub.match_sender(db, who, it.amount, it.txn_date or today)
+        if person is not None and certain:
+            r = people_hub.receive(db, person, it.amount, it.txn_date, acct.id, f"Received from {who}")
+            it.transaction_id = r["transaction_id"]
+            it.booking_json = _j({"via": "people", "entries": r["entries"]})
+            return _done(it, "booked", f"{person.name} paid you: {', '.join(r['settled'])}")
         return _review(it, f"Money from {who}: a repayment, your share of a cost, or income?",
-                       {"mode": "person", "account_id": acct.id, "person_kind": "settlement_received"})
+                       {"mode": "person", "account_id": acct.id, "person_kind": "settlement_received",
+                        **({"person_id": person.id} if person else {})})
     return _review(it, f"Money in from {who or (it.info or 'unknown')[:60]}: what is it?",
                    {"mode": "income", "account_id": acct.id})
 
@@ -531,6 +565,8 @@ def _card_spend(db: Session, it: m.InboxItem, today: date) -> None:
     if card is None:
         return _review(it, f"Card ending {it.card_last4 or '?'} is not in Kosh. Add it on Credit Cards (with its last 4 "
                            "digits), or pick the card.", {"mode": "spend"})
+    if _autopaid(db, it, card_id=card.id):
+        return
     dup = _existing(db, it, card_id=card.id, types=("expense", "investment", "loan_payment"))
     if dup is not None:
         it.transaction_id = dup.id
@@ -659,8 +695,9 @@ def accept(db: Session, it: m.InboxItem, body: dict) -> m.InboxItem:
     elif mode == "card_payment":
         require(card, "Pick the card that was paid")
         c = db.get(m.CreditCard, card)
-        _book_txn(db, it, description=f"{c.name} bill payment", txn_type="transfer",
-                  category="Credit card bill payment", account_id=acct, card_id=card)
+        if not _pay_bill(db, it, c, acct):
+            _book_txn(db, it, description=f"{c.name} bill payment", txn_type="transfer",
+                      category="Credit card bill payment", account_id=acct, card_id=card)
         reason = f"Booked by you: {c.name} bill payment"
     elif mode == "person":
         pid, kind = body.get("person_id"), body.get("person_kind")
@@ -671,13 +708,21 @@ def accept(db: Session, it: m.InboxItem, body: dict) -> m.InboxItem:
             db.flush()
             pid = p.id
         require(pid and db.get(m.Person, pid), "Pick the person")
-        e = m.PersonEntry(person_id=pid, entry_date=it.txn_date, kind=kind, amount=round(it.amount, 2),
-                          description=desc, account_id=acct)
-        db.add(e)
-        db.flush()
-        sync.link_person_entry(db, e)
-        it.transaction_id = e.transaction_id
-        it.booking_json = _j({"via": "person_entry", "entry": e.id})
+        if kind in ("settlement_received", "settlement_paid"):
+            # v29.29: the same as People → "Paid me" / "I paid": it also closes their oldest EMI.
+            from . import people_hub
+
+            fn = people_hub.receive if kind == "settlement_received" else people_hub.pay
+            r = fn(db, db.get(m.Person, pid), it.amount, it.txn_date, acct, desc)
+            it.transaction_id, it.booking_json = r["transaction_id"], _j({"via": "people", "entries": r["entries"]})
+        else:
+            e = m.PersonEntry(person_id=pid, entry_date=it.txn_date, kind=kind, amount=round(it.amount, 2),
+                              description=desc, account_id=acct)
+            db.add(e)
+            db.flush()
+            sync.link_person_entry(db, e)
+            it.transaction_id = e.transaction_id
+            it.booking_json = _j({"via": "person_entry", "entry": e.id})
         reason = f"Booked by you: {kind.replace('_', ' ')} ({db.get(m.Person, pid).name})"
     else:  # obligation
         src, sid, due = body.get("source"), body.get("source_id"), body.get("due_date")
@@ -721,6 +766,13 @@ def undo(db: Session, it: m.InboxItem) -> m.InboxItem:
             if e is not None:
                 sync.unlink_person_entry(db, e)
                 db.delete(e)
+        elif via == "people":
+            for eid in b["entries"]:
+                e = db.get(m.PersonEntry, eid)
+                if e is not None:
+                    sync.unlink_person_entry(db, e)
+                    db.delete(e)
+                    db.flush()
         # Emails merged into this one go back to waiting too.
         for p in db.scalars(select(m.InboxItem).where(m.InboxItem.partner_id == it.id, m.InboxItem.status == "merged")):
             p.status, p.reason, p.transaction_id, p.user_hold = "review", "Its pair was undone", None, True
