@@ -1,5 +1,14 @@
 # Changelog
 
+## 29.30.0 · 2027-01-01 · Glass look
+
+- **Glass** (dark) and **Glass Light**: cards, tabs, sidebar, top bar and dialogs are see-through frosted panes over one soft emerald, blue and violet backdrop. Layouts and figures are unchanged. The sun/moon button switches between the two.
+- Each setup moves to Glass once, keeping dark or light and any artwork. The earlier themes are still in Settings, under Preferences, and a later choice is kept.
+- With artwork on, the picture stays sharp in the page header and becomes soft coloured light behind the glass elsewhere.
+- Solid panes are used when the device asks for less transparency or more contrast.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
 ## 29.29.0 · 2027-01-01 · Card due dates, autopay, free to spend, people
 
 - **Each month's salary pays the card bills due in that month.** January's "left" takes off the bills due in January (mostly December's swipes), not the cards swiped in January. A swipe after the statement day is on the next bill. "What you spent" is still counted on the day, as before.

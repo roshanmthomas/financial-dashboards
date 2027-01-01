@@ -8,7 +8,7 @@ import { fmtDate, fmtMonth, inr } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
 import { ALL_PAGES, HUBS, groupFor, hubFor, pageFor, tintOf } from "@/lib/nav";
 import { MonthPicker, monthState, useGlobalMonth } from "@/lib/month";
-import { EMERALD_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
+import { THEME_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
 import { KoshLogo } from "./brand/KoshLogo";
 import { AnimeBackground } from "./anime/Anime";
 import type { SafeToSpend } from "@/lib/money";
@@ -303,9 +303,9 @@ function Notifications() {
 /** v29.27: one tap between the dark and light Emerald design (phones too). */
 function ModeToggle() {
   const [prefs, update] = usePrefs();
-  const other = EMERALD_PAIR[prefs.theme];
+  const other = THEME_PAIR[prefs.theme];
   if (!other) return null;
-  const toLight = other === "emerald-light";
+  const toLight = other.endsWith("-light");
   return (
     <button className="icon-btn mode-toggle" aria-label={toLight ? "Switch to light" : "Switch to dark"} title={toLight ? "Switch to light" : "Switch to dark"} onClick={() => update({ theme: other })}>
       {toLight ? <Sun size={17} /> : <Moon size={17} />}

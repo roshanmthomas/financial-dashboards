@@ -1,0 +1,184 @@
+/* ==========================================================================
+   Kosh v29.30 · Glass (dark: theme "glass", light: "glass-light"). Loaded last.
+   It sits on the emerald pair (data-theme) and adds data-look="glass": the
+   layouts stay, every surface becomes a see-through pane over one soft coloured
+   backdrop.
+   Only things that float over content (header, month bar, pop-ups, phone menu)
+   use backdrop-filter. Cards do not need it, because the backdrop behind them is
+   already blurred; this keeps scrolling smooth on phones, and a filtered card
+   would also trap the fixed dialogs opened inside it.
+   ========================================================================== */
+[data-look="glass"] {
+  --bg: #071a1c;
+  --surface: rgba(255, 255, 255, 0.075);
+  --surface-2: rgba(255, 255, 255, 0.055);
+  --surface-3: rgba(255, 255, 255, 0.1);
+  --text: #f0f7f5;
+  --text-soft: #cbdcd8;
+  --text-muted: #c0d2cd;
+  --border: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --teal: #6ceac4;
+  --positive: #6cecb4;
+  --negative: #ffb0aa;
+  --warning: #f0c36c;
+  --grid: rgba(255, 255, 255, 0.1);
+  --shimmer: rgba(255, 255, 255, 0.16);
+  --base-track: rgba(255, 255, 255, 0.16);
+  --dim-tint: rgba(255, 255, 255, 0.03);
+  --btn2-top: rgba(255, 255, 255, 0.14);
+  --btn2-bot: rgba(255, 255, 255, 0.08);
+  --btn2-line: rgba(255, 255, 255, 0.24);
+  --btn2-hover-top: rgba(255, 255, 255, 0.2);
+  --btn2-hover-bot: rgba(255, 255, 255, 0.13);
+  --shadow-sm: none;
+  --shadow: 0 10px 30px rgba(0, 10, 14, 0.28);
+  --header-bg: rgba(9, 30, 34, 0.9);
+  --side-bg: transparent;
+  --side-bg-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.04));
+  --side-glow: transparent;
+  --side-ink: #d2e2de;
+  --side-muted: #b8ccc7;
+  --side-line: rgba(255, 255, 255, 0.1);
+  --side-active: rgba(255, 255, 255, 0.15);
+  --page-hero-bg: linear-gradient(115deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
+  --hero-bg: linear-gradient(130deg, rgba(10, 74, 62, 0.82), rgba(13, 92, 92, 0.66) 55%, rgba(38, 70, 124, 0.62));
+  --hero-glow-1: rgba(143, 240, 204, 0.2);
+  --hero-glow-2: rgba(96, 140, 255, 0.24);
+  /* glass only */
+  --pane: #10292d;                       /* solid pane: menus, where text sits on text */
+  --float: rgba(15, 40, 44, 0.84);       /* dialogs and sheets */
+  --edge: rgba(255, 255, 255, 0.24);     /* light catching the top edge */
+  --mesh:
+    radial-gradient(60vmax 52vmax at 88% -6%, rgba(34, 148, 124, 0.5), transparent 68%),
+    radial-gradient(56vmax 50vmax at 4% 30%, rgba(32, 84, 150, 0.48), transparent 70%),
+    radial-gradient(54vmax 46vmax at 82% 92%, rgba(84, 64, 156, 0.44), transparent 70%),
+    radial-gradient(40vmax 34vmax at 30% 104%, rgba(20, 132, 120, 0.42), transparent 70%),
+    linear-gradient(160deg, #06201f, #081a28);
+}
+[data-theme="emerald-light"][data-look="glass"] {
+  --bg: #e6f1f0;
+  --champagne: #036249;
+  --surface: rgba(255, 255, 255, 0.62);
+  --surface-2: rgba(255, 255, 255, 0.5);
+  --surface-3: rgba(255, 255, 255, 0.72);
+  --text: #0e2622;
+  --text-soft: #2f4a44;
+  --text-muted: #3c574f;
+  --border: rgba(20, 70, 66, 0.15);
+  --border-strong: rgba(20, 70, 66, 0.28);
+  --teal: #036249;
+  --teal-soft: rgba(4, 120, 87, 0.13);
+  --positive: #045a37;
+  --negative: #a52f2b;
+  --ochre-ink: #634005;
+  --warning: #774e06;
+  --positive-soft: rgba(7, 122, 75, 0.13);
+  --negative-soft: rgba(184, 64, 60, 0.12);
+  --warning-soft: rgba(214, 150, 30, 0.18);
+  --grid: rgba(20, 70, 66, 0.13);
+  --shimmer: rgba(255, 255, 255, 0.9);
+  --base-track: rgba(20, 70, 66, 0.16);
+  --dim-tint: rgba(255, 255, 255, 0.4);
+  --btn2-top: rgba(255, 255, 255, 0.85);
+  --btn2-bot: rgba(255, 255, 255, 0.6);
+  --btn2-line: rgba(4, 98, 73, 0.3);
+  --btn2-hover-top: #ffffff;
+  --btn2-hover-bot: rgba(255, 255, 255, 0.8);
+  --shadow: 0 10px 30px rgba(22, 66, 82, 0.1);
+  --header-bg: rgba(240, 249, 248, 0.92);
+  --side-bg-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.42));
+  --side-ink: #2f4a44;
+  --side-muted: #435e57;
+  --side-strong: #0b2b25;
+  --side-line: rgba(20, 70, 66, 0.11);
+  --side-active: rgba(255, 255, 255, 0.85);
+  --side-bar: #047857;
+  --page-hero-bg: linear-gradient(115deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.42));
+  --hero-bg: linear-gradient(130deg, rgba(4, 52, 42, 0.97), rgba(6, 78, 66, 0.95) 58%, rgba(22, 66, 106, 0.95));
+  --pane: #f6fbfa;
+  --float: rgba(248, 252, 251, 0.94);
+  --edge: rgba(255, 255, 255, 0.95);
+  --mesh:
+    radial-gradient(60vmax 52vmax at 88% -6%, rgba(120, 222, 190, 0.75), transparent 68%),
+    radial-gradient(56vmax 50vmax at 4% 30%, rgba(150, 205, 245, 0.75), transparent 70%),
+    radial-gradient(54vmax 46vmax at 82% 92%, rgba(202, 188, 246, 0.72), transparent 70%),
+    radial-gradient(40vmax 34vmax at 30% 104%, rgba(164, 230, 214, 0.7), transparent 70%),
+    linear-gradient(160deg, #e8f4f1, #e6eef6);
+}
+
+/* --------------------------------------------------------------- backdrop */
+/* A fixed layer, because iPhone ignores background-attachment: fixed. */
+[data-look="glass"] body { background: var(--bg); }
+[data-look="glass"] body::before { content: ""; position: fixed; inset: -2px; z-index: -1; pointer-events: none; background: var(--mesh); }
+/* Artwork, when it is on, is the coloured light behind the glass; the page header keeps it sharp. */
+[data-look="glass"] .anime-bg-art { filter: blur(16px) saturate(1.15); }
+[data-look="glass"] .anime-bg-veil { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 48%, transparent), color-mix(in srgb, var(--bg) 62%, transparent)); }
+/* Words and buttons on the sharp header artwork get their own pane. */
+[data-look="glass"][data-art="on"] .page-hero .page-hero-text { background: color-mix(in srgb, var(--pane) 78%, transparent); border-radius: 14px; padding: 8px 14px; margin-left: -14px; }
+[data-look="glass"][data-art="on"] .page-hero { --btn2-top: color-mix(in srgb, var(--pane) 92%, transparent); --btn2-bot: color-mix(in srgb, var(--pane) 84%, transparent); --btn2-hover-top: var(--pane); --btn2-hover-bot: var(--pane); }
+[data-look="glass"] .login-shell { background: transparent; }
+
+/* ------------------------------------------------------------------ panes */
+[data-look="glass"] :is(.card, .tile, .more, .newlook, .theme-card, .universe-card, .page-hero, .login-card, .insight) {
+  border-color: var(--border);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow);
+}
+[data-look="glass"] .hero { border: 1px solid rgba(255, 255, 255, 0.2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 18px 44px -18px rgba(0, 30, 34, 0.5); }
+[data-look="glass"] .hero-stat { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.18); }
+[data-look="glass"] .hero-stat:hover { background-color: rgba(255, 255, 255, 0.16); }
+[data-look="glass"] .modal .card, [data-look="glass"] .more .card { box-shadow: none; }
+
+/* The story banner's one-time glint must not wash out the words it passes. */
+[data-look="glass"] .insight::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent); }
+
+/* ----------------------------------------------- bars that float on the page */
+[data-look="glass"] .header { background: var(--header-bg); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
+[data-look="glass"] .month-bar { background: var(--header-bg); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
+[data-look="glass"] .month-bar.future { background: linear-gradient(var(--warning-soft), var(--warning-soft)), var(--header-bg); }
+[data-look="glass"] .hub-tabs { background: transparent; }
+[data-look="glass"] .sidebar { border-right: 1px solid var(--border); }
+[data-look="glass"] .nav-hub.active, [data-look="glass"] .nav-sub a.on, [data-look="glass"] .side-glance a { box-shadow: inset 0 1px 0 var(--edge); }
+[data-look="glass"] .nav-sub a.on { box-shadow: inset 3px 0 0 var(--tint); }
+[data-theme="emerald-light"][data-look="glass"] .sidebar { --champagne: #036249; }
+[data-theme="emerald-light"][data-look="glass"] .side-glance b.low { color: var(--negative); }
+[data-theme="emerald-light"][data-look="glass"] .side-glance a { background: rgba(255, 255, 255, 0.5); }
+
+/* ------------------------------------------- tabs and buttons catch the light */
+[data-look="glass"] .hub-tabs a { background: color-mix(in srgb, var(--tint) 20%, var(--surface)); box-shadow: inset 0 1px 0 var(--edge); }
+[data-look="glass"] .hub-tabs a:hover { background: color-mix(in srgb, var(--tint) 34%, var(--surface)); }
+[data-look="glass"] .hub-tabs a.on { background: var(--action); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 20px -8px var(--action); }
+[data-look="glass"] :is(.btn.primary, .btn.teal, .bn-add) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 18px -10px var(--action); }
+[data-look="glass"] .tabs .ind-line { background: var(--side-active); }
+[data-theme="emerald"][data-look="glass"] .tabs.has-ind button.on { color: #c2fae8; }
+[data-look="glass"] .avatar-btn { color: #fff; }
+[data-look="glass"] .hero .trend.up { color: #c4f5de; }
+[data-look="glass"] .hero .trend.down { color: #ffd0ca; }
+[data-look="glass"] .hero-stat-top { color: #dff1ea; }
+[data-look="glass"] .ask-status.not-ready { color: var(--ochre-ink); }
+[data-theme="emerald"][data-look="glass"] .side-glance b.low { color: #ffb4a9; }
+
+/* ------------------------------------------- pop-ups: readable over anything */
+[data-look="glass"] :is(.popover, .chart-tooltip, .explain-pop) { background: color-mix(in srgb, var(--pane) 96%, transparent); border-color: var(--border-strong); box-shadow: inset 0 1px 0 var(--edge), 0 20px 50px rgba(0, 14, 18, 0.35); }
+[data-look="glass"] :is(.modal, .sheet, .qa-sheet) { background: var(--float); border: 1px solid var(--border-strong); box-shadow: inset 0 1px 0 var(--edge), 0 24px 70px rgba(0, 14, 18, 0.45); -webkit-backdrop-filter: blur(30px) saturate(1.5); backdrop-filter: blur(30px) saturate(1.5); }
+[data-look="glass"] :is(.modal-backdrop, .sheet-backdrop) { background: rgba(2, 16, 20, 0.45); }
+[data-look="glass"] select option, [data-look="glass"] select optgroup { background: var(--pane); color: var(--text); }
+[data-look="glass"] .month-select option { background: #fff; color: #16241e; }
+[data-look="glass"] .meter-mark, [data-look="glass"] .timeline-dot { background: var(--pane); }
+[data-look="glass"] .idea-tick { color: var(--pane); }
+
+@media (max-width: 860px) {
+  html[data-look="glass"] .bottom-nav { background: var(--header-bg); border-top-color: var(--border-strong); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
+  html[data-look="glass"] .bn-add { background: var(--action); }
+  /* The phone menu slides over the page, so it needs its own frost. */
+  [data-look="glass"] .sidebar { background: var(--float); -webkit-backdrop-filter: blur(30px) saturate(1.5); backdrop-filter: blur(30px) saturate(1.5); }
+}
+/* Solid panes for people who ask their device for less transparency or more contrast, and old browsers. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  [data-look="glass"] { --float: var(--pane); --header-bg: var(--pane); }
+  [data-look="glass"] :is(.card, .tile, .more) { background: var(--pane); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-look="glass"] { --float: var(--pane); --header-bg: var(--pane); }
+}
+@media print { [data-look="glass"] body::before { display: none; } }

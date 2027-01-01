@@ -6,6 +6,8 @@ Kosh looks like a private bank's client portal: calm surfaces, serif headings, c
 
 All colour, surface and chart tokens live in `frontend/src/app/themes.css` as CSS variables on `html[data-theme]`. Components never hard-code a colour; they use a token.
 
+Glass (v29.30, the default) is the emerald pair plus `html[data-look="glass"]`, in `glass.css`. Keep `backdrop-filter` off cards: dialogs open inside them and would be trapped.
+
 | Token | Use |
 | --- | --- |
 | `--bg`, `--surface`, `--surface-2`, `--border` | page, card, raised card, hairlines |
