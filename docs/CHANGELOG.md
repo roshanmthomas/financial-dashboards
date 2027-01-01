@@ -11,6 +11,17 @@
 
 **Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
 
+Checks added from a month of real use:
+- **Last month's bill paid again.** A card bill ticked paid without an amount used to leave its statement figure on the card, so the next month offered the same amount. Ticking a bill now settles its statement, and the check moves a payment already recorded this way to the bill it belongs to.
+- **Loan balance one EMI too low.** Found by comparing the outstanding with the EMIs left.
+- **Old debts that moved a bank.** Entering what someone already owed could take that amount out of a bank that day. The debt stays; the bank movement goes.
+- **An EMI both netted and received in a bank**, and **RDs paid through someone** that are also a monthly commitment.
+- Fewer false alarms: relatives with similar names, commitments that have ended, and categories Kosh writes itself.
+
+Also fixed:
+- A JSON export that contained payments could not be imported again. It now restores fully, including what each payment moved.
+- Typing a new bank or card balance now dates it today even when the form sends the old date back.
+
 ## 29.25.0 · 2026-12-14 · Retirement, life goals and a month picker on Overview
 
 - **Plan page rebuilt as a planner** (`/api/planner`, `backend/app/planner.py`): retirement corpus needed vs projected (age, retire age, life expectancy, expense, inflation, returns, SIP step-up, EPF are all planning inputs), a corpus-by-age chart, and the extra SIP needed.

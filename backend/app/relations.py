@@ -150,6 +150,12 @@ STOP = {"fund", "direct", "growth", "plan", "instalment", "payment", "bank", "ca
         "insurance", "life", "loan", "limited", "india", "personal", "savings", "account", "transfer", "bill", "email"}
 
 
+KIN = {"amma", "appa", "ammachi", "achan", "achachan", "mother", "father", "mom", "mum", "dad", "wife", "husband", "son",
+       "daughter", "brother", "sister", "chechi", "chettan", "aunty", "aunt", "uncle", "grandmother", "grandfather", "jr", "sr"}
+# Transactions Kosh writes itself; it chooses their category, so that is not the user's to tidy.
+APP_WRITTEN = {"person_entry", "loan_mark_paid", "card_bill_paid", "obligation_mark", "premium_payment"}
+
+
 def norm(s: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
@@ -597,6 +603,7 @@ def duplicate_masters(c: _Ctx) -> None:
     pairs("people", lambda a, b: None,
           lambda a, b: ("likely", "Same name.") if same(a, b) else
           ("check", "One name is contained in the other.") if words(a.name) and words(b.name)
+          and not (set(norm(a.name).split()) ^ set(norm(b.name).split())) & KIN  # "Demo" and "Demo Amma" are two people
           and (set(norm(a.name).split()) < set(norm(b.name).split()) or set(norm(b.name).split()) < set(norm(a.name).split())) else None,
           lambda p: p.relationship_label or "")
     pairs("holdings", lambda a, b: a.folio and norm(a.folio) == norm(b.folio) and same(a, b) and "Same name and folio number.",
@@ -677,7 +684,8 @@ def cross_tab(c: _Ctx) -> None:
 
         share, who = friend_share(ln), c.name("people", ln.for_person_id)
         for pc in c.rows["person_commitments"]:
-            if pc.active and pc.person_id == ln.for_person_id and pc.direction == "they_owe" and close(pc.amount, share) and (
+            if pc.active and not (pc.end_date and pc.end_date < c.today) and pc.person_id == ln.for_person_id \
+                    and pc.direction == "they_owe" and close(pc.amount, share) and (
                     pc.category == "loan" or words(pc.name) & words(ln.name)):
                 stop("person_commitments", pc, "active", False, f"commit:{pc.id}:{ln.id}", "likely",
                      f"{who}'s {ln.name} EMI is counted twice a month",
@@ -699,6 +707,139 @@ def cross_tab(c: _Ctx) -> None:
             stop("repayment_plans", rp, "active", False, f"plan:{rp.id}:{pc.id}", "check", f"{who}: {money(pc.amount)} a month is set up twice",
                  "A repayment plan and a monthly commitment have the same amount and direction.",
                  "Stops the repayment plan; the monthly commitment stays.", c.rec("person_commitments", pc, "keep", money(pc.amount)))
+
+
+    # Post Office RDs paid through someone, entered as RDs and again as a monthly commitment.
+    loose = [r for r in c.rows["recurring_deposits"] if r.status == "active" and not r.paid_via_person_id]
+    for pc in c.rows["person_commitments"]:
+        if loose and pc.active and pc.direction == "i_owe" and pc.category == "rd" and not (pc.end_date and pc.end_date < c.today) \
+                and abs(pc.amount - sum(r.monthly_amount for r in loose)) < 1:
+            who = c.name("people", pc.person_id)
+
+            def tie(_, pid=pc.person_id, cid=pc.id, ids=[r.id for r in loose]):
+                for i in ids:
+                    c.db.get(m.RecurringDeposit, i).paid_via_person_id = pid
+                c.db.get(m.PersonCommitment, cid).active = False
+            c.add(f"rdvia:{pc.id}", "missing_link", "likely", TABS["recurring_deposits"],
+                  f"Your {len(loose)} RDs aren't tied to {who}, who pays them in",
+                  f"They add up to the {money(pc.amount)} a month you owe {who} under '{pc.name}', but nothing joins the two.",
+                  f"Marks the RDs as paid through {who}, so they are netted from the RDs themselves, and stops the separate commitment.",
+                  [c.rec("recurring_deposits", r, "link", money(r.monthly_amount)) for r in loose]
+                  + [c.rec("person_commitments", pc, "stop", money(pc.amount))], fix=tie)
+            break
+
+
+# ---------------------------------------------------------------------------
+# 3b. Money that left (or reached) a bank only on paper
+# ---------------------------------------------------------------------------
+def _unbank(db: Session, eid: int) -> None:
+    """Keep the People entry, take away the bank movement it wrote."""
+    e = db.get(m.PersonEntry, eid)
+    tid, e.transaction_id, e.account_id = e.transaction_id, None, None
+    db.flush()
+    _drop_txn(db, tid)
+
+
+OLD_BILL_CHOICES = [{"id": 1, "label": "Paid once, before I last typed the bank balance: put the money back"},
+                    {"id": 2, "label": "Paid once, and the bank balance should still drop for it"}]
+
+
+def _old_bill(db: Session, pick: int, mark_id: int, prior_id: int) -> None:
+    """Move a payment from this month's bill to last month's, which it really paid."""
+    mk, prior = db.get(m.ObligationMark, mark_id), db.get(m.ObligationMark, prior_id)
+    t = db.get(m.Transaction, mk.transaction_id)
+    if pick == 1:
+        eff = json.loads(t.ledger_json or "{}")
+        _undo_sides(db, t, {k: v for k, v in eff.items() if k.startswith("a:")})
+        t.ledger_json = json.dumps({k: v for k, v in eff.items() if not k.startswith("a:")}) or None
+    t.txn_date = prior.paid_on or prior.due_date
+    prior.transaction_id, prior.amount, prior.statement_before = t.id, mk.amount, mk.statement_before
+    db.delete(mk)
+
+
+def _annuity(emi: float, rate: float | None, n: int) -> float:
+    i = (rate or 0) / 1200
+    return emi * n if not i else emi * (1 - (1 + i) ** -n) / i
+
+
+def paper_money(c: _Ctx) -> None:
+    from .loan_schedule import schedule
+
+    db = c.db
+    # A bill ticked paid with no amount leaves its statement figure on the card, so the next month offers it again.
+    marks = [mk for mk in c.rows["obligation_marks"] if mk.source == "card" and mk.status == "paid"]
+    for mk in marks:
+        t = c.by["transactions"].get(mk.transaction_id)
+        if t is None or not mk.statement_before or abs(mk.amount - mk.statement_before) > 1:
+            continue
+        prior = next((p for p in marks if p.source_id == mk.source_id and not p.transaction_id and not p.amount
+                      and 20 <= (mk.due_date - p.due_date).days <= 45), None)
+        if prior is None:
+            continue
+        card, bank = c.name("credit_cards", mk.source_id), c.name("accounts", t.account_id)
+        c.add(f"oldbill:{mk.id}", "double_count", "likely", TABS["credit_cards"],
+              f"{card}: the {mk.due_date.strftime('%b')} payment is {prior.due_date.strftime('%b')}'s bill again",
+              f"The bill due {prior.due_date.strftime('%d %b')} was ticked paid without an amount, so its {money(mk.amount)} stayed on "
+              f"the card and was offered again for {mk.due_date.strftime('%d %b')}.",
+              f"Moves the payment to the {prior.due_date.strftime('%d %b')} bill and opens the {mk.due_date.strftime('%d %b')} bill again"
+              + (f". Say whether {bank} should still drop by it." if bank else "."),
+              [c.rec("credit_cards", c.by["credit_cards"][mk.source_id], "keep"), c.txn(t, "move")], choices=OLD_BILL_CHOICES,
+              fix=lambda pick, a=mk.id, b=prior.id: _old_bill(db, pick, a, b))
+    # An EMI ticked paid after typing an outstanding that already left it out.
+    for ln in c.rows["loans"]:
+        pays = sorted((p for p in c.rows["loan_payments"] if p.loan_id == ln.id and p.status == "paid" and p.due_date
+                       and p.principal_component), key=lambda p: p.due_date)
+        if not pays or not ln.emi_amount or not ln.interest_rate or ln.status == "closed" and not ln.outstanding_principal:
+            continue
+        left = sum(1 for d in schedule(ln, c.by["credit_cards"].get(ln.card_id)) if d > pays[-1].due_date)
+        want, back = _annuity(ln.emi_amount, ln.interest_rate, left), pays[0].principal_component
+        gap = abs(ln.outstanding_principal + back - want)
+        if not left or want - ln.outstanding_principal < 0.6 * ln.emi_amount or gap > 0.25 * ln.emi_amount:
+            continue
+
+        def add_back(_, lid=ln.id, back=back):
+            x = db.get(m.Loan, lid)
+            x.outstanding_principal, x.status = round(x.outstanding_principal + back, 2), "active"
+        c.add(f"loanlow:{ln.id}", "double_count", "likely" if gap < 0.05 * ln.emi_amount else "check", TABS["loans"],
+              f"{ln.name}: one EMI came off the balance twice",
+              f"{left} EMI{'' if left == 1 else 's'} of {money(ln.emi_amount)} {'is' if left == 1 else 'are'} left, which is about "
+              f"{money(want)} of principal, but the loan shows {money(ln.outstanding_principal)}. The balance you first typed seems "
+              f"to have already left out the EMI due {pays[0].due_date.strftime('%d %b')}.",
+              f"Adds its principal back: outstanding becomes {money(ln.outstanding_principal + back)}"
+              + (", and the loan is open again." if ln.status == "closed" else "."),
+              [c.rec("loans", ln, "fix", f"{left} left")], fix=add_back)
+    first: dict[int, int] = {}
+    for e in sorted(c.rows["person_entries"], key=lambda e: (e.entry_date, e.id)):
+        first.setdefault(e.person_id, e.id)
+    for e in c.rows["person_entries"]:
+        t, p = c.by["transactions"].get(e.transaction_id), c.by["people"].get(e.person_id)
+        if t is None or p is None or t.source != "person_entry" or "a:" not in (t.ledger_json or ""):
+            continue
+        bank = c.name("accounts", e.account_id)
+        if e.kind in ("lent", "borrowed") and first[p.id] == e.id and not e.description and not e.loan_id and p.created_at \
+                and 0 <= (e.entry_date - p.created_at.date()).days <= 3:
+            owes = f"{p.name} owes you" if e.kind == "lent" else f"you owe {p.name}"
+            c.add(f"olddebt:{e.id}", "double_count", "check", "People",
+                  f"{p.name}: was this {money(e.amount)} an older debt?",
+                  f"It was entered when {p.name} was first added, and it also moved {bank} by the full amount that day.",
+                  f"If the money changed hands earlier, this puts it back on {bank}. What {owes} stays the same. "
+                  "If it did move that day, choose to ignore this.", [_entry(c, e, "keep"), c.txn(t, "remove")],
+                  fix=lambda _, e=e.id: _unbank(db, e))
+        if e.kind == "settlement_received" and e.loan_id and e.due_date:
+            month = e.due_date.strftime("%Y-%m")
+            for st in c.rows["netting_settlements"]:
+                if st.person_id != p.id or st.month != month:
+                    continue
+                ids = set(json.loads(st.entry_ids or "[]"))
+                names = [norm(x.name) for x in c.rows["person_commitments"] if x.person_id == p.id and x.category == "loan"]
+                hit = next((x for x in c.rows["person_entries"] if x.id in ids and x.kind == "lent" and abs(x.amount - e.amount) < 1
+                            and any(norm(x.description).startswith(n) for n in names)), None)
+                if hit:
+                    c.add(f"emicash:{e.id}", "double_count", "likely", "People",
+                          f"{p.name}'s {e.due_date.strftime('%b')} EMI was netted and also received in {bank}",
+                          f"The same {money(e.amount)} was set against what you owe {p.name} that month, so it did not also come in as cash.",
+                          f"Takes {money(e.amount)} off {bank}. The EMI stays repaid.", [_entry(c, hit, "keep"), c.txn(t, "remove")],
+                          fix=lambda _, e=e.id: _unbank(db, e))
 
 
 # ---------------------------------------------------------------------------
@@ -862,7 +1003,7 @@ def broken_links(c: _Ctx) -> None:
         known[x.kind][norm(x.name)] = x.name
     use: dict[tuple, list] = defaultdict(list)
     for t in c.txns:
-        if t.category:
+        if t.category and (t.source not in APP_WRITTEN or norm(t.category) in known[t.txn_type]):
             use[("transactions", t.txn_type, t.category)].append(t.id)
     for b in c.rows["budgets"]:
         use[("budgets", "expense", b.category)].append(b.id)
@@ -918,6 +1059,7 @@ def findings(db: Session, today: date | None = None) -> list[Finding]:
     duplicate_entries(c)
     duplicate_masters(c)
     cross_tab(c)
+    paper_money(c)
     broken_links(c)
     missing_links(c)
     hide = set(_ignored(db))

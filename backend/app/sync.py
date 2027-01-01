@@ -97,12 +97,14 @@ def _unlink_funded(db: Session, t: m.Transaction) -> None:
 
 def account_before_update(db: Session, a: m.Account, data: dict) -> None:
     # A balance typed in now is the balance as of today unless a date is given.
-    if "current_balance" in data and data["current_balance"] != a.current_balance and "balance_as_of" not in data:
+    if "current_balance" in data and data["current_balance"] != a.current_balance and data.get(
+            "balance_as_of", a.balance_as_of) == a.balance_as_of:  # the form sends the old date back unchanged
         data["balance_as_of"] = date.today()
 
 
 def card_before_update(db: Session, c: m.CreditCard, data: dict) -> None:
-    if "outstanding" in data and data["outstanding"] != c.outstanding and "outstanding_as_of" not in data:
+    if "outstanding" in data and data["outstanding"] != c.outstanding and data.get(
+            "outstanding_as_of", c.outstanding_as_of) == c.outstanding_as_of:
         data["outstanding_as_of"] = date.today()
 
 
@@ -297,7 +299,7 @@ def mark_unpaid(db: Session, source: str, source_id: int, due: date) -> None:
         e = db.get(m.PersonEntry, mk.person_entry_id)
         if e is not None:
             db.delete(e)
-    if source == "card" and mk.amount:
+    if source == "card":
         card = db.get(m.CreditCard, source_id)
         if card is not None and mk.statement_before is not None and card.statement_due in (None, 0):
             card.statement_due = mk.statement_before
@@ -314,8 +316,10 @@ def pay_card_bill(db: Session, card: m.CreditCard, due: date, paid_on: date, amo
     mk = _mark(db, "card", card.id, due)
     require(not (mk.status == "paid" and mk.transaction_id), "This bill is already marked paid")
     mk.status, mk.paid_on = "paid", paid_on
-    if amount is None:
-        return mk  # status only (older clients)
+    if amount is None:  # status only: the statement is settled, so next month must not offer it again
+        if card.statement_due is not None:
+            mk.statement_before, card.statement_due = card.statement_due, None
+        return mk
     require(amount > 0, "amount must be greater than zero")
     t = ledger.record(db, m.Transaction(
         txn_date=paid_on, description=f"{card.name} bill payment", amount=round(amount, 2), txn_type="transfer",

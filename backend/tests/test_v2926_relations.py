@@ -312,3 +312,129 @@ def test_people_names_exact_first_and_initials_matter(client):
         post(client, "people", {"name": n})
     (f,) = found(client, "people:")
     assert f["confidence"] == "likely" and {r["label"].lower() for r in f["records"]} == {"demo cousin"}
+
+
+# --- Patterns found in one month of real use (rebuilt here with made-up figures) ---
+def table(model):
+    with SessionLocal() as db:
+        return list(db.query(model))
+
+
+def mark(client, source, sid, due, **kw):
+    r = client.post("/api/obligations/mark", json={"source": source, "source_id": sid, "due_date": str(due), "status": "paid", **kw})
+    assert r.status_code < 300, r.text
+
+
+def old_bill(client, a, c):
+    """What earlier versions left behind: last month ticked with no amount, the same statement paid again."""
+    from app.analytics import add_months
+
+    now = TODAY.replace(day=10)
+    with SessionLocal() as db:
+        db.add(m.ObligationMark(source="card", source_id=c["id"], due_date=add_months(now, -1), status="paid",
+                                paid_on=add_months(now, -1)))
+        db.commit()
+    mark(client, "card", c["id"], now, paid_on=str(TODAY), amount=4000, account_id=a["id"])
+    return now
+
+
+@pytest.mark.parametrize("choice,left", [(1, 50000), (2, 46000)])
+def test_last_months_bill_paid_again(client, choice, left):
+    a = bank(client, balance_as_of=str(TODAY - timedelta(days=70)))
+    c = card(client, due_day=10, statement_due=4000, outstanding_as_of=str(TODAY - timedelta(days=70)))
+    now = old_bill(client, a, c)
+    assert bal(client, "accounts", a["id"], "current_balance") == 46000
+    f, = found(client, "oldbill:")
+    fix(client, f, choice=choice)
+    assert bal(client, "accounts", a["id"], "current_balance") == left
+    assert bal(client, "credit-cards", c["id"], "outstanding") == 5000
+    mk, = table(m.ObligationMark)
+    assert mk.due_date < now and mk.amount == 4000 and mk.transaction_id
+    assert found(client, "oldbill:") == []
+    tid = mk.transaction_id  # removing it later takes back only what is still applied
+    assert client.delete(f"/api/transactions/{tid}").status_code < 300
+    assert bal(client, "accounts", a["id"], "current_balance") == 50000
+    assert bal(client, "credit-cards", c["id"], "outstanding") == 9000
+
+
+def test_ticking_a_bill_without_an_amount_settles_its_statement(client):
+    c = card(client, due_day=10, statement_due=4000)
+    due = TODAY.replace(day=10)
+    mark(client, "card", c["id"], due, paid_on=str(TODAY))
+    assert bal(client, "credit-cards", c["id"], "statement_due") is None
+
+
+def loan(client, outstanding, left=6):
+    from app.analytics import add_months
+
+    return post(client, "loans", {"name": "Demo Phone", "lender": "Demo Bank", "loan_type": "consumer", "principal": 12000,
+                                  "outstanding_principal": outstanding, "interest_rate": 12, "emi_amount": 1000, "emi_day": 5,
+                                  "start_date": str(add_months(TODAY.replace(day=5), left - 11)), "tenure_months": 12,
+                                  "repayment_mode": "manual"})
+
+
+@pytest.mark.parametrize("before,flag", [(relations._annuity(1000, 12, 6), True), (relations._annuity(1000, 12, 7), False)])
+def test_emi_taken_off_a_balance_that_already_left_it_out(client, before, flag):
+    ln = loan(client, round(before, 2))
+    r = client.post(f"/api/loans/{ln['id']}/pay", json={"payment_date": str(TODAY), "due_date": str(TODAY.replace(day=5)), "amount": 1000,
+                                                       "principal_component": round(1000 - before * 0.01, 2),
+                                                       "interest_component": round(before * 0.01, 2)})
+    assert r.status_code < 300, r.text
+    fs = found(client, "loanlow:")
+    assert bool(fs) is flag
+    if flag:
+        fix(client, *fs)
+        assert bal(client, "loans", ln["id"], "outstanding_principal") == round(before, 2)
+        assert found(client, "loanlow:") == []
+
+
+def test_old_debt_did_not_leave_the_bank_today(client):
+    a = bank(client)
+    p = post(client, "people", {"name": "Demo Friend"})
+    post(client, "person-entries", {"person_id": p["id"], "entry_date": str(date.today()), "kind": "lent", "amount": 30000,
+                                    "account_id": a["id"]})
+    assert bal(client, "accounts", a["id"], "current_balance") == 20000
+    f, = found(client, "olddebt:")
+    fix(client, f)
+    assert bal(client, "accounts", a["id"], "current_balance") == 50000
+    e, = table(m.PersonEntry)
+    assert e.amount == 30000 and not e.account_id and found(client) == []
+
+
+def test_rds_paid_through_someone_replace_the_commitment(client):
+    p = post(client, "people", {"name": "Demo Aunt"})
+    for n, amt in ((1, 500), (2, 1500)):
+        post(client, "recurring-deposits", {"name": f"RD {n}", "monthly_amount": amt, "day_of_month": 2, "months_paid": n + 3,
+                                            "months_paid_as_of": str(TODAY)})
+    post(client, "person-commitments", {"person_id": p["id"], "name": "RD", "category": "rd", "direction": "i_owe", "amount": 2000,
+                                        "day_of_month": 2})
+    f, = found(client, "rdvia:")
+    fix(client, f)
+    assert {r.paid_via_person_id for r in table(m.RecurringDeposit)} == {p["id"]}
+    assert not table(m.PersonCommitment)[0].active and found(client, "rdvia:") == []
+
+
+def test_relatives_with_similar_names_are_two_people(client):
+    post(client, "people", {"name": "Demo Chechi"})
+    post(client, "people", {"name": "Demo Chechi Amma"})
+    assert found(client, "people:") == []
+
+
+def test_export_with_payments_can_be_restored(client):
+    a = bank(client)
+    t = txn(client, "Chai", 20, account_id=a["id"])
+    data = client.get("/api/data/export").json()
+    assert data["tables"]["transactions"][0]["ledger_json"]
+    url = "/api/data/import?mode=replace&confirm=REPLACE&dry_run=false"
+    r = client.post(url, json=data).json()
+    assert r["ok"], r
+    client.delete(f"/api/transactions/{t['id']}")  # still undone exactly after the round trip
+    assert bal(client, "accounts", a["id"], "current_balance") == 50000
+    data["tables"]["transactions"][0]["ledger_json"] = '{"x": 1}'
+    assert client.post(url, json=data).json()["ok"] is False
+
+
+def test_typing_a_balance_dates_it_today_even_if_the_form_sends_the_old_date(client):
+    a = bank(client)
+    r = client.patch(f"/api/accounts/{a['id']}", json={"current_balance": 123, "balance_as_of": a["balance_as_of"]})
+    assert r.json()["balance_as_of"] == str(date.today())
