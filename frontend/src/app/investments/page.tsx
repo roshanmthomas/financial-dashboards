@@ -1,7 +1,7 @@
 "use client";
 import { PortfolioExplorer } from "@/components/showcase/Showcase";
 import { calcBd, listBd } from "@/lib/breakdowns";
-import { BadgeIndianRupee, CalendarClock, Coins, Percent, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { BadgeIndianRupee, CalendarClock, Coins, Plus, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DonutChart, PortfolioPerformanceChart } from "@/components/charts";
 import { DataTable, type Column } from "@/components/DataTable";
@@ -9,7 +9,7 @@ import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { SipTable } from "@/components/SipTable";
 import { Insight, joinList } from "@/components/Insight";
-import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatusBadge, Tabs } from "@/components/ui";
+import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatusBadge, Tabs, More } from "@/components/ui";
 import { Agenda, DivergingBars, SegmentBar, StatTile } from "@/components/visuals";
 import { SERIES } from "@/components/charts";
 import { useApi } from "@/lib/api";
@@ -138,7 +138,7 @@ export default function InvestmentsPage() {
     <>
       <PageHeader
         title="Investments"
-        description="Stocks, ETFs and mutual funds kept separate. Return % = gain ÷ invested; holdings without a price are valued at cost and flagged."
+        description="What you own, what you paid for it, and what it is worth now."
         actions={
           <>
             <button className="btn" onClick={() => sEd.create()}>
@@ -174,7 +174,7 @@ export default function InvestmentsPage() {
           !!sips.data?.monthly_total && { label: "Adding every month", value: inr(sips.data.monthly_total) },
         ]}
       />
-      <div className="grid g-6 kpi-6">
+      <div className="grid g-4">
         <StatTile breakdown={listBd("Current value, by type", (pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), amount: c.current_value, note: `${c.count} holding(s)` })), t?.current_value, "Insurance cover is never counted. ULIPs show only their fund value on Insurance.")} icon={Wallet} tone="ink" label="Current value" value={inr(t?.current_value)} sub={t?.count ? `${t.count} holdings` : "No holdings yet"} />
         <StatTile breakdown={listBd("Invested, by type", (pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), amount: c.invested })), t?.invested)} icon={Coins} tone="slate" label="You invested" value={inr(t?.invested)} sub="Total cost of current holdings" />
         <StatTile breakdown={t ? calcBd("Gain / loss", [{ label: "Current value", value: t.current_value, op: "" }, { label: "You invested", value: t.invested, op: "−" }, ...(pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), value: c.gain, op: "" as const, tone: c.gain >= 0 ? ("pos" as const) : ("neg" as const), note: "gain" }))], { label: "Gain / loss", value: t.gain }, { formula: "Current value − invested" }) : null}
@@ -182,14 +182,7 @@ export default function InvestmentsPage() {
           tone={(t?.gain ?? 0) >= 0 ? "teal" : "neg"}
           label="Gain / loss so far"
           value={<CurrencyDisplay value={t?.gain} signed colored />}
-          sub="Not booked until you sell"
-        />
-        <StatTile breakdown={t ? calcBd("Return", [{ label: "Gain / loss", value: t.gain, op: "" }, { label: "You invested", value: t.invested, op: "÷" }, ...(pf.data?.by_class ?? []).map((c) => ({ label: classLabel(c.asset_class), value: c.return_pct ?? 0, pct: true, op: "" as const, tone: (c.return_pct ?? 0) >= 0 ? ("pos" as const) : ("neg" as const) }))], { label: "Return", value: t.return_pct ?? 0, pct: true }, { noBars: true, foot: "Simple return, not yearly (XIRR)." }) : null}
-          icon={Percent}
-          tone={t?.return_pct == null || t.return_pct >= 0 ? "olive" : "neg"}
-          label="Return"
-          value={<span className={t?.return_pct == null ? "" : t.return_pct >= 0 ? "pos" : "neg"}>{pctSigned(t?.return_pct)}</span>}
-          sub="Gain ÷ amount invested"
+          sub={t?.return_pct != null ? `${pctSigned(t.return_pct)} on what you put in, not booked until you sell` : "Not booked until you sell"}
         />
         <StatTile breakdown={listBd("Monthly SIPs", (sips.data?.sips ?? []).filter((x) => x.status !== "paused" && x.status !== "stopped").map((x) => ({ label: x.name, amount: x.monthly_equivalent, note: `day ${x.day_of_month}` })), sips.data?.monthly_total, sips.data?.paused_count ? `${sips.data.paused_count} paused SIP(s) not counted.` : undefined)}
           icon={CalendarClock}
@@ -197,14 +190,6 @@ export default function InvestmentsPage() {
           label="Monthly SIPs"
           value={inr(sips.data?.monthly_total)}
           sub={`${sips.data?.count ?? 0} running${sips.data?.paused_count ? ` · ${sips.data.paused_count} paused` : ""}`}
-        />
-        <StatTile
-          breakdown={realised ? listBd(`Realised gains, tax year ${realised.year}`, realised.rows.map((r) => ({ label: r.name, amount: r.gain, note: r.treatment })), realised.total) : null}
-          icon={BadgeIndianRupee}
-          tone={realised && realised.total < 0 ? "neg" : "teal"}
-          label="Realised gain"
-          value={realised ? <span className={realised.total >= 0 ? "pos" : "neg"}>{inr(realised.total)}</span> : "—"}
-          sub={realised ? `Tax year ${realised.year} · ${realised.rows.length} sale${realised.rows.length === 1 ? "" : "s"}` : "From capital gains you record"}
         />
       </div>
       {!!t?.valued_at_cost_count && (
@@ -228,9 +213,54 @@ export default function InvestmentsPage() {
         </ChartCard>
       </div>
 
-      <div className="section">
-        <PortfolioExplorer holdings={pf.data?.holdings} />
+      <section className="card section">
+        <div style={{ padding: "6px 16px 0" }}>
+          <Tabs tabs={CLASS_TABS} value={tab} onChange={setTab} />
+        </div>
+        {rows.length > 0 && (
+          <div className="flex wrap" style={{ padding: "0 16px 12px", gap: 20, fontSize: 13 }}>
+            <span className="muted">Invested <strong className="num" style={{ color: "var(--navy)" }}>{inr(tabTotals.inv)}</strong></span>
+            <span className="muted">Value <strong className="num" style={{ color: "var(--navy)" }}>{inr(tabTotals.cur)}</strong></span>
+            <span className="muted">Gain <CurrencyDisplay value={tabTotals.gain} signed colored /></span>
+            <span className="muted">Return <strong className={tabTotals.ret == null ? "" : tabTotals.ret >= 0 ? "pos" : "neg"}>{pctSigned(tabTotals.ret)}</strong></span>
+          </div>
+        )}
+        <DataTable
+          columns={cols}
+          rows={rows}
+          loading={pf.loading}
+          initialSort={{ key: "current_value", dir: "desc" }}
+          empty={<EmptyState icon={TrendingUp} title="No holdings in this view" description="Add holdings with units and current price (or a statement value)." action={<button className="btn sm primary" onClick={() => hEd.create()}>Add holding</button>} />}
+        />
+      </section>
+
+      <SectionTitle title="Your SIPs" />
+      <section className="card">
+        <SipTable rows={sipRows.data} loading={sipRows.loading} onEdit={(r) => sEd.edit(r)} onDelete={(r) => sEd.remove(r)} />
+      </section>
+      <More title="SIP calendar and split" hint="Next debit dates, and how much goes where each month">
+      <div className="grid g-main section">
+        <ChartCard title="SIP Allocation" subtitle="Monthly-equivalent amounts of running SIPs (paused ones left out)">
+          <DonutChart
+            loading={sips.loading}
+            data={(sips.data?.sips ?? []).filter((s) => s.status !== "paused").map((s) => ({ key: String(s.id), label: s.name, value: s.monthly_equivalent }))}
+            centerLabel="Per month"
+            emptyTitle="No active SIPs"
+          />
+        </ChartCard>
+        <ChartCard title="Next SIP debits" subtitle="Keep this much in the bank on these dates">
+          <Agenda
+            items={(sipRows.data ?? [])
+              .filter((r) => r.next_due && r.status !== "paused" && r.status !== "stopped")
+              .sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)))
+              .slice(0, 6)
+              .map((r) => ({ key: String(r.id), date: String(r.next_due), title: r.name, sub: `${classLabel(r.asset_class)} · day ${r.day_of_month}${r.confirmed ? "" : " · unconfirmed"}`, amount: r.amount }))}
+            empty={<EmptyState title="No SIP debits coming up" compact />}
+          />
+        </ChartCard>
       </div>
+      </More>
+      <More title="What did well, what did not" hint="Gain by holding and type, portfolio map, and gains you booked this tax year">
       {movers.length > 0 && (
         <div className="grid g-main section">
           <ChartCard title="What moved your portfolio" subtitle="Gain or loss in rupees, biggest movers first" footer={<>Bars to the right made money; bars to the left are below what you paid.</>}>
@@ -262,52 +292,20 @@ export default function InvestmentsPage() {
           </ChartCard>
         </div>
       )}
-
-      <section className="card section">
-        <div style={{ padding: "6px 16px 0" }}>
-          <Tabs tabs={CLASS_TABS} value={tab} onChange={setTab} />
-        </div>
-        {rows.length > 0 && (
-          <div className="flex wrap" style={{ padding: "0 16px 12px", gap: 20, fontSize: 13 }}>
-            <span className="muted">Invested <strong className="num" style={{ color: "var(--navy)" }}>{inr(tabTotals.inv)}</strong></span>
-            <span className="muted">Value <strong className="num" style={{ color: "var(--navy)" }}>{inr(tabTotals.cur)}</strong></span>
-            <span className="muted">Gain <CurrencyDisplay value={tabTotals.gain} signed colored /></span>
-            <span className="muted">Return <strong className={tabTotals.ret == null ? "" : tabTotals.ret >= 0 ? "pos" : "neg"}>{pctSigned(tabTotals.ret)}</strong></span>
-          </div>
-        )}
-        <DataTable
-          columns={cols}
-          rows={rows}
-          loading={pf.loading}
-          initialSort={{ key: "current_value", dir: "desc" }}
-          empty={<EmptyState icon={TrendingUp} title="No holdings in this view" description="Add holdings with units and current price (or a statement value)." action={<button className="btn sm primary" onClick={() => hEd.create()}>Add holding</button>} />}
-        />
-      </section>
-
-      <SectionTitle title="Systematic investment plans" />
-      <section className="card">
-        <SipTable rows={sipRows.data} loading={sipRows.loading} onEdit={(r) => sEd.edit(r)} onDelete={(r) => sEd.remove(r)} />
-      </section>
-      <div className="grid g-main section">
-        <ChartCard title="SIP Allocation" subtitle="Monthly-equivalent amounts of running SIPs (paused ones left out)">
-          <DonutChart
-            loading={sips.loading}
-            data={(sips.data?.sips ?? []).filter((s) => s.status !== "paused").map((s) => ({ key: String(s.id), label: s.name, value: s.monthly_equivalent }))}
-            centerLabel="Per month"
-            emptyTitle="No active SIPs"
-          />
-        </ChartCard>
-        <ChartCard title="Next SIP debits" subtitle="Keep this much in the bank on these dates">
-          <Agenda
-            items={(sipRows.data ?? [])
-              .filter((r) => r.next_due && r.status !== "paused" && r.status !== "stopped")
-              .sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)))
-              .slice(0, 6)
-              .map((r) => ({ key: String(r.id), date: String(r.next_due), title: r.name, sub: `${classLabel(r.asset_class)} · day ${r.day_of_month}${r.confirmed ? "" : " · unconfirmed"}`, amount: r.amount }))}
-            empty={<EmptyState title="No SIP debits coming up" compact />}
-          />
-        </ChartCard>
+      <div className="section">
+        <PortfolioExplorer holdings={pf.data?.holdings} />
       </div>
+        <div className="grid g-3 section">
+        <StatTile
+          breakdown={realised ? listBd(`Realised gains, tax year ${realised.year}`, realised.rows.map((r) => ({ label: r.name, amount: r.gain, note: r.treatment })), realised.total) : null}
+          icon={BadgeIndianRupee}
+          tone={realised && realised.total < 0 ? "neg" : "teal"}
+          label="Realised gain"
+          value={realised ? <span className={realised.total >= 0 ? "pos" : "neg"}>{inr(realised.total)}</span> : "—"}
+          sub={realised ? `Tax year ${realised.year} · ${realised.rows.length} sale${realised.rows.length === 1 ? "" : "s"}` : "From capital gains you record"}
+        />
+        </div>
+      </More>
       {hEd.element}
       {sEd.element}
     </>

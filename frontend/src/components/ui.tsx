@@ -1,8 +1,8 @@
 "use client";
 import { Explain, type Breakdown } from "./Explain";
 import type { LucideIcon } from "lucide-react";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, Info, Inbox, Minus, Search, XCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, ChevronDown, Info, Inbox, Minus, Search, XCircle } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { fmtMonth, inr, inrCompact, inrSigned, isNum, pctSigned, type Maybe } from "@/lib/format";
 import type { Comparison } from "@/lib/types";
 import { CountUp, SlideIndicator, useActiveIndicator } from "@/lib/motion";
@@ -409,6 +409,50 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * v29.28: the open tab lives in the address (?tab=...), so links can point at a
+ * tab and Back returns to it. Unknown values fall back to the first tab.
+ */
+export function useTab<T extends string>(values: readonly T[]): [T, (v: T) => void] {
+  const [tab, setLocal] = useState<T>(values[0]);
+  useEffect(() => {
+    const read = () => {
+      const t = new URLSearchParams(window.location.search).get("tab") as T | null;
+      setLocal(t && values.includes(t) ? t : values[0]);
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const set = useCallback((v: T) => {
+    setLocal(v);
+    const u = new URL(window.location.href);
+    if (v === values[0]) u.searchParams.delete("tab");
+    else u.searchParams.set("tab", v);
+    window.history.replaceState(window.history.state, "", u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return [tab, set];
+}
+
+/** v29.28: detail most visits don't need, one tap away. The content mounts when opened. */
+export function More({ title, hint, children, id }: { title: string; hint?: ReactNode; children: ReactNode; id?: string }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (id && window.location.hash === `#${id}`) setOpen(true);
+  }, [id]);
+  return (
+    <section className={`more section ${open ? "open" : ""}`} id={id}>
+      <button type="button" className="more-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span><b>{title}</b>{hint && <small>{hint}</small>}</span>
+        <span className="more-cta">{open ? "Hide" : "Show"}<ChevronDown size={16} aria-hidden /></span>
+      </button>
+      {open && <div className="more-body">{children}</div>}
+    </section>
   );
 }
 

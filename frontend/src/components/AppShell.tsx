@@ -1,13 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeftRight, Bell, CalendarClock, Check, ChevronDown, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Moon, Palette, Sun, Plus, Search, Settings, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Bell, CalendarClock, CalendarDays, Check, Clock3, ChevronsLeft, ChevronsRight, LayoutDashboard, LogOut, Menu, Moon, Palette, Sun, Plus, Search, Settings, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, useApi } from "@/lib/api";
-import { fmtDate, inr } from "@/lib/format";
+import { fmtDate, fmtMonth, inr } from "@/lib/format";
 import { BRAND } from "@/lib/brand";
-import { ALL_PAGES, MONTH_PAGES, NAV, groupFor, pageFor } from "@/lib/nav";
-import { MonthPicker, useGlobalMonth } from "@/lib/month";
+import { ALL_PAGES, HUBS, groupFor, hubFor, pageFor } from "@/lib/nav";
+import { MonthPicker, monthState, useGlobalMonth } from "@/lib/month";
 import { EMERALD_PAIR, THEMES, usePrefs, usePrefsSync } from "@/lib/prefs";
 import { KoshLogo } from "./brand/KoshLogo";
 import { AnimeBackground } from "./anime/Anime";
@@ -25,7 +25,6 @@ export function openQuickAdd() {
 }
 
 const LS_SIDEBAR = "myfinance.v29.sidebarCollapsed";
-const LS_GROUPS = "kosh.nav.shut";
 
 function readLS(key: string): string | null {
   try {
@@ -44,23 +43,9 @@ function writeLS(key: string, v: string) {
 
 export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle: () => void; onNavigate: () => void }) {
   const pathname = usePathname();
-  const active = pageFor(pathname).href;
+  const active = hubFor(pathname).key;
   // Re-measure on collapse too: the highlight's width changes with the sidebar.
-  const [shut, setShut] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      setShut(JSON.parse(readLS(LS_GROUPS) || "[]"));
-    } catch {
-      /* ignore */
-    }
-  }, []);
-  const toggleGroup = (label: string) =>
-    setShut((s) => {
-      const next = s.includes(label) ? s.filter((x) => x !== label) : [...s, label];
-      writeLS(LS_GROUPS, JSON.stringify(next));
-      return next;
-    });
-  const [navRef, navBox] = useActiveIndicator<HTMLElement>(`${active}|${collapsed}|${shut.join(",")}`);
+  const [navRef, navBox] = useActiveIndicator<HTMLElement>(`${active}|${collapsed}`);
   return (
     <aside className="sidebar" aria-label="Main navigation">
       <Link href="/" className="sidebar-brand" prefetch={false} onClick={onNavigate}>
@@ -72,37 +57,26 @@ export function AppSidebar({ collapsed, onToggle, onNavigate }: { collapsed: boo
       </Link>
       <nav className="sidebar-nav has-ind" ref={navRef}>
         <SlideIndicator box={navBox} className="ind-nav" />
-        {NAV.map((g) => {
-          // A group holding the open page never folds away.
-          const holdsActive = g.items.some((i) => i.href === active);
-          const isShut = !collapsed && shut.includes(g.label) && !holdsActive;
+        {HUBS.map((h) => {
+          const Icon = h.icon;
+          const on = active === h.key;
           return (
-          <div className={`nav-group ${isShut ? "shut" : ""}`} key={g.label}>
-            <button type="button" className="nav-group-label" onClick={() => toggleGroup(g.label)} aria-expanded={!isShut}>
-              <span>{g.label}</span>
-              <ChevronDown size={12} aria-hidden className="nav-group-chev" />
-            </button>
-            <div className="nav-group-items">
-            {g.items.map((it) => {
-              const Icon = it.icon;
-              return (
-                <Link
-                  key={it.href}
-                  href={it.href}
-                  /* v29.20: don't download all 25 pages up front (slow on mobile data). */
-                  prefetch={false}
-                  className={`nav-link ${active === it.href ? "active" : ""}`}
-                  aria-current={active === it.href ? "page" : undefined}
-                  title={collapsed ? it.label : undefined}
-                  onClick={onNavigate}
-                >
-                  <Icon size={17} aria-hidden />
-                  <span>{it.label}</span>
-                </Link>
-              );
-            })}
-            </div>
-          </div>
+            <Link
+              key={h.key}
+              href={h.items[0].href}
+              /* v29.20: don't download every page up front (slow on mobile data). */
+              prefetch={false}
+              className={`nav-link nav-hub ${on ? "active" : ""}`}
+              aria-current={on ? "true" : undefined}
+              title={collapsed ? h.label : undefined}
+              onClick={onNavigate}
+            >
+              <Icon size={19} aria-hidden />
+              <span className="nav-hub-text">
+                <b>{h.label}</b>
+                <small>{h.hint}</small>
+              </span>
+            </Link>
           );
         })}
       </nav>
@@ -378,13 +352,72 @@ function ProfileMenu() {
   );
 }
 
-function HeaderMonth() {
+/**
+ * v29.28: the tabs of the open section, and under them what the figures refer
+ * to. In My Month that is the one month picker of the app; in the other money
+ * sections it says the figures are today's, so nobody expects a month to change them.
+ */
+function HubBar() {
+  const pathname = usePathname();
+  const hub = hubFor(pathname);
+  const active = pageFor(pathname).href;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Phones: bring the open tab into view without moving the page.
+    const row = ref.current;
+    const on = row?.querySelector<HTMLElement>(".on");
+    if (row && on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.clientWidth) / 2;
+  }, [active]);
+  if (hub.items.length < 2) return null;
+  return (
+    <>
+      <nav className="hub-tabs no-print" aria-label={`${hub.label} pages`} ref={ref}>
+        {hub.items.map((it) => {
+          const Icon = it.icon;
+          return (
+            <Link key={it.href} href={it.href} prefetch={false} className={active === it.href ? "on" : ""} aria-current={active === it.href ? "page" : undefined}>
+              <Icon size={16} aria-hidden /> {it.tab}
+            </Link>
+          );
+        })}
+      </nav>
+      {hub.scope === "month" && <MonthBar />}
+      {hub.scope === "today" && <TodayBar />}
+    </>
+  );
+}
+
+function MonthBar() {
   const [month, setMonth] = useGlobalMonth();
-  return <MonthPicker month={month} onChange={setMonth} className="header-month" />;
+  const state = monthState(month);
+  return (
+    <div className={`scope-bar month-bar ${state}`}>
+      <MonthPicker month={month} onChange={setMonth} />
+      <p>
+        {state === "future" ? (
+          <><b>{fmtMonth(month, true)} has not started.</b> You see planned bills and anything already entered.</>
+        ) : (
+          <>Everything in My Month is for <b>{fmtMonth(month, true)}</b>{state === "current" ? " so far" : ""}.</>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function TodayBar() {
+  const [today, setToday] = useState("");
+  useEffect(() => setToday(new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric" }).format(new Date())), []);
+  return (
+    <div className="scope-bar today-bar no-print">
+      <p><Clock3 size={14} aria-hidden /> Figures as of today{today && <>, <b>{today}</b></>}. For one month, open <Link href="/month">My Month</Link>.</p>
+    </div>
+  );
 }
 
 function BottomNav({ onMore, onAdd }: { onMore: () => void; onAdd: () => void }) {
-  const active = pageFor(usePathname()).href;
+  const pathname = usePathname();
+  const hub = hubFor(pathname).key;
+  const active = pageFor(pathname).href === "/obligations" ? "/obligations" : hub === "month" ? "/month" : hub === "home" ? "/" : "";
   const [bnRef, bnBox] = useActiveIndicator<HTMLElement>(active);
   const item = (href: string, label: string, Icon: typeof Plus) => (
     <Link href={href} className={`bn-item ${active === href ? "on" : ""}`} aria-current={active === href ? "page" : undefined}>
@@ -396,7 +429,7 @@ function BottomNav({ onMore, onAdd }: { onMore: () => void; onAdd: () => void })
     <nav className="bottom-nav has-ind" aria-label="Quick navigation" ref={bnRef}>
       <SlideIndicator box={bnBox} className="ind-bn" />
       {item("/", "Home", LayoutDashboard)}
-      {item("/transactions", "Activity", ArrowLeftRight)}
+      {item("/month", "My Month", CalendarDays)}
       <button className="bn-add" onClick={onAdd} aria-label="Quick add transaction">
         <Plus size={26} />
       </button>
@@ -413,7 +446,6 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
   const pathname = usePathname();
   const page = pageFor(pathname);
   const group = groupFor(pathname);
-  const route = pathname.replace(/\/$/, "") || "/";
   const [today, setToday] = useState("");
   useEffect(() => {
     setToday(new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date()));
@@ -425,11 +457,10 @@ export function AppHeader({ onMenu }: { onMenu: () => void }) {
       </button>
       <div className="header-title" key={page.href}>
         <div className="header-crumb">{group}<span aria-hidden> / </span><span suppressHydrationWarning>{today}</span></div>
-        <h1>{page.label}</h1>
+        <h1>{page.tab}</h1>
         <p>{page.description}</p>
       </div>
       <div className="header-tools">
-        {MONTH_PAGES.has(route) && <HeaderMonth />}
         <GlobalSearch />
         <button className="btn primary sm header-add" onClick={openQuickAdd}>
           <Plus size={15} /> Quick add
@@ -465,7 +496,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     return () => window.removeEventListener("myfinance:quickadd", open);
   }, []);
+  // v29.28: the pages are pre-built files, so the month inside them is the month
+  // of the build. Draw month bar and page only in the browser, where today is known.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
+    setReady(true);
     if (readLS(LS_SIDEBAR) === "1") setCollapsed(true);
   }, []);
   useEffect(() => setMobileOpen(false), [pathname]);
@@ -490,17 +525,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="main">
         <DemoRibbon />
         <AppHeader onMenu={() => setMobileOpen(true)} />
-        {MONTH_PAGES.has(pathname.replace(/\/$/, "") || "/") && (
-          <div className="mobile-month">
-            <HeaderMonth />
-          </div>
-        )}
+        {ready && <HubBar />}
         <main className="content">
-          <NewLookBanner />
+          {pathname === "/" && <NewLookBanner />}
           <IosInstallHint />
           {/* Keyed by route so each page plays its entrance (see "motion" in globals.css). */}
           <div className="page-anim" key={pathname} data-page={pathname.replace(/\/$/, "") || "/"}>
-            {children}
+            {ready && children}
           </div>
         </main>
       </div>

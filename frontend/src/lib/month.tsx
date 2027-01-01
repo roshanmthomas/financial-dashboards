@@ -1,4 +1,5 @@
 "use client";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { fmtMonth, monthKey, shiftMonth } from "./format";
 
@@ -39,17 +40,40 @@ export function useGlobalMonth(): [string, (m: string) => void] {
   return [month, set];
 }
 
-export function MonthPicker({ month, onChange, className, futureMonths = 0 }: { month: string; onChange: (m: string) => void; className?: string; futureMonths?: number }) {
+/** How far ahead a month can be picked: planned bills are known, spends are not. */
+export const FUTURE_MONTHS = 12;
+const PAST_MONTHS = 36;
+
+/**
+ * Previous / next buttons around a month list. The list is a native <select>,
+ * so phones open their own large picker.
+ */
+export function MonthPicker({ month, onChange, className, futureMonths = FUTURE_MONTHS }: { month: string; onChange: (m: string) => void; className?: string; futureMonths?: number }) {
   const current = monthKey();
   const last = shiftMonth(current, futureMonths);
+  const options = Array.from({ length: PAST_MONTHS + futureMonths + 1 }, (_, i) => shiftMonth(last, -i));
+  if (!options.includes(month)) options.push(month);
   return (
-    <div className={`flex month-picker ${className ?? ""}`} role="group" aria-label="Month">
-      <button className="btn sm" onClick={() => onChange(shiftMonth(month, -1))} aria-label="Previous month">‹</button>
-      <strong key={month} className="month-flip" style={{ minWidth: 120, textAlign: "center" }}>{fmtMonth(month, true)}</strong>
-      <button className="btn sm" onClick={() => onChange(shiftMonth(month, 1))} aria-label="Next month" disabled={month >= last}>›</button>
+    <div className={`month-picker ${className ?? ""}`} role="group" aria-label="Month">
+      <button className="month-step" onClick={() => onChange(shiftMonth(month, -1))} aria-label="Previous month"><ChevronLeft size={20} aria-hidden /></button>
+      <span className="month-select">
+        <select value={month} onChange={(e) => onChange(e.target.value)} aria-label="Choose a month">
+          {options.map((m) => (
+            <option key={m} value={m}>{fmtMonth(m, true)}{m === current ? " (this month)" : ""}</option>
+          ))}
+        </select>
+        <strong key={month} className="month-flip" aria-hidden>{fmtMonth(month, true)}<ChevronDown size={16} /></strong>
+      </span>
+      <button className="month-step" onClick={() => onChange(shiftMonth(month, 1))} aria-label="Next month" disabled={month >= last}><ChevronRight size={20} aria-hidden /></button>
       {month !== current && (
-        <button className="btn sm ghost" onClick={() => onChange(current)}>This month</button>
+        <button className="btn sm month-today" onClick={() => onChange(current)}>This month</button>
       )}
     </div>
   );
+}
+
+/** Past, running or not started yet: decides the wording around a month's figures. */
+export function monthState(month: string): "past" | "current" | "future" {
+  const now = monthKey();
+  return month === now ? "current" : month < now ? "past" : "future";
 }

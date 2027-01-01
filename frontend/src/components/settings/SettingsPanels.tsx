@@ -260,7 +260,7 @@ export function FinancialSettingsPanel() {
         <div className="stat-list">
           <StatLine label="Tax profile & regime" value={<Link href="/tax">Tax</Link>} />
           <StatLine label="Spend buckets (needs / wants)" value={<Link href="/money-flow">Where Money Went</Link>} />
-          <StatLine label="Budgets & goals" value={<Link href="/budgets">Goals &amp; Budgets</Link>} />
+          <StatLine label="Budgets & goals" value={<><Link href="/budgets">Budgets</Link> · <Link href="/goals">Goals</Link></>} />
           <StatLine label="Allocation targets" value={<Link href="/allocation">Investment Allocation</Link>} />
           <StatLine label="Assistant model" value={<Link href="/ask">Ask Kosh</Link>} />
           <StatLine label="Categories & shop rules" value={<span className="muted small">Categories tab on this page</span>} />

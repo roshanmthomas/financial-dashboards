@@ -35,6 +35,9 @@ export const OTHER = "var(--c9)";
 /** Deep brand ink for the single "total" series (net worth, savings, invested). */
 export const INK = "var(--ink)";
 export const NEG = "var(--negative)";
+export const WARN = "var(--warning)";
+/** Parts under one rupee are rounding, not money: never drawn or listed. */
+export const MIN_PART = 1;
 export const GRID = "var(--grid)";
 export const AXIS = { fontSize: 11.5, fill: "var(--text-muted)" };
 export const CURSOR = { fill: "var(--cursor)" };
@@ -304,6 +307,35 @@ export function CashFlowChart({ months, loading, height = 300 }: { months?: Cash
         </BarChart>
       </Frame>
       {!empty && !loading && <Legend items={CF_SERIES.map((s) => ({ label: s.label, color: s.color }))} />}
+    </>
+  );
+}
+
+/* ------------------------------------------------------- MonthTrendChart */
+/** v29.28: two bars a month, spent and saved. The open month is solid; the others are quiet and can be tapped. */
+export function MonthTrendChart({ rows, selected, onPick, height = 250 }: { rows: { month: string; income: number; spent: number; saved: number }[]; selected: string; onPick: (m: string) => void; height?: number }) {
+  const data = rows.filter((r, i) => r.income > 0 || r.spent > 0 || r.month === selected || rows.slice(0, i).some((x) => x.income > 0 || x.spent > 0));
+  const empty = !rows.some((r) => r.income > 0 || r.spent > 0) ? <EmptyState icon={BarChart3} title="No earlier months to compare yet" compact /> : null;
+  const pick = (d: unknown) => {
+    const m = (d as { payload?: { month?: string }; month?: string })?.payload?.month ?? (d as { month?: string })?.month;
+    if (m) onPick(m);
+  };
+  return (
+    <>
+      <Frame height={height} empty={empty} table={{ label: "Income, spending and savings by month", head: ["Month", "Income", "Spent", "Saved"], rows: data.map((r) => [fmtMonth(r.month, true), inr(r.income), inr(r.spent), inr(r.saved)]) }}>
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barGap={3} barCategoryGap="28%">
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="month" tickFormatter={(m) => fmtMonth(m)} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
+          <YAxis tickFormatter={inrCompact} tick={AXIS} tickLine={false} axisLine={false} width={60} />
+          <Tooltip cursor={CURSOR} content={<ChartTooltip labelFormatter={(m) => fmtMonth(m, true)} />} />
+          {([["spent", "Spent", SERIES[1]], ["saved", "Saved", SERIES[0]]] as const).map(([k, name, color]) => (
+            <Bar {...DRAW} key={k} dataKey={k} name={name} fill={color} radius={[4, 4, 0, 0]} maxBarSize={30} onClick={pick} style={{ cursor: "pointer" }}>
+              {data.map((r) => <Cell key={r.month} fillOpacity={r.month === selected ? 1 : 0.42} />)}
+            </Bar>
+          ))}
+        </BarChart>
+      </Frame>
+      {!empty && <Legend items={[{ label: "Spent", color: SERIES[1] }, { label: "Saved (invested, loan principal, kept in bank)", color: SERIES[0] }]} />}
     </>
   );
 }

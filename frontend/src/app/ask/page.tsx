@@ -6,7 +6,7 @@ import { ArrowUp, Cloud, Laptop, Lock, RotateCcw, Settings2, Sparkles } from "lu
 import { Alert, PageHeader, Segmented } from "@/components/ui";
 import { API_URL, api, invalidate, useApi } from "@/lib/api";
 import { toast } from "@/components/Toast";
-import { useGlobalMonth } from "@/lib/month";
+import { MonthPicker, useGlobalMonth } from "@/lib/month";
 import { fmtMonth, monthKey } from "@/lib/format";
 
 type Status = {
@@ -43,7 +43,7 @@ const PAGE: Record<string, string> = {
   get_loans: "/loans",
   get_people_balances: "/people",
   get_investments: "/investments",
-  get_monthly_history: "/transactions",
+  get_monthly_history: "/?tab=trends",
   get_money_leaks: "/leaks",
 };
 
@@ -173,7 +173,8 @@ export default function AskPage() {
         title="Ask Kosh"
         description="Ask about your money in plain words. Answers come only from the figures Kosh already has."
         actions={
-          <div className="flex">
+          <div className="flex wrap">
+            <MonthPicker month={month} onChange={setMonth} futureMonths={0} />
             {msgs.length > 0 && (
               <button className="btn sm" onClick={() => setMsgs([])} disabled={busy}>
                 <RotateCcw size={14} /> New chat
@@ -188,7 +189,7 @@ export default function AskPage() {
 
       {focus && (
         <Alert tone="info">
-          Questions that don&apos;t name a month are answered for <b>{fmtMonth(focus, true)}</b>, the month picked above.{" "}
+          Questions that don&apos;t name a month are answered for <b>{fmtMonth(focus, true)}</b>, the month picked at the top of this page.{" "}
           <button className="link-btn" onClick={() => setMonth(monthKey())}>Use this month</button>
         </Alert>
       )}

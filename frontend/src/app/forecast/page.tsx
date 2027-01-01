@@ -7,7 +7,7 @@ import { Insight } from "@/components/Insight";
 import { StatTile } from "@/components/visuals";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AXIS, ChartTooltip, GRID, INK, Legend, SERIES } from "@/components/charts";
-import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented, More } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { fmtMonth, inr, inrCompact } from "@/lib/format";
 
@@ -114,12 +114,12 @@ export default function ForecastPage() {
               <Legend items={[{ label: "Projected net worth", color: INK, dashed: true }, { label: "Projected investments", color: SERIES[0], dashed: true }]} />
             </ChartCard>
           </div>
-          <div className="section">
+          <More title="Try a different amount" hint="See what saving more, or paying a loan faster, would do">
             <WhatIfSimulator />
-          </div>
-          <div className="section">
-            <Alert tone="info">Method: investments grow at the assumed return (compounded monthly) and receive the monthly addition; other assets and liabilities are held flat. Taxes, inflation and loan amortisation are not modelled.</Alert>
-          </div>
+          </More>
+          <More title="How this is worked out" hint="What is and is not included">
+            <p className="small" style={{ margin: 0 }}>Investments grow at the assumed return (compounded monthly) and receive the monthly addition; other assets and liabilities are held flat. Taxes, inflation and loan amortisation are not modelled.</p>
+          </More>
         </>
       ) : null}
     </>

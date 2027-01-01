@@ -11,7 +11,7 @@ import { ChartCard, EmptyState, LoadingState, StatLine, StatusBadge } from "@/co
 import { StatTile } from "@/components/visuals";
 import { api, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, pct } from "@/lib/format";
-import { useGlobalMonth } from "@/lib/month";
+import { MonthPicker, useGlobalMonth } from "@/lib/month";
 import type { CashflowMonth } from "@/lib/types";
 import type { CloseData, ReconRow } from "@/lib/money";
 import { ArrowDownCircle, Landmark, Percent, Scale } from "lucide-react";
@@ -191,12 +191,13 @@ const RECON_LABEL: Record<ReconRow["status"], [string, string]> = {
 };
 
 export function ReconciliationReport() {
-  const [month] = useGlobalMonth();
+  const [month, setMonth] = useGlobalMonth();
   const { data, loading } = useApi<CloseData>(`/api/money/close?month=${month}`);
   if (loading && !data) return <LoadingState height={300} />;
   if (!data) return null;
   return (
     <div className="section">
+      <div style={{ marginBottom: 14 }}><MonthPicker month={month} onChange={setMonth} futureMonths={0} /></div>
       <div className="grid g-3">
         <StatTile icon={Scale} tone="teal" label="Accounts reconciled" value={`${data.reconciled_count} / ${data.accounts.length}`} sub={fmtMonth(data.month, true)} />
         <StatTile icon={ArrowDownCircle} tone="neg" label="Out with no record" value={inr(data.untracked_out)} />

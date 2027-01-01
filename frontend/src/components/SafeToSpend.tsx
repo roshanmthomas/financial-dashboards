@@ -35,7 +35,7 @@ export function SafeToSpendTile() {
       sub={
         <>
           {neg ? "Short by this much for bills due before " : `${inr(data.per_day)} a day for ${data.days_left} days, to `}
-          {fmtDate(data.next_salary, true)} · <Link href="/money-flow#safe">how</Link>
+          {fmtDate(data.next_salary, true)} · <Link href="/#safe">how</Link>
         </>
       }
       meter={data.spendable > 0 ? { value: Math.max(0, Math.min(100, (data.due_total / data.spendable) * 100)), tone: neg ? "neg" : "ochre", label: "Share already promised to bills" } : undefined}

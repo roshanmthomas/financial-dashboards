@@ -1,12 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
 import { CalendarClock, FileUp } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { Explain } from "./Explain";
 import { listBd } from "@/lib/breakdowns";
 import { fmtDate, fmtMonth, inr } from "@/lib/format";
-import { MonthPicker, useGlobalMonth } from "@/lib/month";
+import { useGlobalMonth } from "@/lib/month";
 import { OTHER, SERIES } from "./charts";
 import { ChartCard, EmptyState } from "./ui";
 import { SegmentBar } from "./visuals";
@@ -27,8 +26,7 @@ type CardSpendData = { month: string; cards: CardBill[] };
  * bill: card EMIs and premiums/bills charged to the card. Future months work too.
  */
 export function CardSpend() {
-  const [globalMonth] = useGlobalMonth();
-  const [month, setMonth] = useState(globalMonth);
+  const [month] = useGlobalMonth();
   const { data } = useApi<CardSpendData>(`/api/money/card-spend?month=${month}`);
   const cats = Array.from(new Set((data?.cards ?? []).flatMap((c) => c.categories.map((x) => x.category))));
   const color = (c: string) => (c === "Uncategorised" ? OTHER : SERIES[cats.indexOf(c) % SERIES.length]);
@@ -36,7 +34,6 @@ export function CardSpend() {
     <ChartCard
       title="What each card was used for"
       subtitle={`Bills due in ${fmtMonth(month, true)}: spends in each card's billing cycle, plus card EMIs and premiums charged to it. Paying the bill is a transfer, so nothing is counted twice.`}
-      action={<MonthPicker month={month} onChange={setMonth} futureMonths={12} />}
     >
       {!data || data.cards.length === 0 ? (
         <EmptyState
@@ -44,7 +41,7 @@ export function CardSpend() {
           icon={FileUp}
           title="Nothing on a card bill this month"
           description="Add a statement day and due day to each card, and import the card statement (CSV) so every spend gets a category."
-          action={<Link className="btn sm primary" href="/close#import">Import a statement</Link>}
+          action={<Link className="btn sm primary" href="/close?tab=import">Import a statement</Link>}
         />
       ) : (
         <div className="bucket-list">
@@ -84,7 +81,7 @@ export function CardSpend() {
               )}
             </div>
           ))}
-          <Link className="small" href="/close#import">Import another statement</Link>
+          <Link className="small" href="/close?tab=import">Import another statement</Link>
         </div>
       )}
     </ChartCard>

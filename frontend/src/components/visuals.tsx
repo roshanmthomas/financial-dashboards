@@ -221,6 +221,7 @@ export function DivergingBars({
   posLabel,
   negLabel,
   zeroLabel = "Settled",
+  lessIsGood = false,
   format = (v: number) => inr(v),
 }: {
   rows: { key: string | number; label: ReactNode; value: number; sub?: ReactNode }[];
@@ -228,12 +229,14 @@ export function DivergingBars({
   negLabel: string;
   /** Text shown for a value of zero. */
   zeroLabel?: string;
+  /** Spending changes: an increase is the one to look at, so it takes the warning colour. */
+  lessIsGood?: boolean;
   /** Formats the absolute value; the sign is added in front. */
   format?: (v: number) => string;
 }) {
   const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
   return (
-    <div className="divbars">
+    <div className={`divbars ${lessIsGood ? "less-good" : ""}`}>
       <div className="db-axis-labels">
         <span>← {negLabel}</span>
         <span>{posLabel} →</span>

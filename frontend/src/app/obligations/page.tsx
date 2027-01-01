@@ -1,13 +1,13 @@
 "use client";
 import { listBd } from "@/lib/breakdowns";
-import { AlertOctagon, CalendarClock, CalendarRange, CircleHelp, Plus } from "lucide-react";
+import { AlertOctagon, CalendarClock, CalendarRange, Plus } from "lucide-react";
 import { DonutChart, INK, SERIES, StackedBarChart } from "@/components/charts";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/DataTable";
 import { ObligationTable } from "@/components/domain";
 import { useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
-import { Alert, ChartCard, EmptyState, PageHeader, Segmented, StatusBadge, Tabs } from "@/components/ui";
+import { ChartCard, EmptyState, PageHeader, Segmented, StatusBadge, Tabs, More } from "@/components/ui";
 import { StatTile } from "@/components/visuals";
 import { useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, monthKey, shiftMonth, titleCase } from "@/lib/format";
@@ -65,9 +65,9 @@ export default function ObligationsPage() {
   return (
     <>
       <PageHeader
-        title="Upcoming Obligations"
-        description="Generated from confirmed schedules: SIPs, loan EMIs, insurance and LIC premiums, credit card dues, repayment plans and your recurring bills. Estimated amounts are labelled."
-        actions={<button className="btn primary" onClick={() => ed.create()}><Plus size={15} /> Add recurring obligation</button>}
+        title="Upcoming bills"
+        description="SIPs, EMIs, premiums, card bills and rent still to pay. Tap Mark paid once one goes out."
+        actions={<button className="btn primary" onClick={() => ed.create()}><Plus size={15} /> Add a regular bill</button>}
       />
       {(() => {
         const need30 = next30.reduce((a, o) => a + o.amount, 0);
@@ -119,26 +119,17 @@ export default function ObligationsPage() {
           />
         );
       })()}
-      <div className="grid g-4">
-        <StatTile breakdown={listBd("Overdue", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(overdue), overdue.reduce((s, o) => s + o.amount, 0), "Mark paid, Skip or Not this payment to clear.")} icon={AlertOctagon} tone={overdue.length ? "neg" : "teal"} label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} item(s)`} />
-        <StatTile breakdown={listBd("Due in 30 days", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(next30), next30.reduce((s, o) => s + o.amount, 0))} icon={CalendarClock} tone="ochre" label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} item(s)`} />
-        <StatTile breakdown={listBd(`Due in ${days} days`, ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(unpaid), unpaid.reduce((s, o) => s + o.amount, 0), "Includes overdue items.")} icon={CalendarRange} tone="ink" label={`Due in ${days} days`} value={inr(unpaid.reduce((s, o) => s + o.amount, 0))} sub={`${unpaid.length} unpaid item(s)`} />
-        <StatTile breakdown={listBd("Estimated items", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(unpaid.filter((o) => o.estimated || !o.confirmed)), undefined, "Confirm the amount or schedule to make these exact.")} icon={CircleHelp} tone="olive" label="Estimated items" value={String(unpaid.filter((o) => o.estimated || !o.confirmed).length)} sub="Amount or schedule not confirmed" />
-      </div>
-      <div className="grid g-main section">
-        <ChartCard title="Cash Needed by Month" subtitle={`Unpaid obligations in the next ${days} days, by type`}>
-          <StackedBarChart rows={byMonth.rows} series={byMonth.series} colorFor={kindColor} loading={obs.loading} height={240} emptyTitle="Nothing due in this window" />
-        </ChartCard>
-        <ChartCard title="Mix by Type" subtitle="Where the upcoming money goes">
-          <DonutChart data={byKind} colorFor={kindColor} centerLabel={`Next ${days} days`} height={170} emptyTitle="Nothing due" />
-        </ChartCard>
+      <div className="grid g-3">
+        <StatTile breakdown={listBd("Overdue", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(overdue), overdue.reduce((s, o) => s + o.amount, 0), "Mark paid, Skip or Not this payment to clear.")} icon={AlertOctagon} tone={overdue.length ? "neg" : "teal"} label="Overdue" value={<span className={overdue.length ? "neg" : ""}>{inr(overdue.reduce((s, o) => s + o.amount, 0))}</span>} sub={`${overdue.length} to pay`} />
+        <StatTile breakdown={listBd("Due in 30 days", ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(next30), next30.reduce((s, o) => s + o.amount, 0))} icon={CalendarClock} tone="ochre" label="Due in 30 days" value={inr(next30.reduce((s, o) => s + o.amount, 0))} sub={`${next30.length} to pay`} />
+        <StatTile breakdown={listBd(`Due in ${days} days`, ((xs: Obligation[]) => xs.map((o) => ({ label: o.description, amount: o.amount, note: `${fmtDate(o.due_date, true)}${o.estimated ? " · estimate" : ""}` })))(unpaid), unpaid.reduce((s, o) => s + o.amount, 0), "Includes overdue items.")} icon={CalendarRange} tone="ink" label={`Due in ${days} days`} value={inr(unpaid.reduce((s, o) => s + o.amount, 0))} sub={`${unpaid.length} unpaid to pay`} />
       </div>
       <div className="section">
         <Tabs
           tabs={[
-            { value: "list", label: "Schedule" },
+            { value: "list", label: "List" },
             { value: "calendar", label: "Calendar" },
-            { value: "recurring", label: "Recurring obligations" },
+            { value: "recurring", label: "Regular bills" },
           ]}
           value={view}
           onChange={setView}
@@ -159,11 +150,11 @@ export default function ObligationsPage() {
         )}
         {view === "calendar" && <Calendar items={(obs.data ?? []).filter((o) => !kind || o.kind === kind)} />}
         {view === "recurring" && (
-          <ChartCard title="Recurring obligations" subtitle="Rent, LIC, school fees, subscriptions and other confirmed bills">
+          <ChartCard title="Regular bills" subtitle="Rent, LIC, school fees, subscriptions and other confirmed bills">
             <DataTable
               rows={recurring.data}
               loading={recurring.loading}
-              empty={<EmptyState title="No recurring obligations" compact action={<button className="btn sm" onClick={() => ed.create()}>Add one</button>} />}
+              empty={<EmptyState title="No regular bills yet" compact action={<button className="btn sm" onClick={() => ed.create()}>Add one</button>} />}
               columns={[
                 { key: "name", header: "Description", render: (r) => <span className="cell-main">{String(r.name)}</span> },
                 { key: "kind", header: "Kind", render: (r) => (r.kind === "lic" ? "LIC" : titleCase(String(r.kind))) },
@@ -177,9 +168,19 @@ export default function ObligationsPage() {
           </ChartCard>
         )}
       </div>
-      <div className="section">
-        <Alert tone="info">A payment you already recorded (by hand, from a statement or from Gmail) counts as paid when its type and amount match, dated in the due month or within a week: it shows as "Matched". If it was something else, press Not this payment. A SIP date that has passed stays listed until you Mark paid or Skip. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid lets you mark its EMIs and the friends who repay them in one go.</Alert>
+      <More title="Charts" hint="Cash needed by month, and by type">
+      <div className="grid g-main section">
+        <ChartCard title="Cash Needed by Month" subtitle={`Unpaid obligations in the next ${days} days, by type`}>
+          <StackedBarChart rows={byMonth.rows} series={byMonth.series} colorFor={kindColor} loading={obs.loading} height={240} emptyTitle="Nothing due in this window" />
+        </ChartCard>
+        <ChartCard title="Mix by Type" subtitle="Where the upcoming money goes">
+          <DonutChart data={byKind} colorFor={kindColor} centerLabel={`Next ${days} days`} height={170} emptyTitle="Nothing due" />
+        </ChartCard>
       </div>
+      </More>
+      <More title="How payments are matched" hint="Why a bill shows as paid, and how EMIs and card bills work">
+        <p className="small" style={{ margin: 0 }}>A payment you already recorded (by hand, from a statement or from Gmail) counts as paid when its type and amount match, dated in the due month or within a week: it shows as &quot;Matched&quot;. If it was something else, press Not this payment. A SIP date that has passed stays listed until you Mark paid or Skip. Loan EMIs are marked paid from the Loans page so outstanding principal stays correct. Credit card EMIs are paid with the card bill: marking that bill paid lets you mark its EMIs and the friends who repay them in one go.</p>
+      </More>
       {ed.element}
     </>
   );

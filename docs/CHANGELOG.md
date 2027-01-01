@@ -1,5 +1,19 @@
 # Changelog
 
+## 29.28.0 · 2027-01-01 · My Month, and calmer tabs
+
+- **My Month**: a new section where every figure is for the one month you pick. Tabs: Summary, Spending, Where it went, Transactions, Bills, Budgets, Month-end check. The month picker sits under the tabs and stays when you reload.
+- **Month summary** reads like a statement: money in, fixed bills, personal spending, EMIs, investments, bills still to pay, and what is left. Every line opens its details and the last line equals "left" on every other page.
+- **Spend less next month**: fees paid, categories above your own usual, repeat charges, and 20% trims marked as examples. Tick the ones you will do, see what you would keep and how far that takes your first goal, and set a budget limit in one tap.
+- **Fixed, months that did not change**: the Transactions story and list, card spends, settling with people, and the "every rupee" row on the Overview ignored the chosen month or had their own.
+- **Seven sections on the left** (Home, My Month, What I Have, What I Owe, Plan Ahead, Ask Kosh, More) instead of 24 links; pages of a section are tabs across the top. All old links still work.
+- **Home** shows only where you stand today, plus a Month by month tab. The month picker moved from here to My Month.
+- **Calmer tabs**: at most four figures, one main chart, and the rest under "Show". A few boxes that repeated a figure shown elsewhere on the same tab were dropped. Goals and Bills got their own tabs, and card spends moved from Credit cards to My Month, Bills.
+- Month-end check: a finished month no longer stays open because of bills that fell due later.
+- New endpoints: `GET /api/money/month`, `GET /api/money/month-rows`. No database change; no existing calculation changed.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
 ## 29.27.0 · 2027-01-01 · Midnight Emerald, dark and light
 
 - **Two new themes on every tab**: Midnight Emerald (dark) and Emerald Light. Same layouts and figures; new colours, sans-serif figures, emerald hero, buttons and card faces.

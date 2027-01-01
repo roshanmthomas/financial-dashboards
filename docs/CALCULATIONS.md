@@ -62,6 +62,12 @@ Excluded from every cash-flow figure:
 
 Monthly income/expense KPIs on the Overview are month-to-date. Expenses are compared with the same days of last month (1–8 Dec against 1–8 Nov), only when last month has transactions.
 
+### Month summary (29.28)
+
+`GET /api/money/month` adds no new figure. Income − fixed bills − personal spending − invested − EMIs − repaid to people − still to pay − own share of chits + what people pay for their EMIs = left, the same `left` as `month_plan`. Fixed bills are spends that pay a set commitment or sit in a fixed category (rent, premiums, fees); all other spends are personal. Their sum is the one monthly expense.
+
+Ideas to spend less use the chosen month (the month before it until the 15th of the current one). "Usual" is the average of up to three earlier months with records. A category is offered once, so the ideas can be added up.
+
 ## Credit cards
 
 Each bank has one **shared limit** (`card_groups`). Cards belong to a bank.

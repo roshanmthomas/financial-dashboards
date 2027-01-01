@@ -1,30 +1,33 @@
 "use client";
-import { listBd } from "@/lib/breakdowns";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, CheckCircle2, Circle, FileUp, ListChecks, Plus, Scale, Wand2 } from "lucide-react";
+import { CheckCircle2, Circle, FileUp, Plus, Scale, Wand2 } from "lucide-react";
 import { Insight } from "@/components/Insight";
-import { StatTile } from "@/components/visuals";
-import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented, StatusBadge } from "@/components/ui";
+import { Alert, ChartCard, EmptyState, LoadingState, PageHeader, Segmented, StatusBadge, Tabs, useTab } from "@/components/ui";
 import { useResourceEditor } from "@/components/forms";
 import { toast } from "@/components/Toast";
 import { api, mutate, useApi } from "@/lib/api";
 import { fmtDate, fmtMonth, inr, pct } from "@/lib/format";
 import { useGlobalMonth } from "@/lib/month";
 import { SalaryCard } from "@/components/SalaryCard";
-import type { CloseData, ReconRow, SalarySetting } from "@/lib/money";
+import type { CloseData, ReconRow } from "@/lib/money";
 import type { Row } from "@/lib/types";
 
 export default function ClosePage() {
   const [month] = useGlobalMonth();
   const { data, loading, error } = useApi<CloseData>(`/api/money/close?month=${month}`);
+  const [tab, setTab] = useTab(["check", "import", "rules"] as const);
   const done = data?.checklist.filter((c) => c.done).length ?? 0;
   return (
     <>
       <PageHeader
-        title="Month-end Close"
+        title="Month-end check"
         description="What an accountant does every month: match each bank balance with what was recorded, so every rupee is explained."
       />
+      <Tabs tabs={[{ value: "check", label: "Match balances" }, { value: "import", label: "Import a statement" }, { value: "rules", label: "Salary & rules" }]} value={tab} onChange={setTab} />
+      {tab === "import" && <StatementImport />}
+      {tab === "rules" && <><SalaryCard /><div className="section"><Rules /></div></>}
+      {tab === "check" && <>
       {error && <Alert tone="error">{error}</Alert>}
       {loading && !data ? (
         <LoadingState height={300} />
@@ -53,13 +56,8 @@ export default function ClosePage() {
             ]}
           />
 
-          <div className="grid g-3 section">
-            <StatTile breakdown={{ title: "Close checklist", lines: data.checklist.map((c) => ({ label: c.label, value: c.done ? 1 : 0, op: "" as const, plain: true, note: c.detail, tone: c.done ? ("pos" as const) : ("neg" as const) })), foot: "1 = done, 0 = still to do." }} icon={ListChecks} tone={done === data.checklist.length ? "teal" : "ochre"} label="Close checklist" value={`${done} / ${data.checklist.length}`} meter={{ value: (100 * done) / Math.max(data.checklist.length, 1), label: "Checklist done" }} />
-            <StatTile breakdown={listBd("Out with no record, per account", data.accounts.filter((a) => (a.gap ?? 0) > 0).map((a) => ({ label: a.name, amount: a.gap ?? 0, note: `expected ${inr(a.expected ?? 0)} · actual ${inr(a.closing ?? 0)}` })), data.untracked_out, "Expected = opening + in − out. Gap = expected − actual closing.")} icon={Scale} tone={data.untracked_out > 0 ? "neg" : "teal"} label="Out with no record" value={inr(data.untracked_out)} sub="Bank fell by more than the rows say" />
-            <StatTile icon={BadgeCheck} tone="olive" label="Money out explained" value={pct(data.tracked_pct, 0)} sub={`${data.reconciled_count} account${data.reconciled_count === 1 ? "" : "s"} matched`} />
-          </div>
-
-          <div className="grid g-2 section close-grid">
+          <div className="section close-stack">
+            <Reconcile data={data} month={month} />
             <ChartCard title="Checklist" subtitle="Tick everything off before the month is closed">
               <ul className="close-list">
                 {data.checklist.map((c) => (
@@ -73,20 +71,10 @@ export default function ClosePage() {
                 ))}
               </ul>
             </ChartCard>
-            <SalaryCard />
-          </div>
-
-          <div className="section">
-            <Reconcile data={data} month={month} />
-          </div>
-          <div className="section" id="import">
-            <StatementImport />
-          </div>
-          <div className="section">
-            <Rules />
           </div>
         </>
       ) : null}
+      </>}
     </>
   );
 }
@@ -187,7 +175,7 @@ function Reconcile({ data, month }: { data: CloseData; month: string }) {
         </table>
       </div>
       <p className="muted small" style={{ marginBottom: 0 }}>
-        Tip: look in your bank app for UPI payments, ATM withdrawals and auto-debits in this month that aren&apos;t in Kosh. Add them with Quick add, or import the statement below.
+        Tip: look in your bank app for UPI payments, ATM withdrawals and auto-debits in this month that aren&apos;t in Kosh. Add them with Quick add, or import the statement.
       </p>
     </ChartCard>
   );

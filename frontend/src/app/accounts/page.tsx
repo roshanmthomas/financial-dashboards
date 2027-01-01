@@ -9,7 +9,7 @@ import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, Modal, useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
 import { toast } from "@/components/Toast";
-import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge } from "@/components/ui";
+import { ChartCard, CurrencyDisplay, EmptyState, PageHeader, SectionTitle, StatLine, StatusBadge, More } from "@/components/ui";
 import { mutate, useApi } from "@/lib/api";
 import { fmtDate, inr, parseISO, pct, sentence, todayISO } from "@/lib/format";
 
@@ -65,7 +65,7 @@ export default function AccountsPage() {
   return (
     <>
       <PageHeader
-        title="Accounts & Net Worth"
+        title="Bank & net worth"
         description="Keep balances current, then capture a month-end snapshot to build your net-worth history."
         actions={
           <>
@@ -201,14 +201,13 @@ export default function AccountsPage() {
         </p>
       )}
 
-      <div className="grid g-main section">
-        <WealthTimeline />
-        <Achievements />
-      </div>
-      <div className="grid g-main section">
-        <ChartCard title="Net Worth Trend" subtitle="From captured month-end snapshots only">
+      <div className="section">
+        <ChartCard title="Net worth over time" subtitle="From the snapshots you save at month end">
           <NetWorthChart history={hist.data} loading={hist.loading} />
         </ChartCard>
+      </div>
+
+      <More title="Saved snapshots and milestones" hint="Every month-end you saved, and what you reached">
         <ChartCard title="Snapshots" subtitle="Recorded positions (latest per month is charted)">
           <DataTable
             rows={snaps.data}
@@ -223,7 +222,11 @@ export default function AccountsPage() {
             ]}
           />
         </ChartCard>
-      </div>
+        <div className="grid g-main section">
+          <WealthTimeline />
+          <Achievements />
+        </div>
+      </More>
 
       {ed.element}
       {capture && <CaptureDialog onClose={() => setCapture(false)} />}

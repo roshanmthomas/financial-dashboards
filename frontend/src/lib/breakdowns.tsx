@@ -105,10 +105,10 @@ export type PlanLike = {
 };
 
 /** "Left this month" (money.month_plan). */
-export function leftBd(plan?: PlanLike | null): Breakdown | null {
+export function leftBd(plan?: PlanLike | null, title = "Left this month"): Breakdown | null {
   if (!plan) return null;
   return {
-    title: "Left this month",
+    title,
     formula: "Income − spends − what's paid − what's still due",
     lines: lines([
       { label: "Income recorded", value: plan.income, op: "+" },
@@ -120,7 +120,7 @@ export function leftBd(plan?: PlanLike | null): Breakdown | null {
       { label: "Your share of chits", value: plan.own_share ?? 0, op: "−" },
       { label: "People repaying EMIs", value: plan.friends_cover ?? 0, op: "+", tone: "pos" },
     ], 10),
-    total: { label: "Left this month", value: plan.left },
+    total: { label: title, value: plan.left },
     foot: plan.expected_salary ? `Salary not recorded yet; usual ${fmtInr(plan.expected_salary)} is not counted.` : undefined,
   };
 }
