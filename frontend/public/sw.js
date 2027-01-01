@@ -1,6 +1,6 @@
 // Network-first service worker: the app always shows fresh data when online,
 // and the app shell (never API data) is available from cache when offline.
-const CACHE = "kosh-shell-v2";
+const CACHE = "kosh-shell-v3";
 self.addEventListener("install", (e) => self.skipWaiting());
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -17,7 +17,7 @@ self.addEventListener("fetch", (e) => {
         }
         return res;
       })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match("/")))
+      .catch(() => caches.match(e.request).then((r) => r || (e.request.mode === "navigate" ? caches.match("/") : Response.error())))
   );
 });
 

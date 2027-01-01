@@ -307,3 +307,11 @@ svg.up { transform: rotate(180deg); }
   .auto-head { padding: 14px 16px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .switch i, .switch i::after, .hub-tabs a { transition: none; } }
+
+/* ------------------------------------------------ v29.30.1 problem message */
+.guard { max-width: 520px; margin: 48px auto; padding: 28px; text-align: center; display: grid; justify-items: center; gap: 12px; }
+.guard svg { color: var(--warning); }
+.guard .btn svg { color: inherit; }
+.guard h2, .guard p { margin: 0; }
+.guard p { font-size: 15px; color: var(--text-soft); }
+.guard small { font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
