@@ -1,12 +1,14 @@
 /* ==========================================================================
    Kosh v29.22 · theme tokens
-   Four themes on <html data-theme="…">: private (default), midnight, anime,
-   minimal. Themes only change colour, surface and decoration: nothing here
+   Six themes on <html data-theme="…">: private (default), midnight, emerald
+   (dark), emerald-light, anime, minimal. Themes only change colour, surface and decoration: nothing here
    (or in the theme switch) touches financial data or calculations.
    ========================================================================== */
 :root,
 [data-theme="private"] {
   color-scheme: light;
+  /* Used by Close, Leaks and the Plan chart; was undefined, so dark themes drew it near-black. */
+  --muted: var(--text-muted);
   --champagne: #b9a16a;
   --champagne-soft: #f3eedf;
   --forest: #163029;
@@ -191,6 +193,218 @@
   --page-hero-line: rgba(216, 194, 140, 0.3);
 }
 
+/* -------------------------------------------- Midnight Emerald (v29.27, dark) */
+[data-theme="emerald"] {
+  color-scheme: dark;
+  --bg: #04120e;
+  --surface: #0a1d18;
+  --surface-2: #0e2720;
+  --surface-3: #13312a;
+  --text: #e3f0ea;
+  --text-muted: #8fada1;
+  --text-soft: #b6cdc3;
+  --navy: #f1faf6;
+  --navy-2: #d9ebe3;
+  --navy-3: #bfd7cc;
+  --teal: #2fd3a0;
+  --teal-soft: rgba(47, 211, 160, 0.14);
+  --gold: #a9d8a0;
+  --gold-soft: rgba(169, 216, 160, 0.13);
+  --olive: #b4cf6a;
+  --olive-soft: rgba(180, 207, 106, 0.13);
+  --positive: #3ddc97;
+  --positive-soft: rgba(61, 220, 151, 0.13);
+  --negative: #f0807c;
+  --negative-soft: rgba(240, 128, 124, 0.14);
+  --warning: #e6b455;
+  --warning-soft: rgba(230, 180, 85, 0.13);
+  --border: #17382f;
+  --border-strong: #24503f;
+  --c1: #0fa57d;
+  --c2: #cf8c34;
+  --c3: #5b8fe6;
+  --c4: #93a82c;
+  --c5: #cf5480;
+  --c6: #2aafba;
+  --c7: #9a7ae0;
+  --c8: #d9753c;
+  --c9: #6b8078;
+  --ink: #e9fff6;
+  --plum: #ad98ea;
+  --plum-soft: rgba(173, 152, 234, 0.14);
+  --champagne: #8ff0cc;
+  --champagne-soft: rgba(143, 240, 204, 0.1);
+  --forest: #e3f0ea;
+  --deep: #0a7454;
+  --deep-2: #0b7f5c;
+  --deep-3: #0e8f68;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 10px 26px rgba(0, 8, 5, 0.38);
+  --shadow-lg: 0 18px 54px rgba(0, 6, 4, 0.62);
+  --logo-tile-1: #0e8f68;
+  --logo-tile-2: #04372a;
+
+  --side-bg: #061813;
+  --side-bg-grad: linear-gradient(180deg, #071c16 0%, #030e0b 100%);
+  --side-glow: rgba(47, 211, 160, 0.13);
+  --side-ink: #b2cbc0;
+  --side-muted: #6f9183;
+  --side-strong: #ffffff;
+  --side-line: rgba(143, 240, 204, 0.08);
+  --side-active: rgba(47, 211, 160, 0.14);
+  --side-bar: #2fd3a0;
+  --header-bg: rgba(4, 18, 14, 0.82);
+  --wash-1: rgba(47, 211, 160, 0.06);
+  --wash-2: rgba(18, 168, 119, 0.05);
+  --hero-bg: linear-gradient(130deg, #052a20 0%, #07503b 55%, #0a6b4e 100%);
+  --hero-glow-1: rgba(143, 240, 204, 0.26);
+  --hero-glow-2: rgba(18, 168, 119, 0.35);
+
+  --teal-tint: rgba(47, 211, 160, 0.11);
+  --teal-tint-2: rgba(47, 211, 160, 0.2);
+  --teal-line: rgba(47, 211, 160, 0.34);
+  --teal-ink: #74e8c2;
+  --olive-ink: #c8dd8a;
+  --ochre-soft: rgba(230, 180, 85, 0.12);
+  --ochre-hover: rgba(230, 180, 85, 0.2);
+  --ochre-line: rgba(230, 180, 85, 0.38);
+  --ochre-ink: #f0ca82;
+  --ink-soft: rgba(227, 240, 234, 0.07);
+  --dim-tint: #10211c;
+  --btn2-top: #102c24;
+  --btn2-bot: #0d251e;
+  --btn2-line: #28574a;
+  --btn2-hover-top: #15382e;
+  --btn2-hover-bot: #112f27;
+  --btn2-shine: rgba(143, 240, 204, 0.06);
+  --slate-soft: rgba(91, 143, 230, 0.13);
+  --slate-hover: rgba(91, 143, 230, 0.22);
+  --slate-line: rgba(91, 143, 230, 0.4);
+  --slate-ink: #a3c2f5;
+  --rose-soft: rgba(240, 128, 124, 0.12);
+  --rose-hover: rgba(240, 128, 124, 0.2);
+  --rose-line: rgba(240, 128, 124, 0.38);
+  --rose-ink: #f8aeaa;
+  --go-soft: rgba(61, 220, 151, 0.12);
+  --go-hover: rgba(61, 220, 151, 0.2);
+  --go-line: rgba(61, 220, 151, 0.38);
+  --info-soft: rgba(47, 211, 160, 0.09);
+  --info-line: rgba(47, 211, 160, 0.26);
+  --warn-line: rgba(230, 180, 85, 0.34);
+  --warn-ink: #f0ca82;
+  --neg-line: rgba(240, 128, 124, 0.34);
+  --neg-ink: #f8aeaa;
+  --pos-line: rgba(61, 220, 151, 0.34);
+  --pos-ink: #86ecbd;
+  --plum-line: rgba(173, 152, 234, 0.35);
+  --shimmer: #15342b;
+  --grid: #16342c;
+  --cursor: rgba(47, 211, 160, 0.08);
+  --base-track: #1d4439;
+  --overlay: rgba(0, 8, 5, 0.66);
+  --page-hero-bg: linear-gradient(115deg, #0b2a21 0%, #0a1f19 60%, #0c3327 100%);
+  --page-hero-line: rgba(143, 240, 204, 0.28);
+}
+
+/* ----------------------------------------------- Emerald Light (v29.27, light) */
+[data-theme="emerald-light"] {
+  color-scheme: light;
+  --bg: #f0f6f3;
+  --surface: #ffffff;
+  --surface-2: #f5faf7;
+  --surface-3: #e8f2ed;
+  --text: #10291f;
+  --text-muted: #577065;
+  --text-soft: #3c5549;
+  --navy: #05291e;
+  --navy-2: #0c3d2e;
+  --navy-3: #15513e;
+  --teal: #047857;
+  --teal-soft: #daf1e7;
+  --gold: #3f7d4e;
+  --gold-soft: #e4f2e4;
+  --olive: #66781a;
+  --olive-soft: #eef3da;
+  --positive: #077a4b;
+  --positive-soft: #dcf3e7;
+  --negative: #b8403c;
+  --negative-soft: #fbe8e6;
+  --warning: #8c5e0c;
+  --warning-soft: #faf0d9;
+  --border: #dce9e2;
+  --border-strong: #c2d8cd;
+  --c1: #00805a;
+  --c2: #c9851a;
+  --c3: #3c6fc4;
+  --c4: #84961a;
+  --c5: #bb4f74;
+  --c6: #1a9fa8;
+  --c7: #7a5cc0;
+  --c8: #c4622a;
+  --c9: #97a69f;
+  --ink: #06382a;
+  --plum: #6a55ad;
+  --plum-soft: #eeeaf8;
+  --champagne: #0b8f68;
+  --champagne-soft: #e0f4eb;
+  --forest: #05291e;
+  --deep: #065f46;
+  --deep-2: #076b4f;
+  --deep-3: #0a8462;
+  --shadow-sm: 0 1px 2px rgba(4, 42, 32, 0.05);
+  --shadow: 0 1px 2px rgba(4, 42, 32, 0.04), 0 8px 24px rgba(4, 42, 32, 0.06);
+  --shadow-lg: 0 16px 48px rgba(4, 42, 32, 0.2);
+  --logo-tile-1: #0e8f68;
+  --logo-tile-2: #04372a;
+
+  --side-bg: #042a20;
+  --side-bg-grad: linear-gradient(180deg, #053227 0%, #031d16 100%);
+  --side-glow: rgba(52, 199, 150, 0.2);
+  --side-ink: #bcd6cb;
+  --side-muted: #7fa595;
+  --side-strong: #ffffff;
+  --side-line: rgba(143, 240, 204, 0.1);
+  --side-active: rgba(52, 199, 150, 0.18);
+  --side-bar: #43dba8;
+  --header-bg: rgba(240, 246, 243, 0.86);
+  --wash-1: rgba(52, 199, 150, 0.1);
+  --wash-2: rgba(4, 120, 87, 0.05);
+  --hero-bg: linear-gradient(130deg, #042a20 0%, #07503b 58%, #08704f 100%);
+  --hero-glow-1: rgba(143, 240, 204, 0.28);
+  --hero-glow-2: rgba(18, 168, 119, 0.36);
+
+  --teal-tint: #e0f3ea;
+  --teal-tint-2: #c5eada;
+  --teal-line: #a5d9c3;
+  --teal-ink: #03664a;
+  --olive-ink: #566613;
+  --ochre-soft: #faf0d9;
+  --ochre-hover: #f4e3bb;
+  --ochre-line: #e3c47f;
+  --ochre-ink: #80560b;
+  --ink-soft: #e2efe9;
+  --dim-tint: #f7faf8;
+  --btn2-top: #f5fcf8;
+  --btn2-bot: #e5f4ed;
+  --btn2-line: #a3d1bd;
+  --btn2-hover-top: #e6f7ef;
+  --btn2-hover-bot: #cfecdf;
+  --info-soft: #e0f3ea;
+  --info-line: #bfe3d3;
+  --go-soft: #dcf3e7;
+  --go-hover: #c2e9d5;
+  --go-line: #86cdab;
+  --pos-line: #bce3cf;
+  --pos-ink: #06633e;
+  --shimmer: #f1f8f4;
+  --grid: #e3eee8;
+  --cursor: rgba(4, 120, 87, 0.06);
+  --base-track: #c9dcd2;
+  --overlay: rgba(3, 29, 22, 0.46);
+  --page-hero-bg: linear-gradient(115deg, #ffffff 0%, #eefaf4 60%, #d3f2e4 100%);
+  --page-hero-line: rgba(4, 120, 87, 0.3);
+}
+
 /* ----------------------------------------------------------- Anime Universe */
 [data-theme="anime"] {
   color-scheme: dark;
@@ -348,12 +562,16 @@
 
 /* ---------------------------------------------- dark themes: shared fixes */
 [data-theme="midnight"] .brand-mark,
+[data-theme="emerald"] .brand-mark,
 [data-theme="anime"] .brand-mark {
   color: #10241e;
 }
 [data-theme="midnight"] .input,
+[data-theme="emerald"] .input,
 [data-theme="midnight"] select,
+[data-theme="emerald"] select,
 [data-theme="midnight"] textarea,
+[data-theme="emerald"] textarea,
 [data-theme="anime"] .input,
 [data-theme="anime"] select,
 [data-theme="anime"] textarea {
@@ -362,13 +580,16 @@
   color: var(--text);
 }
 [data-theme="midnight"] .chip.on,
+[data-theme="emerald"] .chip.on,
 [data-theme="anime"] .chip.on,
 [data-theme="midnight"] .seg .ind-pill,
+[data-theme="emerald"] .seg .ind-pill,
 [data-theme="anime"] .seg .ind-pill {
   background: var(--deep-2);
   border-color: var(--deep-2);
 }
 [data-theme="midnight"] .ask-msg.user .ask-bubble,
+[data-theme="emerald"] .ask-msg.user .ask-bubble,
 [data-theme="anime"] .ask-msg.user .ask-bubble {
   background: var(--deep-2);
 }
@@ -377,8 +598,10 @@
   backdrop-filter: blur(6px);
 }
 [data-theme="midnight"] .modal,
+[data-theme="emerald"] .modal,
 [data-theme="anime"] .modal,
 [data-theme="midnight"] .qa-sheet,
+[data-theme="emerald"] .qa-sheet,
 [data-theme="anime"] .qa-sheet {
   background: var(--surface);
 }

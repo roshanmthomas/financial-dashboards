@@ -6,8 +6,14 @@ Change the look in **Settings → Preferences**, or from the palette button in t
 | --- | --- | --- |
 | **Private Wealth** (default) | ivory and deep green, champagne accents | off |
 | **Midnight Luxury** | near-black, emerald and gold | off |
+| **Midnight Emerald** | near-black green, bright emerald, sans figures (dark) | off |
+| **Emerald Light** | the same design in white, mint and deep emerald (light) | off |
 | **Anime Universe** | indigo night, cyan and warm gold | on |
 | **Minimal** | grey and white, no decoration | off |
+
+## Emerald: one design, two modes
+
+With either Emerald theme on, a sun/moon button in the header (laptop and phone) flips between dark and light. Colours are in `themes.css`; the pair's own component styling (figures in Inter, hero, buttons, card faces) is in `emerald.css`, which loads last. Chart colours passed the palette validator on both surfaces.
 
 ## Preferences
 
