@@ -69,6 +69,10 @@ def txn_before_delete(db: Session, t: m.Transaction) -> None:
     # A mark that recorded this payment no longer stands.
     for mk in db.scalars(select(m.ObligationMark).where(m.ObligationMark.transaction_id == t.id)):
         db.delete(mk)
+    # A People entry whose bank movement is removed no longer names a bank.
+    for e in db.scalars(select(m.PersonEntry).where(m.PersonEntry.transaction_id == t.id)):
+        e.transaction_id = e.account_id = None
+    db.flush()
 
 
 def _funded_entry(db: Session, t: m.Transaction) -> m.PersonEntry | None:
@@ -185,6 +189,17 @@ def _mark(db: Session, source: str, source_id: int, due: date) -> m.ObligationMa
         db.add(mk)
         db.flush()
     return mk
+
+
+def drop_marks(source: str):
+    """Before a scheduled item is deleted: its paid ticks go too. Left behind, they
+    would belong to whatever record is given the same number next."""
+    def hook(db: Session, o) -> None:
+        for mk in db.scalars(select(m.ObligationMark).where(
+                m.ObligationMark.source == source, m.ObligationMark.source_id == o.id)):
+            db.delete(mk)
+        db.flush()
+    return hook
 
 
 RECURRING_CATEGORY = {"rent": "Rent", "lic": "Insurance premium", "insurance": "Insurance premium",

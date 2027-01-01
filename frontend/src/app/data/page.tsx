@@ -4,6 +4,7 @@ import { Insight } from "@/components/Insight";
 import { StatTile } from "@/components/visuals";
 import { useEffect, useRef, useState } from "react";
 import { FinancialSettingsPanel, IntegrationsPanel, NotificationsPanel, PreferencesPanel, SecurityPanel } from "@/components/settings/SettingsPanels";
+import { RelationsPanel } from "@/components/settings/RelationsPanel";
 import { DataTable } from "@/components/DataTable";
 import { ConfirmationDialog, useResourceEditor } from "@/components/forms";
 import { RowActions } from "@/components/RowActions";
@@ -25,9 +26,10 @@ const LS_KEYS = [
   { key: "kosh.view.*", purpose: "Cards or Table view, per page" },
 ];
 
-type Tab = "data" | "backup" | "import" | "security" | "integrations" | "preferences" | "financial" | "notifications" | "categories";
+type Tab = "data" | "backup" | "import" | "links" | "security" | "integrations" | "preferences" | "financial" | "notifications" | "categories";
 const TABS: { value: Tab; label: string }[] = [
   { value: "data", label: "Data management" },
+  { value: "links", label: "Links & duplicates" },
   { value: "backup", label: "Backup" },
   { value: "import", label: "Import & export" },
   { value: "security", label: "Security" },
@@ -88,6 +90,7 @@ export default function DataPage() {
       </div>
       <div className="section">
         <Tabs tabs={TABS} value={tab} onChange={setTab} />
+        {tab === "links" && <RelationsPanel />}
         {tab === "backup" && <BackupPanel />}
         {tab === "import" && <ImportPanel />}
         {tab === "categories" && <CategoriesPanel />}

@@ -1,5 +1,16 @@
 # Changelog
 
+## 29.26.0 · 2027-01-01 · Links between tabs, and duplicates
+
+- **Data → Links & duplicates**: finds payments, people, cards, accounts and policies recorded twice, commitments counted in two tabs, and missing or broken links. Every fix is previewed with the totals it moves, backed up first, and applied all or nothing.
+- **Email import no longer books a payment twice** when it was already marked paid without naming the bank; the email fills in the bank instead.
+- **Statement import** recognises a row already in Kosh up to 2 days off the posting date, and no longer skips a second equal spend on the same day.
+- **Cards can hold their other numbers** ("Other numbers of this card"), so alerts for a second number reach the same card.
+- Deleting a SIP, loan, policy, bill, card, RD, plan or person also removes its paid ticks, so a new record can't inherit them.
+- `docs/DATA_RELATIONSHIPS.md` lists every link. One new empty column (`credit_cards.also_last4`) is added at start-up after the usual backup.
+
+**Upgrade**: `scripts\windows\stop_kosh.bat`, `git pull`, `start.bat`.
+
 ## 29.25.0 · 2026-12-14 · Retirement, life goals and a month picker on Overview
 
 - **Plan page rebuilt as a planner** (`/api/planner`, `backend/app/planner.py`): retirement corpus needed vs projected (age, retire age, life expectancy, expense, inflation, returns, SIP step-up, EPF are all planning inputs), a corpus-by-age chart, and the extra SIP needed.

@@ -440,6 +440,9 @@ class CreditCard(TimestampMixin, Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("card_groups.id", ondelete="RESTRICT"))
     name: Mapped[str] = mapped_column(String(120))
     last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    # v29.26: other numbers of the same card (replaced, add-on, RuPay twin), e.g.
+    # "1007, 2210", so alert emails about them reach this card.
+    also_last4: Mapped[str | None] = mapped_column(String(60), nullable=True)
     network: Mapped[str | None] = mapped_column(String(30), nullable=True)
     billing_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     due_day: Mapped[int | None] = mapped_column(Integer, nullable=True)

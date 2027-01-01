@@ -98,7 +98,9 @@ def _account(db: Session, last4: str | None) -> m.Account | None:
 def _card(db: Session, last4: str | None) -> m.CreditCard | None:
     if not last4:
         return None
-    rows = [c for c in db.scalars(select(m.CreditCard).where(m.CreditCard.last4 == last4)) if not c.archived]
+    cards = [c for c in db.scalars(select(m.CreditCard)) if not c.archived]
+    rows = [c for c in cards if c.last4 == last4] or [
+        c for c in cards if last4 in re.findall(r"\d+", c.also_last4 or "")]  # v29.26: the card's other numbers
     return rows[0] if len(rows) == 1 else None
 
 
@@ -256,7 +258,40 @@ def _adopt(db: Session, it: m.InboxItem, acct: m.Account) -> bool:
         _done(it, "merged", f"Same payment as {other.counterparty or other.kind.replace('_', ' ')}: paid from {acct.name}",
               other)
         return True
-    return False
+    # v29.26: marked paid (or recorded) in Kosh without naming the bank. This email
+    # is that same payment leaving the bank, so the bank is filled in on the
+    # existing row; booking it again would count the payment twice.
+    who = f"{it.counterparty or ''} {it.info or ''}"
+    mine = _linked_txns_from_sender(db, it.sender)
+    found = []
+    for t in db.scalars(select(m.Transaction).where(
+            m.Transaction.txn_date >= it.txn_date - timedelta(days=4),
+            m.Transaction.txn_date <= it.txn_date + timedelta(days=4),
+            m.Transaction.account_id.is_(None), m.Transaction.to_account_id.is_(None),
+            m.Transaction.funded_by_person_id.is_(None), m.Transaction.status == "cleared",
+            m.Transaction.txn_type.in_(("expense", "investment", "loan_payment", "transfer")))):
+        if t.id in mine or not _close(t.amount, it.amount) or t.deducted_at_source:
+            continue
+        if t.card_id and t.txn_type != "transfer":
+            continue  # charged to a card, not the bank
+        if t.card_id and not CARD_PAY_RE.search(who):
+            continue
+        marked = t.source in ("obligation_mark", "premium_payment", "loan_mark_paid", "card_bill_paid")
+        named = _name_overlap(f"{t.description} {t.payee or ''}", who)
+        if named or (marked and _vpa_kind(it.info) is not True and (_l(it.facts_json) or {}).get("p2p") is not True):
+            found.append((not named, abs((t.txn_date - it.txn_date).days), t))
+    if not found:
+        return False
+    t = min(found, key=lambda x: (x[0], x[1], x[2].id))[2]
+    tracked = t.ledger_tracked
+    ledger.unapply(db, t)
+    t.account_id = acct.id
+    if tracked:
+        ledger.apply(db, t)
+    it.booking_json = _j({"via": "adopt", "txn": t.id})
+    it.transaction_id = t.id
+    _done(it, "merged", f"Already in Kosh: {t.description}, now shown as paid from {acct.name}")
+    return True
 
 
 # ---------------------------------------------------------------------------

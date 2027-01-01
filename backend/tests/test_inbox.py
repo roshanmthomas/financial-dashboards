@@ -350,7 +350,7 @@ def test_shop_spends_without_a_category_are_booked_without_one(client):
     assert by[850.0]["status"] == "review"  # money to a person: lent, repaid or spent? Only you know.
     t = client.get(f"/api/transactions/{by[75.0]['transaction_id']}").json()
     assert (t["txn_type"], t["category"], t["card_id"]) == ("expense", None, s["hcard"]["id"])
-    exp = client.get("/api/money/expenses").json()
+    exp = client.get(f"/api/money/expenses?month={D:%Y-%m}").json()  # D can be last month (run on the 1st)
     assert "Uncategorised" in str(exp)
 
 

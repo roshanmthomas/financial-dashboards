@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import date, datetime, timedelta
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query
@@ -12,12 +13,12 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, planner, push, quality, showcase, statements, sync, tax
+from . import analytics, assistant, auth, data_io, inbox, ledger, mail_alerts, mail_sync, demo, money, obligations, planner, push, quality, relations, showcase, statements, sync, tax
 from . import models as m
 from .crud import day_of_month, make_router, non_negative, one_of, require, to_dict
 from .database import DB_PATH, Base, SessionLocal, engine, get_db
 
-APP_VERSION = "29.25.0"
+APP_VERSION = "29.26.0"
 
 app = FastAPI(title="MyFinance API", version=APP_VERSION)
 app.middleware("http")(auth.auth_middleware)
@@ -199,6 +200,8 @@ def v_card_group(d, db, obj):
 
 
 def v_card(d, db, obj):
+    require(not d.get("also_last4") or re.fullmatch(r"\s*\d{2,4}(\s*,\s*\d{2,4})*\s*", d["also_last4"]),
+            "Other card endings must be digits, separated by commas")
     day_of_month(d, "billing_day", "due_day")
     non_negative(d, "outstanding", "statement_due")
     if d.get("group_id"):
@@ -689,6 +692,17 @@ def loan_link_payment(loan_id: int, due_date: date = Body(...), transaction_id: 
     if not ln:
         raise HTTPException(404, "Loan not found")
     t = db.get(m.Transaction, transaction_id)
+    try:
+        p = link_loan_row(db, ln, due_date, t)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+
+
+def link_loan_row(db: Session, ln: m.Loan, due_date: date, t: m.Transaction | None) -> m.LoanPayment:
+    """Tie a recorded EMI row to its instalment. Caller commits."""
     require(t is not None and t.txn_type == "loan_payment", "That row is not a loan payment")
     taken = db.scalar(select(m.LoanPayment).where(m.LoanPayment.transaction_id == t.id, m.LoanPayment.status == "paid"))
     require(taken is None, "That row is already linked to an EMI")
@@ -697,15 +711,9 @@ def loan_link_payment(loan_id: int, due_date: date = Body(...), transaction_id: 
     interest = round(min(max(interest, 0.0), amt), 2)
     principal = round(min(amt - interest, ln.outstanding_principal or 0), 2)
     interest = round(amt - principal, 2)
-    try:
-        p = _pay_loan(db, ln, t.txn_date, amt, principal, interest, due_date, False, None,
-                      "Linked to a recorded row")
-        p.transaction_id = t.id
-        db.commit()
-    except HTTPException:
-        db.rollback()
-        raise
-    return {"payment": to_dict(p), "outstanding_principal": ln.outstanding_principal}
+    p = _pay_loan(db, ln, t.txn_date, amt, principal, interest, due_date, False, None, "Linked to a recorded row")
+    p.transaction_id = t.id
+    return p
 
 
 @app.post("/api/loans/{loan_id}/friend-paid")
@@ -1079,6 +1087,24 @@ def data_info(db: Session = Depends(get_db)):
     size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
     return {"database_path": str(DB_PATH), "database_size_bytes": size,
             "backup_dir": str(data_io.backup_dir()), "counts": data_io.counts(db), "version": APP_VERSION}
+
+
+@app.get("/api/data/relations")
+def data_relations(db: Session = Depends(get_db)):
+    """v29.26: how every tab links, and the duplicates or broken links found. Read-only."""
+    return relations.audit(db)
+
+
+@app.post("/api/data/relations/apply")
+def data_relations_apply(fixes: list[dict] = Body(...), dry_run: bool = Body(True), db: Session = Depends(get_db)):
+    return relations.apply(db, fixes, dry_run)
+
+
+@app.post("/api/data/relations/ignore")
+def data_relations_ignore(key: str | None = Body(None, embed=True), db: Session = Depends(get_db)):
+    relations.ignore(db, key)
+    db.commit()
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------
@@ -1477,7 +1503,16 @@ HOOKS = {
     "person-entries": dict(before_update=sync.person_entry_before_update,
                            before_commit=sync.person_entry_before_commit,
                            before_delete=sync.person_entry_before_delete),
+    # v29.26: paid ticks belong to the scheduled item and go with it.
+    "sips": dict(before_delete=sync.drop_marks("sip")),
+    "loans": dict(before_delete=sync.drop_marks("loan")),
+    "insurance-policies": dict(before_delete=sync.drop_marks("insurance")),
+    "repayment-plans": dict(before_delete=sync.drop_marks("repayment")),
+    "recurring-deposits": dict(before_delete=sync.drop_marks("rd")),
+    "recurring-obligations": dict(before_delete=sync.drop_marks("recurring")),
+    "people": dict(before_delete=sync.drop_marks("netting")),
 }
+HOOKS["credit-cards"]["before_delete"] = sync.drop_marks("card")
 
 for model, path, order, validator in ROUTERS:
     app.include_router(make_router(model, path, order_by=order, validator=validator,
